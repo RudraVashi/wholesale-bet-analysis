@@ -1,136 +1,249 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import type { SourceStatus } from "@/lib/types";
-import { useEffect, useState } from "react";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { StatusPill } from "@/components/ui/status";
+import { useSettings, useStatus } from "@/lib/client/desk";
+import { useNow } from "@/lib/client/use-now";
+import { ago, ageSeconds, clock, lineFreshness, pct, utcDate } from "@/lib/format";
+import { entryKey, entryLabel } from "@/lib/pricing/pickem";
+import type { DeskSettings } from "@/lib/settings";
+import { BOOKS, type BookId, type DevigMethod } from "@/lib/types";
+
+function NumField({
+  label,
+  hint,
+  value,
+  onCommit,
+  scale = 1,
+  step = "any",
+}: {
+  label: string;
+  hint?: string;
+  value: number;
+  onCommit: (v: number) => void;
+  /** Display multiplier, e.g. 100 to edit a fraction as a percent. */
+  scale?: number;
+  step?: string;
+}) {
+  return (
+    <label className="block text-[12px] text-[var(--fg-muted)]">
+      {label}
+      <Input
+        className="mt-1 h-8"
+        type="number"
+        step={step}
+        defaultValue={Math.round(value * scale * 1000) / 1000}
+        onBlur={(e) => {
+          const n = Number(e.target.value);
+          if (Number.isFinite(n) && n >= 0) onCommit(n / scale);
+        }}
+      />
+      {hint ? <span className="mt-1 block text-[11px] text-[var(--fg-dim)]">{hint}</span> : null}
+    </label>
+  );
+}
 
 export function SettingsView() {
-  const [statuses, setStatuses] = useState<SourceStatus[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  async function refresh() {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/status", {
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!res.ok) throw new Error(`Status HTTP ${res.status}`);
-      const json = (await res.json()) as { statuses: SourceStatus[] };
-      setStatuses(json.statuses);
-      setMessage(null);
-    } catch (err) {
-      setMessage(
-        err instanceof Error ? err.message : "Could not refresh source status",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void refresh();
-  }, []);
+  const { settings, update, reset, hydrated } = useSettings();
+  const { status, payouts, reload } = useStatus();
+  const [cleared, setCleared] = useState<string | null>(null);
+  const now = useNow(30_000);
+  const set = (patch: Partial<DeskSettings>) => update(patch);
 
   async function clearCache() {
     const res = await fetch("/api/status", { method: "DELETE" });
-    const json = (await res.json()) as { cleared: number };
-    setMessage(`Cleared ${json.cleared} cache files.`);
-    await refresh();
+    const json = (await res.json()) as { cleared?: number };
+    setCleared(`Cleared ${json.cleared ?? 0} cached responses. The next board refresh will spend credits.`);
+    void reload();
   }
 
+  if (!hydrated) return <div className="text-[13px] text-[var(--fg-dim)]">Loading settings…</div>;
+
+  const usage = status?.usage;
+  const covAge = now ? ageSeconds(status?.coverageObservedAt, now) : null;
+
   return (
-    <div className="fade-in space-y-5">
-      <div>
-        <h1 className="mono text-2xl tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-[var(--fg-muted)]">
-          Free-tier sources only. Keys live in{" "}
-          <span className="mono">.env.local</span> — never commit them.
-        </p>
+    <div className="space-y-4" key={JSON.stringify(settings)}>
+      <div className="flex items-end justify-between">
+        <div>
+          <h1 className="text-[18px] font-semibold">Settings</h1>
+          <p className="text-[12.5px] text-[var(--fg-muted)]">Saved in this browser. Pricing changes apply instantly and spend no credits.</p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={reset}>
+          Reset to defaults
+        </Button>
       </div>
 
-      <Card>
-        <CardHeader>
-          <div className="mono text-xs uppercase tracking-wider text-[var(--accent)]">
-            Source status
-          </div>
-        </CardHeader>
-        <CardBody className="space-y-3">
-          {loading && statuses.length === 0 ? (
-            <p className="mono text-sm text-[var(--fg-dim)]">Checking…</p>
-          ) : null}
-          {statuses.map((s) => (
-            <div
-              key={s.key}
-              className="flex items-start justify-between gap-3 border-b border-[var(--border)]/50 pb-2 last:border-0"
-            >
-              <div>
-                <div className="text-sm font-medium">{s.label}</div>
-                <div className="text-xs text-[var(--fg-dim)]">{s.detail}</div>
-              </div>
-              <Badge tone={s.ok ? "good" : "warn"}>
-                {s.ok ? "ready" : "needs setup"}
-              </Badge>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="text-[13px] font-medium">Bankroll and sizing</CardHeader>
+          <CardBody className="grid grid-cols-2 gap-3">
+            <NumField label="Bankroll ($)" value={settings.bankroll} onCommit={(v) => set({ bankroll: v })} hint="Money set aside for betting only" />
+            <label className="block text-[12px] text-[var(--fg-muted)]">
+              Kelly multiplier
+              <Select className="mt-1 h-8" value={settings.kellyMultiplier} onChange={(e) => set({ kellyMultiplier: Number(e.target.value) })}>
+                {[0.1, 0.2, 0.25, 0.33, 0.5, 1].map((k) => (
+                  <option key={k} value={k}>
+                    {k === 1 ? "Full Kelly (aggressive)" : `${k}× Kelly`}
+                  </option>
+                ))}
+              </Select>
+              <span className="mt-1 block text-[11px] text-[var(--fg-dim)]">Fair values carry error; most pros bet ¼ Kelly or less</span>
+            </label>
+            <NumField label="Max straight bet (% of bankroll)" scale={100} value={settings.maxBetPct} onCommit={(v) => set({ maxBetPct: v })} />
+            <NumField label="Max pick'em entry (% of bankroll)" scale={100} value={settings.maxEntryPct} onCommit={(v) => set({ maxEntryPct: v })} />
+            <NumField label="Min leg edge (probability points)" scale={100} value={settings.minEdge} onCommit={(v) => set({ minEdge: v })} hint="Legs below this are not counted as plays" />
+            <NumField label="Min straight-bet EV (%)" scale={100} value={settings.minEv} onCommit={(v) => set({ minEv: v })} />
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader className="text-[13px] font-medium">Fair value model</CardHeader>
+          <CardBody className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-[12px] text-[var(--fg-muted)]">
+                De-vig method
+                <Select className="mt-1 h-8" value={settings.devigMethod} onChange={(e) => set({ devigMethod: e.target.value as DevigMethod })}>
+                  <option value="power">Power (shades longshots)</option>
+                  <option value="multiplicative">Multiplicative</option>
+                  <option value="additive">Additive</option>
+                </Select>
+              </label>
+              <label className="block text-[12px] text-[var(--fg-muted)]">
+                Board break-even entry
+                <Select className="mt-1 h-8" value={settings.entryKey} onChange={(e) => set({ entryKey: e.target.value })}>
+                  {payouts.entries.map((e) => (
+                    <option key={entryKey(e)} value={entryKey(e)}>
+                      {entryLabel(e)} · {pct(e.breakEven, 2)}
+                    </option>
+                  ))}
+                </Select>
+              </label>
             </div>
-          ))}
-          <Button size="sm" variant="secondary" onClick={() => void refresh()}>
-            Re-check
-          </Button>
-        </CardBody>
-      </Card>
+            <div>
+              <div className="mb-1 text-[12px] text-[var(--fg-muted)]">Venue weights in the consensus (0 = ignore)</div>
+              <div className="grid grid-cols-5 gap-2">
+                {(Object.keys(BOOKS) as BookId[]).map((b) => (
+                  <NumField
+                    key={b}
+                    label={BOOKS[b].label}
+                    value={settings.bookWeights[b]}
+                    onCommit={(v) => set({ bookWeights: { ...settings.bookWeights, [b]: v } })}
+                  />
+                ))}
+              </div>
+              <div className="mt-1 text-[11px] text-[var(--fg-dim)]">
+                Exchanges use the two-sided midpoint (skipped when the spread is over 15¢). Books are de-vigged only when both sides are quoted.
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-[12.5px]">
+              <input type="checkbox" checked={settings.allowInterpolation} onChange={(e) => set({ allowInterpolation: e.target.checked })} />
+              Interpolate fair value between neighbouring lines when no venue prices the exact line
+            </label>
+            <label className="flex items-center gap-2 text-[12.5px]">
+              <input type="checkbox" checked={settings.includeStale} onChange={(e) => set({ includeStale: e.target.checked })} />
+              Include prices the API marks stale (not recommended)
+            </label>
+          </CardBody>
+        </Card>
 
-      <Card>
-        <CardHeader>
-          <div className="mono text-xs uppercase tracking-wider">
-            Env keys
-          </div>
-        </CardHeader>
-        <CardBody className="space-y-2 text-sm text-[var(--fg-muted)]">
-          <p>
-            <span className="mono text-[var(--accent)]">GEMINI_API_KEY</span> —
-            off-pitch synthesis (free Gemini tier)
-          </p>
-          <p>
-            <span className="mono text-[var(--accent)]">API_FOOTBALL_KEY</span>{" "}
-            — soccer form (free at api-football.com, 100 req/day)
-          </p>
-          <p>
-            <span className="mono text-[var(--accent)]">ODDS_API_KEY</span> —
-            optional NBA moneylines (free tier)
-          </p>
-          <p className="text-xs text-[var(--fg-dim)]">
-            PrizePicks + Polymarket + ESPN need no keys. If PrizePicks 403s from
-            this host, paste lines on the slate.
-          </p>
-        </CardBody>
-      </Card>
+        <Card>
+          <CardHeader className="text-[13px] font-medium">Exchange fees</CardHeader>
+          <CardBody className="grid grid-cols-3 gap-3">
+            <NumField
+              label="Kalshi coefficient"
+              value={settings.fees.kalshiCoef}
+              onCommit={(v) => set({ fees: { ...settings.fees, kalshiCoef: v } })}
+              hint="Fee = coef × p × (1 − p) per contract"
+            />
+            <NumField
+              label="Polymarket fee (% of price)"
+              scale={100}
+              value={settings.fees.polymarketPct}
+              onCommit={(v) => set({ fees: { ...settings.fees, polymarketPct: v } })}
+            />
+            <NumField
+              label="Novig fee (% of price)"
+              scale={100}
+              value={settings.fees.novigPct}
+              onCommit={(v) => set({ fees: { ...settings.fees, novigPct: v } })}
+            />
+            <div className="col-span-3 text-[11px] text-[var(--fg-dim)]">Check each venue&apos;s current fee schedule; these change and differ by market.</div>
+          </CardBody>
+        </Card>
 
-      <Card>
-        <CardHeader>
-          <div className="mono text-xs uppercase tracking-wider">Cache</div>
-        </CardHeader>
-        <CardBody className="space-y-3">
-          <p className="text-sm text-[var(--fg-muted)]">
-            Responses are cached under <span className="mono">.cache/</span> to
-            stretch free quotas.
-          </p>
-          <Button variant="secondary" onClick={() => void clearCache()}>
-            Clear server cache
-          </Button>
-          {message ? (
-            <p className="text-xs text-[var(--good)]">{message}</p>
-          ) : null}
-        </CardBody>
-      </Card>
-
-      <Card>
-        <CardBody className="text-xs text-[var(--fg-dim)]">
-          Formcast is a personal research toy. It will not make you money. Lines
-          move, news is wrong, and free feeds break. Pass more than you play.
-        </CardBody>
-      </Card>
+        <Card>
+          <CardHeader className="flex items-center justify-between text-[13px] font-medium">
+            <span>Data: PrizePicks API</span>
+            <StatusPill
+              state={!status ? "unknown" : !status.configured || status.error ? "warn" : lineFreshness(covAge)}
+              label={!status ? "Checking" : !status.configured ? "Key missing" : status.error ? status.error.code.replaceAll("_", " ") : `API feed ${status.sourceStatus ?? "unknown"}`}
+            />
+          </CardHeader>
+          <CardBody className="space-y-3 text-[12.5px]">
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <div className="text-[11.5px] text-[var(--fg-muted)]">Credits left</div>
+                <div className="num text-[18px]">
+                  {usage?.creditsRemaining ?? "?"} / {usage?.creditsLimit ?? "?"}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11.5px] text-[var(--fg-muted)]">Resets</div>
+                <div className="num">{usage?.resetAt ? `${utcDate(usage.resetAt)} UTC` : "—"}</div>
+              </div>
+              <NumField label="Keep in reserve" value={settings.creditReserve} step="1" onCommit={(v) => set({ creditReserve: Math.round(v) })} />
+            </div>
+            <div className="text-[var(--fg-muted)]">
+              Each board page (100 priced props) costs 5 credits. Coverage and the payout table are free. Refreshes are manual and cached in{" "}
+              <code className="num">.cache/</code>; the app never polls. Free plan prices run 5–10 minutes behind.{" "}
+              <a className="link" href="https://prizepicksapi.com/pricing" target="_blank" rel="noreferrer">
+                Plans
+              </a>
+            </div>
+            {status?.error ? <div className="text-[var(--fg)]">{status.error.message}</div> : null}
+            <div className="text-[var(--fg-muted)]">
+              Coverage read {covAge != null ? ago(covAge) : "—"}
+              {status?.coverageObservedAt ? ` (${clock(status.coverageObservedAt)})` : ""}. Payout table:{" "}
+              {payouts.fallback ? "bundled copy" : "live"}, retrieved {payouts.retrievedAt ?? "?"}
+              {payouts.sourceUrl ? (
+                <>
+                  {" "}
+                  from{" "}
+                  <a className="link" href={payouts.sourceUrl} target="_blank" rel="noreferrer">
+                    PrizePicks
+                  </a>
+                </>
+              ) : null}
+              .
+            </div>
+            <div>
+              <div className="mb-1 text-[11.5px] text-[var(--fg-muted)]">Cached boards</div>
+              {status?.cachedLeagues.length ? (
+                <ul className="num space-y-0.5">
+                  {status.cachedLeagues.map((c) => (
+                    <li key={c.league}>
+                      {c.league}: {c.rows} rows, fetched {now ? ago(ageSeconds(c.fetchedAt, now)) : "—"}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-[var(--fg-dim)]">None</div>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <Button size="sm" variant="outline" onClick={clearCache}>
+                Clear cached responses
+              </Button>
+              {cleared ? <span className="text-[var(--fg-muted)]">{cleared}</span> : null}
+            </div>
+          </CardBody>
+        </Card>
+      </div>
     </div>
   );
 }

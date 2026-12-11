@@ -1,0 +1,57 @@
+import { DEFAULT_FEES, type FeeSettings } from "@/lib/pricing/ev";
+import type { BookId, DevigMethod } from "@/lib/types";
+
+export interface DeskSettings {
+  bankroll: number;
+  /** Multiplier on full Kelly. 0.25 = quarter Kelly. */
+  kellyMultiplier: number;
+  /** Max stake on one straight bet, share of bankroll. */
+  maxBetPct: number;
+  /** Max stake on one pick'em entry, share of bankroll. */
+  maxEntryPct: number;
+  /** PrizePicks entry the board measures legs against, e.g. "flex-6". */
+  entryKey: string;
+  devigMethod: DevigMethod;
+  bookWeights: Record<BookId, number>;
+  includeStale: boolean;
+  allowInterpolation: boolean;
+  /** Edge (probability points) below which a leg is not flagged as a play. */
+  minEdge: number;
+  /** EV below which a straight bet is not flagged. */
+  minEv: number;
+  fees: FeeSettings;
+  /** Credits to keep in reserve; refreshes that would dip below ask first. */
+  creditReserve: number;
+}
+
+export const DEFAULT_SETTINGS: DeskSettings = {
+  bankroll: 1000,
+  kellyMultiplier: 0.25,
+  maxBetPct: 0.02,
+  maxEntryPct: 0.01,
+  entryKey: "flex-6",
+  devigMethod: "power",
+  bookWeights: {
+    novig: 3,
+    fanduel: 2,
+    kalshi: 1,
+    polymarket: 1,
+    betrivers: 0.75,
+  },
+  includeStale: false,
+  allowInterpolation: true,
+  minEdge: 0.01,
+  minEv: 0.02,
+  fees: DEFAULT_FEES,
+  creditReserve: 10,
+};
+
+export function mergeSettings(saved: Partial<DeskSettings> | null | undefined): DeskSettings {
+  if (!saved) return DEFAULT_SETTINGS;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    bookWeights: { ...DEFAULT_SETTINGS.bookWeights, ...(saved.bookWeights ?? {}) },
+    fees: { ...DEFAULT_SETTINGS.fees, ...(saved.fees ?? {}) },
+  };
+}

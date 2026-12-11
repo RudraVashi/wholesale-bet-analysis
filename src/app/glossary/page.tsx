@@ -1,96 +1,58 @@
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import Link from "next/link";
 
 const SECTIONS: { title: string; rows: [string, string][] }[] = [
   {
-    title: "Board / workflow",
+    title: "Pricing",
     rows: [
-      ["Slate", "Today’s list of bets and games."],
-      ["Dossier", "Deep dive on one bet — scores, logs, news."],
-      ["Power", "PrizePicks 2–4 leg over/under entry."],
-      ["Journal", "Saved picks + W/L in your browser."],
-      ["Manual paste", "Type lines when auto PrizePicks is blocked."],
+      ["Implied probability", "What a price says the chance is: 1 ÷ decimal odds. −110 implies 52.4%."],
+      ["Vig / hold", "The book's margin. Both sides' implied probabilities add up to more than 100%; the excess is the hold."],
+      ["De-vig", "Strip the hold out of a two-sided market to get a fair probability. Power de-vig loads more of the margin onto the longshot, which matches how books price props."],
+      ["Fair value", "Our estimate of the true probability: a weighted consensus of de-vigged venues that quote both sides. Exchanges use the bid/ask midpoint."],
+      ["Exact vs interpolated", "Exact: a venue prices the PrizePicks line itself. Interpolated: no venue does, so the fair value is read between the nearest priced lines above and below (never extrapolated)."],
+      ["Leave-one-out", "When we price a bet at FanDuel, FanDuel's own price is left out of the fair value. A venue is never judged against itself."],
+      ["Confidence", "High: three or more venues, or two including an exchange. Medium: two venues or one heavily weighted one. Interpolation drops a level."],
     ],
   },
   {
-    title: "Scorecard",
+    title: "Edge and sizing",
     rows: [
-      [
-        "Wholesale form (L10/L20)",
-        "Hit rate vs the line over the last 10 / 20 games.",
-      ],
-      [
-        "Last 5",
-        "Hit or miss in each of the five newest games we have, the same strip PrizePicks shows. Tonight’s game is not included.",
-      ],
-      [
-        "Consecutive streak",
-        "How many newest games in a row cleared the pasted side (over or under). We then ask: after that many straight hits historically, how often did the next game continue vs break.",
-      ],
-      [
-        "L5 count read",
-        "Secondary: when the five before a game had the same hit count as today’s L5 (not necessarily consecutive), how often the next game hit. Fewer than 3 examples is too thin to lean on.",
-      ],
-      ["Hit rate", "% of those games that would have won the side."],
-      ["Home / away (dynamics)", "Venue + rest. We weight this heavily."],
-      ["Performance", "Average vs the line and how streaky they are."],
-      ["Off-pitch", "Injuries, news, drama — Gemini narrative."],
-      ["Line value", "Our lean vs what the market price implies."],
-      ["Composite / score", "Weighted 0–100 blend of factors."],
-      ["Confidence", "How much to trust that score."],
-      ["Stinker check", "Thin edge / trap warning — consider passing."],
-      ["Edge", "How far above “meh” the play looks."],
-      ["Pass", "No clear side — skip it."],
+      ["EV (expected value)", "Average profit per $1 if you made this bet forever at this price: fair probability × decimal odds − 1."],
+      ["Break-even (PrizePicks)", "Every leg on an entry shares one payout, so each leg must hit more often than the entry's per-leg break-even: 57.7% for a 2-pick Power, about 54.2% for 5- and 6-pick Flex."],
+      ["Edge (pts)", "Fair probability minus break-even, in percentage points. +3 pts on a 6-pick Flex means the leg hits 57.2% vs 54.2% needed."],
+      ["Kelly", "The stake that maximizes long-run bankroll growth for a given edge. Full Kelly is far too aggressive when the fair value itself has error, so the desk defaults to ¼ Kelly and caps each bet."],
+      ["Correlation", "Legs from the same game move together. Entry EV here assumes independent legs; same-game legs are flagged because the real number differs."],
+      ["Goblin / demon", "Alternate PrizePicks lines below/above the standard one, with adjusted payouts PrizePicks does not publish. The desk shows their fair probability but no edge."],
     ],
   },
   {
-    title: "Markets",
+    title: "Judging yourself",
     rows: [
-      ["Line", "The number (e.g. 27.5 points)."],
-      ["Over / under", "More or less than the line."],
-      ["Moneyline", "Who wins the game."],
-      ["Implied probability", "Chance baked into the odds."],
-      ["PRA / SoT", "Points+rebounds+assists / shots on target."],
-      ["Props", "Player stat bets."],
+      ["CLV (closing-line value)", "How your price compares with the fair price when the market closed. Beating the close consistently is the best evidence of a real edge, long before profit proves it."],
+      ["Expected vs actual profit", "Expected profit is what your prices earned on paper. Actual minus expected is variance. Hundreds of bets are needed before actual profit means much."],
+      ["Stale price", "A quote the source has not confirmed recently. Stale prices are excluded from fair value by default, and stale-looking PrizePicks lines are labelled, never shown as fresh."],
     ],
   },
 ];
 
 export default function GlossaryPage() {
   return (
-    <div className="fade-in space-y-5">
+    <div className="space-y-4">
       <div>
-        <h1 className="mono text-2xl tracking-tight">Glossary</h1>
-        <p className="mt-1 max-w-2xl text-sm text-[var(--fg-muted)]">
-          Technical terms in normal language. Every dossier also has a{" "}
-          <span className="text-[var(--accent)]">Fan take</span> box that
-          explains that specific bet without jargon. Full markdown copy lives in{" "}
-          <span className="mono">GLOSSARY.md</span> in the repo.
-        </p>
-        <p className="mt-2 text-xs text-[var(--fg-dim)]">
-          <Link href="/" className="text-[var(--accent)]">
-            ← back to slate
-          </Link>
-        </p>
+        <h1 className="text-[18px] font-semibold">Glossary</h1>
+        <p className="text-[12.5px] text-[var(--fg-muted)]">How the desk prices things, in plain words.</p>
       </div>
-
-      {SECTIONS.map((section) => (
-        <Card key={section.title}>
-          <CardHeader>
-            <div className="mono text-xs uppercase tracking-wider text-[var(--accent)]">
-              {section.title}
-            </div>
-          </CardHeader>
-          <CardBody className="space-y-3">
-            {section.rows.map(([term, def]) => (
-              <div
-                key={term}
-                className="grid gap-1 border-b border-[var(--border)]/50 pb-3 last:border-0 md:grid-cols-[200px_1fr]"
-              >
-                <div className="mono text-sm text-[var(--fg)]">{term}</div>
-                <div className="text-sm text-[var(--fg-muted)]">{def}</div>
-              </div>
-            ))}
+      {SECTIONS.map((s) => (
+        <Card key={s.title}>
+          <CardHeader className="text-[13px] font-medium">{s.title}</CardHeader>
+          <CardBody className="p-0">
+            <dl className="divide-y divide-[var(--grid)]">
+              {s.rows.map(([term, def]) => (
+                <div key={term} className="grid gap-1 px-4 py-2.5 text-[13px] sm:grid-cols-[220px_1fr]">
+                  <dt className="font-medium">{term}</dt>
+                  <dd className="text-[var(--fg-muted)]">{def}</dd>
+                </div>
+              ))}
+            </dl>
           </CardBody>
         </Card>
       ))}

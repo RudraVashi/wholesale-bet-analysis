@@ -34,7 +34,7 @@ yarn-error.log*
 .env*
 !.env.example
 
-# Formcast response cache
+# PrizePicks API response cache (server-side)
 .cache/*
 !.cache/.gitkeep
 

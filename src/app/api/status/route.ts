@@ -1,13 +1,37 @@
-import { getSourceStatus } from "@/lib/services/slate";
-import { cacheClear } from "@/lib/cache/fs-cache";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { cachedBoards } from "@/lib/server/board";
+import { clearCache } from "@/lib/server/cache";
+import { USAGE_KEY, apiConfigured, readUsage } from "@/lib/server/prizepicks-api";
+import { getCoverage, getPayouts } from "@/lib/server/reference";
+import { isSameOrigin } from "@/lib/server/same-origin";
+import type { StatusPayload } from "@/lib/types";
 
 export async function GET() {
-  const statuses = await getSourceStatus();
-  return NextResponse.json({ statuses });
+  const configured = apiConfigured();
+  const [payouts, coverage, cached] = await Promise.all([
+    getPayouts(),
+    configured ? getCoverage() : Promise.resolve(null),
+    cachedBoards(),
+  ]);
+  const payload: StatusPayload = {
+    configured,
+    usage: await readUsage(),
+    payouts,
+    coverage: coverage?.leagues ?? [],
+    coverageObservedAt: coverage?.observedAt ?? null,
+    sourceStatus: coverage?.sourceStatus ?? null,
+    cachedLeagues: cached,
+    error: configured
+      ? coverage?.error
+      : { code: "not_configured", message: "Add PRIZEPICKS_API_KEY to .env.local and restart the dev server." },
+  };
+  return NextResponse.json(payload);
 }
 
-export async function DELETE() {
-  const cleared = await cacheClear();
-  return NextResponse.json({ cleared });
+/** Clears cached API answers (not the credit ledger). */
+export async function DELETE(req: NextRequest) {
+  if (!isSameOrigin(req)) {
+    return NextResponse.json({ error: { code: "forbidden", message: "Cross-site request refused" } }, { status: 403 });
+  }
+  return NextResponse.json({ cleared: await clearCache([USAGE_KEY]) });
 }
