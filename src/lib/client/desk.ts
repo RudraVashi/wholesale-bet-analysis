@@ -3,17 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useStored } from "@/lib/client/store";
 import type { LedgerBet } from "@/lib/ledger";
+import type { PickRecord, PickResult } from "@/lib/pick";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { DEFAULT_SETTINGS, mergeSettings, type DeskSettings } from "@/lib/settings";
-import type { BoardPayload, PayoutTable, Side, StatusPayload, Tier } from "@/lib/types";
+import type { BoardPayload, CheatSheetPayload, PayoutTable, Side, StatusPayload, Tier } from "@/lib/types";
 
 const SETTINGS_KEY = "desk.settings.v1";
 const SLIP_KEY = "desk.slip.v1";
 const LEDGER_KEY = "desk.ledger.v1";
+const PICKS_KEY = "desk.picks.v1";
 
 const NO_SETTINGS: Partial<DeskSettings> | null = null;
 const NO_LEGS: SlipLeg[] = [];
 const NO_BETS: LedgerBet[] = [];
+const NO_PICKS: PickRecord[] = [];
 
 export function useSettings() {
   const [saved, setSaved, hydrated] = useStored(SETTINGS_KEY, NO_SETTINGS);
@@ -85,6 +88,8 @@ export function useStatus() {
     try {
       const res = await fetch("/api/status", { cache: "no-store" });
       setStatus((await res.json()) as StatusPayload);
+    } catch {
+      // Server unreachable (e.g. restarting): keep the last status rather than throwing.
     } finally {
       setLoading(false);
     }
@@ -94,6 +99,41 @@ export function useStatus() {
   }, [reload]);
   const payouts: PayoutTable = status?.payouts ?? FALLBACK_PAYOUTS;
   return { status, payouts, loading, reload };
+}
+
+/** The API's free public cheat sheet (every sport). Keyless: spends no credits. */
+export function useCheatSheet() {
+  const [data, setData] = useState<CheatSheetPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/cheat-sheet", { cache: "no-store" });
+      setData((await res.json()) as CheatSheetPayload);
+    } catch {
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  return { data, loading, reload };
+}
+
+export function usePickHistory() {
+  const [records, setRecords, hydrated] = useStored(PICKS_KEY, NO_PICKS);
+  /** Adds a record unless that game day already has one: the first pick of a day is the one that counts. */
+  const lock = useCallback(
+    (rec: PickRecord) => setRecords((prev) => (prev.some((r) => r.day === rec.day) ? prev : [rec, ...prev])),
+    [setRecords],
+  );
+  const grade = useCallback(
+    (id: string, result: PickResult) => setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, result } : r))),
+    [setRecords],
+  );
+  return { records, lock, grade, hydrated };
 }
 
 /** Cached board for one league. Reading spends nothing. */

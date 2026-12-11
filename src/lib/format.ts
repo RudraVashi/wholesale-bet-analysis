@@ -86,6 +86,22 @@ export function stamp(iso: string | null | undefined): string {
   }).format(d);
 }
 
+/** Desk calendar day, "YYYY-MM-DD", in the desk time zone. */
+export function dayKey(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+/** "Fri, Dec 11" in the desk time zone. */
+export function dayLabel(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" }).format(d);
+}
+
 /** Calendar date in UTC (the API's monthly reset is midnight UTC). */
 export function utcDate(iso: string | null | undefined): string {
   if (!iso) return "—";

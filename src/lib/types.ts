@@ -134,6 +134,49 @@ export interface PayoutTable {
   fallback: boolean;
 }
 
+/**
+ * One row of the API's free public cheat sheet (prizepicksapi.com/prizepicks-plays-today):
+ * no key, no credits, refreshed every 10 minutes, top props per sport only.
+ */
+export interface CheatRow {
+  section: string;
+  /** PrizePicks flags the line odds-adjusted: it pays differently from the standard table. Null when not stated. */
+  adjustedPayout: boolean | null;
+  league: string;
+  player: string;
+  team: string | null;
+  opponent: string | null;
+  startsAt: string | null;
+  stat: string;
+  line: number;
+  tier: Tier;
+  /** The side the books favour. */
+  side: Side;
+  /** No-vig probability of that side from books at the same number. Null when unpriced. */
+  fair: number | null;
+  books: string[];
+  /** Recent games with a result against this line, pushes excluded. */
+  lastGames: number | null;
+  /** Of those, games that beat the line on the side shown. */
+  lastHits: number | null;
+}
+
+export interface CheatSheet {
+  sport: string;
+  generatedAt: string | null;
+  pricesAsOf: string | null;
+  /** When this server last read it. */
+  fetchedAt: string | null;
+  rows: CheatRow[];
+  error?: ApiErrorInfo;
+}
+
+export interface CheatSheetPayload {
+  sheets: CheatSheet[];
+  attribution: string;
+  sourceUrl: string;
+}
+
 export interface LeagueCoverage {
   league: string;
   projections: number;

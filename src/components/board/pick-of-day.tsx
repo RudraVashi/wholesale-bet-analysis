@@ -1,0 +1,510 @@
+"use client";
+
+import { Check, ChevronDown, ChevronRight, Lock, Plus, RefreshCw, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { StatusPill } from "@/components/ui/status";
+import { readBoard, usePickHistory, type SlipLeg } from "@/lib/client/desk";
+import { ago, ageSeconds, clock, dayLabel, lineFreshness, pct, signedPct, stamp, startTime } from "@/lib/format";
+import {
+  activeRecord,
+  candidatesFromBoard,
+  candidatesFromCheatSheet,
+  cheatIndex,
+  choosePick,
+  confidenceOf,
+  mergeCandidates,
+  PICK_DEFAULTS,
+  propKey,
+  recordFrom,
+  trackRecord,
+  type MissReason,
+  type PickCandidate,
+  type PickConfidence,
+  type PickRecordLeg,
+  type PickResult,
+} from "@/lib/pick";
+import { findEntry } from "@/lib/pricing/pickem";
+import { priceRow } from "@/lib/pricing/price-row";
+import type { DeskSettings } from "@/lib/settings";
+import type { BoardPayload, CheatSheetPayload, PayoutTable, Side } from "@/lib/types";
+import { bookLabel } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const STANDARD_PAIR_BE = 0.57735;
+const STANDARD_PAIR_PAYOUT = 3;
+
+const sideWord = (s: Side) => (s === "over" ? "More" : "Less");
+const legKey = (l: PickRecordLeg) => `${propKey(l.player, l.stat, l.line)}|${l.side}`;
+const lastName = (name: string) => name.split(" ").slice(-1)[0] ?? name;
+
+function listBooks(books: string[]): string {
+  const names = books.map(bookLabel);
+  if (names.length <= 1) return names[0] ?? "no book";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+function missText(reason: MissReason | null, c: PickCandidate & { priceAgeSec: number | null }, threshold: number): string {
+  switch (reason) {
+    case "one_book":
+      return `only ${bookLabel(c.books[0] ?? "")} prices it, so there's nothing to confirm it`;
+    case "no_books":
+      return "no book prices it";
+    case "stale_prices":
+      return `its prices are from ${ago(c.priceAgeSec)}`;
+    case "price_time_unknown":
+      return "its price time is unknown";
+    case "below_threshold":
+      return `${((threshold - c.fair) * 100).toFixed(1)} points short of the bar`;
+    default:
+      return "it doesn't qualify";
+  }
+}
+
+function ConfidenceMeter({ level }: { level: PickConfidence }) {
+  const filled = level === "high" ? 3 : level === "medium" ? 2 : 1;
+  const word = level === "high" ? "High" : level === "medium" ? "Medium" : "Low";
+  return (
+    <div className="flex items-center gap-2" title="Books agreeing, cushion over break-even, and how recent the prices are">
+      <div className="flex items-end gap-[3px]" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <span
+            key={i}
+            className="w-[6px] rounded-sm"
+            style={{ height: 8 + i * 5, background: i < filled ? "var(--accent)" : "var(--panel-3)" }}
+          />
+        ))}
+      </div>
+      <span className="text-[12.5px] text-[var(--fg)]">{word} confidence</span>
+    </div>
+  );
+}
+
+function LegLine({ leg, fair }: { leg: PickRecordLeg; fair: number }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2">
+      <span className="text-[var(--fg)]">{leg.player}</span>
+      <span className="num text-[var(--fg)]">
+        {sideWord(leg.side)} {leg.line} {leg.stat}
+      </span>
+      <span className="num text-[var(--fg-muted)]">{pct(fair)}</span>
+      <span className="text-[11.5px] text-[var(--fg-dim)]">
+        {leg.league} · {leg.team ?? "?"} vs {leg.opponent ?? "?"} · {startTime(leg.startsAt)}
+      </span>
+    </div>
+  );
+}
+
+export function PickOfDay({
+  cheat,
+  cheatLoading,
+  onReloadCheat,
+  settings,
+  payouts,
+  cachedLeagues,
+  boardVersion,
+  now,
+  inSlip,
+  addToSlip,
+}: {
+  cheat: CheatSheetPayload | null;
+  cheatLoading: boolean;
+  onReloadCheat: () => void;
+  settings: DeskSettings;
+  payouts: PayoutTable;
+  cachedLeagues: string[];
+  /** Changes whenever the visible board is refreshed, so cached boards are re-read. */
+  boardVersion: string | null;
+  now: number;
+  inSlip: (id: string) => boolean;
+  addToSlip: (leg: SlipLeg) => void;
+}) {
+  const history = usePickHistory();
+  const [boards, setBoards] = useState<BoardPayload[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+
+  const leaguesKey = [...cachedLeagues].sort().join(",");
+  useEffect(() => {
+    let cancelled = false;
+    const leagues = leaguesKey.split(",").filter(Boolean);
+    Promise.all(leagues.map((l) => readBoard(l))).then((b) => {
+      if (!cancelled) setBoards(b);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [leaguesKey, boardVersion]);
+
+  const pair = findEntry(payouts, "power-2");
+  const threshold = pair?.breakEven ?? STANDARD_PAIR_BE;
+  const pairPayout = pair?.payouts.find((p) => p.hits === 2)?.multiplier ?? STANDARD_PAIR_PAYOUT;
+
+  const candidates = useMemo(() => {
+    if (!now) return [];
+    const sheets = cheat?.sheets ?? [];
+    const index = cheatIndex(sheets);
+    const fromBoards = boards.map((b) =>
+      candidatesFromBoard(
+        b.rows.map((r) => priceRow(r, settings, payouts, now)),
+        b.health?.pricesAsOf ?? null,
+        index,
+      ),
+    );
+    return mergeCandidates([...fromBoards, ...sheets.map((s) => candidatesFromCheatSheet(s))]);
+  }, [boards, cheat, settings, payouts, now]);
+
+  const outcome = useMemo(
+    () => choosePick(candidates, { now, threshold, pairMultiplier: pairPayout }),
+    [candidates, now, threshold, pairPayout],
+  );
+
+  const active = now ? activeRecord(history.records, now) : null;
+  const pending = useMemo(
+    () => (active || !now ? null : recordFrom(outcome, threshold, new Date(now).toISOString())),
+    [active, outcome, threshold, now],
+  );
+
+  // Lock the day's first qualifying pick so the track record can't be rewritten later.
+  const { hydrated, lock } = history;
+  useEffect(() => {
+    if (hydrated && pending) lock(pending);
+  }, [hydrated, lock, pending]);
+
+  const shown = active ?? pending;
+  const byKey = useMemo(() => new Map(candidates.map((c) => [c.key, c])), [candidates]);
+  const live = shown ? byKey.get(shown.key) ?? null : null;
+  const livePartner = shown?.partner ? byKey.get(legKey(shown.partner)) ?? null : null;
+
+  const record = trackRecord(history.records);
+  const recent = history.records.slice(0, 14);
+
+  const sheetAsOf = (cheat?.sheets ?? [])
+    .map((s) => s.pricesAsOf)
+    .filter((t): t is string => Boolean(t))
+    .sort()
+    .pop() ?? null;
+  const sheetAge = now ? ageSeconds(sheetAsOf, now) : null;
+  const sheetErrors = (cheat?.sheets ?? []).filter((s) => s.error && s.rows.length === 0).length;
+
+  // ---- current numbers for the shown pick (live when still on the board, else as locked)
+  const fair = live?.fair ?? shown?.fair ?? 0;
+  const books = live?.books ?? shown?.books ?? [];
+  const priceAge = live && now ? ageSeconds(live.pricesAsOf, now) : null;
+  const cushion = fair - (shown?.threshold ?? threshold);
+  const confidence: PickConfidence = live ? confidenceOf(books.length, cushion, priceAge) : shown?.confidence ?? "low";
+  const adjusted = live?.adjusted ?? shown?.adjusted ?? null;
+  const started = shown?.startsAt && now ? Date.parse(shown.startsAt) <= now : false;
+  const startsInMin = shown?.startsAt && now ? (Date.parse(shown.startsAt) - now) / 60000 : null;
+  const partnerFair = livePartner?.fair ?? shown?.partner?.fair ?? null;
+  const bothHit = partnerFair != null ? fair * partnerFair : null;
+  const rowId = live?.rowId ?? shown?.rowId ?? null;
+  const partnerRowId = livePartner?.rowId ?? shown?.partner?.rowId ?? null;
+  const pickSlipId = rowId && shown ? `${rowId}:${shown.side}` : null;
+  const partnerSlipId = partnerRowId && shown?.partner ? `${partnerRowId}:${shown.partner.side}` : null;
+  const allInSlip = Boolean(pickSlipId && inSlip(pickSlipId) && (!partnerSlipId || inSlip(partnerSlipId)));
+
+  function slipLeg(leg: PickRecordLeg, id: string, rid: string, f: number): SlipLeg {
+    return {
+      id,
+      rowId: rid,
+      league: leg.league,
+      side: leg.side,
+      player: leg.player,
+      team: leg.team,
+      opponent: leg.opponent,
+      stat: leg.stat,
+      line: leg.line,
+      tier: "standard",
+      fixtureId: null,
+      startsAt: leg.startsAt,
+      fairAtAdd: f,
+      addedAt: new Date().toISOString(),
+    };
+  }
+
+  function addPickToSlip() {
+    if (!shown || !pickSlipId || !rowId) return;
+    if (!inSlip(pickSlipId)) addToSlip(slipLeg(shown, pickSlipId, rowId, fair));
+    if (shown.partner && partnerSlipId && partnerRowId && partnerFair != null && !inSlip(partnerSlipId)) {
+      addToSlip(slipLeg(shown.partner, partnerSlipId, partnerRowId, partnerFair));
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="potd-title"
+      className="rounded-lg border border-[var(--accent)]/40 bg-[var(--panel)]"
+    >
+      {/* Header */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--border)] px-4 py-2.5">
+        <Sparkles size={15} className="text-[var(--accent)]" aria-hidden />
+        <h2 id="potd-title" className="text-[14px] font-semibold text-[var(--fg)]">
+          Pick of the Day
+        </h2>
+        {shown ? <span className="text-[12.5px] text-[var(--fg-muted)]">{dayLabel(shown.startsAt)}</span> : null}
+        {active ? (
+          <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--fg-dim)]" title="The first pick of each game day is saved so the track record stays honest">
+            <Lock size={11} aria-hidden /> Locked {stamp(active.lockedAt)}
+          </span>
+        ) : null}
+        <div className="ml-auto flex items-center gap-3">
+          <StatusPill
+            state={lineFreshness(sheetAge)}
+            label={sheetAsOf ? `Prices ${ago(sheetAge)}` : cheatLoading ? "Loading prices" : "No prices"}
+            title={sheetAsOf ? `Cheat-sheet prices as of ${clock(sheetAsOf)} (free plan: 5–10 min behind)` : undefined}
+          />
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-[11.5px]" disabled={cheatLoading} onClick={onReloadCheat}>
+            <RefreshCw size={12} className={cheatLoading ? "animate-spin" : undefined} />
+            Check again · free
+          </Button>
+        </div>
+      </div>
+
+      <div className="px-4 py-4">
+        {!now || (cheatLoading && !cheat) ? (
+          <div className="text-[13px] text-[var(--fg-dim)]">Looking for today&apos;s pick…</div>
+        ) : shown ? (
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            {/* The pick */}
+            <div className="space-y-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="outline">{shown.league}</Badge>
+                  <span className="text-[12px] text-[var(--fg-dim)]">
+                    {shown.team ?? "?"} vs {shown.opponent ?? "?"} · {started ? "started" : startTime(shown.startsAt)}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-[20px] font-semibold leading-tight text-[var(--fg)]">{shown.player}</div>
+                <div className="num text-[16px] text-[var(--fg)]">
+                  {sideWord(shown.side)} {shown.line} {shown.stat}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+                <div>
+                  <div className="text-[44px] font-semibold leading-none text-[var(--fg)]">{pct(fair, 0)}</div>
+                  <div className="mt-1 text-[11.5px] text-[var(--fg-dim)]">chance to hit, by the betting market</div>
+                </div>
+                <ConfidenceMeter level={confidence} />
+              </div>
+
+              <p className="text-[13px] leading-relaxed text-[var(--fg-muted)]">
+                Sportsbooks and exchanges price this at <span className="num text-[var(--fg)]">{pct(fair)}</span>. A 2-pick
+                Power or 3-pick Flex needs about <span className="num text-[var(--fg)]">{pct(shown.threshold)}</span> per pick
+                at the standard payout,{" "}
+                {cushion >= 0 ? (
+                  <>
+                    so this has a <span className="num text-[var(--fg)]">{(cushion * 100).toFixed(1)}</span>-point cushion.
+                  </>
+                ) : (
+                  <>
+                    and this is now <span className="num text-[var(--fg)]">{(-cushion * 100).toFixed(1)}</span> points below
+                    that.
+                  </>
+                )}
+                {live && Math.abs(live.fair - shown.fair) >= 0.005
+                  ? ` It was ${pct(shown.fair)} when it was locked; prices have moved since.`
+                  : ""}
+              </p>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-[var(--fg-dim)]">Why this pick</div>
+                  <ul className="space-y-1 text-[12.5px] text-[var(--fg-muted)]">
+                    <li>{books.length >= 2 ? `${listBooks(books)} agree on the price` : `Priced by ${listBooks(books)}`}</li>
+                    {live?.lastGames ? (
+                      <li>
+                        {lastName(shown.player)} went {sideWord(shown.side).toLowerCase()} {shown.line} in{" "}
+                        <span className="num">
+                          {live.lastHits} of {live.lastGames}
+                        </span>{" "}
+                        recent games
+                      </li>
+                    ) : null}
+                    {adjusted === false ? <li>Standard payout confirmed</li> : null}
+                    <li>{active ? "The best line that cleared the bar when it was locked" : "Highest market chance of any line that clears the bar"}</li>
+                  </ul>
+                </div>
+                <div>
+                  <div className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-[var(--fg-dim)]">Watch out</div>
+                  <ul className="space-y-1 text-[12.5px] text-[var(--fg-muted)]">
+                    {adjusted === true ? (
+                      <li>PrizePicks marks this line odds-adjusted, so it may pay less than standard. Check the payout the app shows.</li>
+                    ) : adjusted == null ? (
+                      <li>Payout type unknown (not on the free cheat sheet). Check the payout the app shows.</li>
+                    ) : null}
+                    {started ? (
+                      <li>This game has started, so it can&apos;t be entered now.</li>
+                    ) : startsInMin != null && startsInMin < 120 ? (
+                      <li>Starts soon: check injury and lineup news first.</li>
+                    ) : null}
+                    {priceAge != null && priceAge > 10 * 60 ? <li>Prices are from {ago(priceAge)}; lines move, so re-check.</li> : null}
+                    {!live && !started ? <li>No longer on the board at this number (line moved or pulled).</li> : null}
+                    <li>Even at {pct(fair, 0)}, it misses about {Math.round((1 - fair) * 10)} times in 10.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            {/* Make it a 2-pick */}
+            <div className="space-y-3 rounded-md border border-[var(--border)] bg-[var(--panel-2)] p-3">
+              <div className="text-[12.5px] font-medium text-[var(--fg)]">Make it a 2-pick</div>
+              <p className="text-[12px] leading-relaxed text-[var(--fg-dim)]">
+                PrizePicks needs at least 2 picks. Both must hit on a 2-pick Power.
+              </p>
+              {shown.partner && partnerFair != null && bothHit != null ? (
+                <>
+                  <LegLine leg={shown.partner} fair={partnerFair} />
+                  <dl className="grid grid-cols-3 gap-2 text-[12px]">
+                    <div>
+                      <dt className="text-[var(--fg-dim)]">Both hit</dt>
+                      <dd className="num text-[15px] text-[var(--fg)]">{pct(bothHit, 0)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[var(--fg-dim)]">At standard {pairPayout}×</dt>
+                      <dd className="num text-[15px] text-[var(--fg)]">{signedPct(pairPayout * bothHit - 1)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[var(--fg-dim)]">Worth it at</dt>
+                      <dd className="num text-[15px] text-[var(--fg)]">{(1 / bothHit).toFixed(2)}× or more</dd>
+                    </div>
+                  </dl>
+                  <p className="text-[12px] leading-relaxed text-[var(--fg-muted)]">
+                    Different games, so the two picks don&apos;t move together. If the app shows a payout below{" "}
+                    <span className="num text-[var(--fg)]">{(1 / bothHit).toFixed(2)}×</span> for this pair, skip it.
+                  </p>
+                </>
+              ) : (
+                <p className="text-[12.5px] leading-relaxed text-[var(--fg-muted)]">
+                  No second pick clears the bar right now. A weaker partner lowers your chance of profit, so it&apos;s fine to
+                  skip today or wait for more lines.
+                </p>
+              )}
+              {pickSlipId && !started ? (
+                <Button size="sm" variant={allInSlip ? "secondary" : "default"} disabled={allInSlip} onClick={addPickToSlip}>
+                  {allInSlip ? <Check size={13} /> : <Plus size={13} />}
+                  {allInSlip ? "In your slip" : shown.partner && partnerSlipId ? "Add both to slip" : "Add to slip"}
+                </Button>
+              ) : !started ? (
+                <p className="text-[11.5px] text-[var(--fg-dim)]">
+                  Not in your saved {shown.league} board, so it can&apos;t go in the slip. Find it in the PrizePicks app by
+                  searching {lastName(shown.player)}.
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2 text-[13px] leading-relaxed">
+            <div className="text-[16px] font-semibold text-[var(--fg)]">No pick today</div>
+            {outcome.considered === 0 ? (
+              <p className="text-[var(--fg-muted)]">
+                No priced standard lines in the next {PICK_DEFAULTS.horizonHours} hours.
+                {sheetErrors > 0 ? " The free cheat sheet didn't load; try again in a minute." : ""}
+              </p>
+            ) : (
+              <p className="text-[var(--fg-muted)]">
+                Nothing clears the bar right now. A pick needs at least <span className="num text-[var(--fg)]">{pct(threshold)}</span>,
+                two or more books agreeing, and prices under 30 minutes old. {outcome.considered} lines checked.
+              </p>
+            )}
+            {outcome.nearMiss ? (
+              <p className="text-[var(--fg-muted)]">
+                Closest: <span className="text-[var(--fg)]">{outcome.nearMiss.player}</span>{" "}
+                <span className="num text-[var(--fg)]">
+                  {sideWord(outcome.nearMiss.side)} {outcome.nearMiss.line} {outcome.nearMiss.stat}
+                </span>{" "}
+                at <span className="num text-[var(--fg)]">{pct(outcome.nearMiss.fair)}</span>, but{" "}
+                {missText(outcome.nearMissReason, outcome.nearMiss, threshold)}.
+              </p>
+            ) : null}
+            <p className="text-[var(--fg-dim)]">
+              Passing is a winning move: PrizePicks&apos; margin is built into every pick. Books post more props closer to game
+              time, so check back then.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Track record */}
+      <div className="border-t border-[var(--border)] px-4 py-2.5 text-[12px]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="text-[var(--fg-muted)]">
+            Track record:{" "}
+            {record.graded > 0 ? (
+              <>
+                <span className="num text-[var(--fg)]">
+                  {record.hits} of {record.graded}
+                </span>{" "}
+                hit ({pct(record.hits / record.graded, 0)}) · the market expected about{" "}
+                <span className="num text-[var(--fg)]">{record.expectedHits.toFixed(1)}</span>
+                {record.graded < 30 ? " · too few picks to judge yet" : ""}
+              </>
+            ) : (
+              "nothing graded yet. Each game day's first pick is saved here so you can see if it works before betting money."
+            )}
+          </span>
+          {history.records.length > 0 ? (
+            <button className="link inline-flex items-center gap-1" onClick={() => setShowHistory((v) => !v)}>
+              {showHistory ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              History ({history.records.length})
+            </button>
+          ) : null}
+          <span className="ml-auto text-[11px] text-[var(--fg-dim)]">
+            Prices: saved boards (used when under 30 min old) and the{" "}
+            <a className="link" href={cheat?.sourceUrl ?? "https://prizepicksapi.com/prizepicks-plays-today"} target="_blank" rel="noreferrer">
+              {cheat?.attribution ?? "PrizePicks API free cheat sheet"}
+            </a>
+            . Data, not advice.
+          </span>
+        </div>
+        {showHistory ? (
+          <table className="desk-table mt-2">
+            <thead>
+              <tr>
+                <th>Game day</th>
+                <th>Pick</th>
+                <th className="r">Market chance</th>
+                <th>Confidence</th>
+                <th>Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recent.map((r) => {
+                const gameStarted = now ? Date.parse(r.startsAt ?? "") <= now : false;
+                return (
+                  <tr key={r.id}>
+                    <td className="whitespace-nowrap text-[var(--fg-muted)]">{dayLabel(r.startsAt)}</td>
+                    <td className="whitespace-nowrap">
+                      {r.player} <span className="num">{sideWord(r.side)} {r.line} {r.stat}</span>{" "}
+                      <span className="text-[var(--fg-dim)]">· {r.league}</span>
+                    </td>
+                    <td className="r num">{pct(r.fair)}</td>
+                    <td className="capitalize text-[var(--fg-muted)]">{r.confidence}</td>
+                    <td>
+                      <Select
+                        aria-label={`Result for ${r.player}`}
+                        className={cn("h-7 w-24 text-[12px]", !gameStarted && "opacity-60")}
+                        value={r.result}
+                        disabled={!gameStarted}
+                        title={gameStarted ? undefined : "Grade it once the game has started"}
+                        onChange={(e) => history.grade(r.id, e.target.value as PickResult)}
+                      >
+                        <option value="open">open</option>
+                        <option value="hit">hit</option>
+                        <option value="miss">miss</option>
+                        <option value="push">push</option>
+                        <option value="void">void</option>
+                      </Select>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : null}
+      </div>
+    </section>
+  );
+}

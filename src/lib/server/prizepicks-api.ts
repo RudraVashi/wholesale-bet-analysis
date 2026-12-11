@@ -16,6 +16,7 @@ export const TASK = {
   board: "Personal live player-props dashboard: PrizePicks lines vs no-vig sportsbook and exchange prices",
   coverage: "Personal live player-props dashboard: list leagues with current PrizePicks lines",
   payouts: "Personal live player-props dashboard: read the standard payout table for break-evens",
+  cheatSheet: "Personal live player-props dashboard: read the free plays-today cheat sheet for a daily pick and payout flags",
 } as const;
 
 export class PrizePicksApiError extends Error {

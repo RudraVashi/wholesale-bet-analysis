@@ -3,6 +3,7 @@
 import { ChevronDown, ChevronRight, Plus, RefreshCw, Check } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { PickOfDay } from "@/components/board/pick-of-day";
 import { PropDetail } from "@/components/board/prop-detail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
   newId,
   readBoard,
   refreshBoard,
+  useCheatSheet,
   useLedger,
   useSettings,
   useSlip,
@@ -37,6 +39,7 @@ import {
   until,
   utcDate,
 } from "@/lib/format";
+import { cheatIndex, propKey } from "@/lib/pick";
 import { sizeStake } from "@/lib/pricing/ev";
 import { entryKey, entryLabel } from "@/lib/pricing/pickem";
 import { priceRow, uniqueOpportunities, type Opportunity, type PricedRow } from "@/lib/pricing/price-row";
@@ -67,6 +70,7 @@ export function BoardView() {
   const { status, payouts, reload: reloadStatus } = useStatus();
   const slip = useSlip();
   const ledger = useLedger();
+  const cheat = useCheatSheet();
   const [league, setLeague] = useStored(LEAGUE_KEY, DEFAULT_LEAGUE);
   const [payload, setPayload] = useState<BoardPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -138,6 +142,11 @@ export function BoardView() {
   const bestEdge = legsPlus.reduce<number | null>((m, p) => Math.max(m ?? -1, p.bestLeg!.edge!), null);
   const betsPlus = uniqueOpportunities(live).filter(({ o }) => o.ev >= settings.minEv);
   const withFair = priced.filter((p) => p.fair).length;
+
+  const payoutIndex = useMemo(() => cheatIndex(cheat.data?.sheets ?? []), [cheat.data]);
+  const isAdjusted = (p: PricedRow) => payoutIndex.get(propKey(p.row.player, p.row.stat, p.row.line))?.adjusted === true;
+  const adjustedShown = pickemRows.filter(isAdjusted).length;
+  const cachedLeagueList = (status?.cachedLeagues ?? []).map((c) => c.league);
 
   const entry = payouts.entries.find((e) => entryKey(e) === settings.entryKey);
   const health = payload?.health ?? null;
@@ -211,6 +220,19 @@ export function BoardView() {
 
   return (
     <div className="space-y-4">
+      <PickOfDay
+        cheat={cheat.data}
+        cheatLoading={cheat.loading}
+        onReloadCheat={() => void cheat.reload()}
+        settings={settings}
+        payouts={payouts}
+        cachedLeagues={cachedLeagueList}
+        boardVersion={health?.fetchedAt ?? null}
+        now={now}
+        inSlip={slip.has}
+        addToSlip={slip.add}
+      />
+
       {/* League tabs */}
       <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="League">
         {leagues.map((l) => (
@@ -308,10 +330,9 @@ export function BoardView() {
       {/* KPIs */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile
-          hero
           label={`PrizePicks legs clearing ${entry ? entryLabel(entry) : "break-even"}`}
           value={legsPlus.length}
-          sub={entry ? `Break-even ${pct(entry.breakEven, 2)} per leg · edge ≥ ${pts(settings.minEdge)} pts · standard lines` : undefined}
+          sub={entry ? `Break-even ${pct(entry.breakEven, 2)} per leg · edge ≥ ${pts(settings.minEdge)} pts · assumes the standard payout` : undefined}
         />
         <StatTile label="Best leg edge" value={bestEdge != null ? `${pts(bestEdge)} pts` : "—"} sub="Fair probability minus break-even" />
         <StatTile
@@ -392,6 +413,14 @@ export function BoardView() {
         </span>
       </div>
 
+      {lens === "pickem" && adjustedShown > 0 ? (
+        <p className="text-[12px] leading-relaxed text-[var(--fg-muted)]">
+          <StatusPill state="warn" label="Payout check" /> {adjustedShown} line{adjustedShown === 1 ? " is" : "s are"} marked
+          odds-adjusted by PrizePicks (per the free cheat sheet, which lists top props only; the rest are unknown). Edge here
+          assumes the standard payout and the app may pay less, so check the payout it shows before you enter.
+        </p>
+      ) : null}
+
       {/* Table */}
       <div className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--panel)]">
         {loading ? (
@@ -447,6 +476,15 @@ export function BoardView() {
                       <td className="r num">{p.row.line}</td>
                       <td>
                         <Badge tone={p.row.tier === "standard" ? "outline" : "default"}>{p.row.tier}</Badge>
+                        {isAdjusted(p) ? (
+                          <Badge
+                            tone="muted"
+                            className="ml-1"
+                            title="PrizePicks marks this line odds-adjusted: the app may pay less than the standard table, so the edge shown assumes a payout it may not get."
+                          >
+                            adj. payout
+                          </Badge>
+                        ) : null}
                       </td>
                       <td className="r num">{pct(p.fair?.over)}</td>
                       <td className="r num">{pct(p.fair?.under)}</td>
