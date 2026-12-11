@@ -16,9 +16,9 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Formcast — wholesale bet desk",
+  title: "Edge Desk",
   description:
-    "Personal soccer + NBA slate desk with L10/L20 form, off-pitch notes, and Power play building.",
+    "Personal +EV desk: PrizePicks lines priced against de-vigged sportsbook and exchange markets, entry EV, Kelly sizing and a CLV ledger.",
 };
 
 export default function RootLayout({
@@ -27,7 +27,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en">
       <body
         className={`${plexSans.variable} ${plexMono.variable} antialiased`}
         style={

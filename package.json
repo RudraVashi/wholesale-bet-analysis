@@ -1,5 +1,5 @@
 {
-  "name": "formcast",
+  "name": "edge-desk",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -7,20 +7,18 @@
     "build": "next build",
     "start": "next start -p 43127",
     "lint": "eslint",
-    "test": "tsx --test src/lib/analysis/form.test.ts"
+    "test": "tsx --test \"src/lib/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "date-fns": "^4.1.0",
     "lucide-react": "^0.544.0",
-    "next": "^16.4.3",
+    "next": "~16.4.6",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "recharts": "^3.2.1",
-    "tailwind-merge": "^3.3.1",
-    "zod": "^4.1.11"
+    "server-only": "^0.0.1",
+    "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
