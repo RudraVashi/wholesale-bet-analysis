@@ -21,7 +21,10 @@ It is a research tool. It places nothing, and nothing here is betting advice.
 3. **PrizePicks legs** are scored as fair probability minus the per-leg break-even
    of the entry type you choose (official payout table: 2-pick Power 57.7%,
    6-pick Flex 54.2%). Goblin and demon payouts are unpublished, so those show a fair
-   price but no edge.
+   price but no edge. PrizePicks also marks many standard lines **odds-adjusted**
+   (they pay differently from the table and the multiplier isn't published). Rows the
+   free cheat sheet flags get an "adj. payout" marker; their edge assumes the standard
+   payout, so check what the app pays.
 4. **Straight bets** at each venue are priced against a fair value that leaves that
    venue out, after exchange fees (Kalshi's `0.07 × p × (1 − p)` by default).
 5. **Entries** get exact Power/Flex EV for independent legs (Poisson-binomial), a
@@ -31,6 +34,7 @@ It is a research tool. It places nothing, and nothing here is betting advice.
 
 | Page | What it does |
 |------|--------------|
+| **Pick of the Day** (top of Board) | The standard line the market thinks is most likely to hit, among lines at or above the 2-pick break-even (57.7%) with two or more books agreeing and prices under 30 minutes old. Plain-English reasons and risks, a best partner from another game, and the minimum 2-pick payout that makes the pair worth it (so odds-adjusted payouts can be judged). Shows "No pick today" when nothing qualifies. Each game day's first pick is locked into a track record you grade. |
 | **Board** | Per league: source health (line age, price as-of time, credits), PrizePicks legs vs break-even, and +EV straight bets. Click a row for every price behind it. |
 | **Slip** | Re-prices your legs, compares every entry type, shows the hit distribution and a Kelly stake, auto-builds the best N legs. |
 | **Ledger** | Logs bets with the fair value at placement; tracks EV, CLV, actual vs expected profit, CSV export. Stored in your browser. |
@@ -52,7 +56,8 @@ gitignored.
 ## API credits
 
 The Free plan has 100 credits a month. One board page (100 priced props) costs 5;
-coverage and the payout table are free. So the desk never polls:
+coverage, the payout table and the public cheat sheet (`/prizepicks-plays-today`, used by
+Pick of the Day, read at most every 10 minutes) are free. So the desk never polls:
 
 - Every response is cached in `.cache/` (gitignored); page loads read the cache.
 - Refreshes are manual, reuse ETags (unchanged answers are free), and are held
