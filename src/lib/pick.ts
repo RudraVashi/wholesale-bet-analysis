@@ -6,7 +6,8 @@ import type { CheatSheet, Side } from "@/lib/types";
  * Pick of the Day: the single standard PrizePicks line the betting market
  * thinks is most likely to hit, among lines that clear the 2-pick break-even
  * with at least two books agreeing and recent prices. Some days nothing
- * qualifies, and "no pick" is the honest answer.
+ * qualifies; then the card shows a "lean": the safest line the market sees,
+ * clearly marked as short of break-even, so there is still something to track.
  */
 
 export type PickSource = "board" | "cheatsheet";
@@ -215,23 +216,45 @@ export type MissReason = "one_book" | "no_books" | "stale_prices" | "price_time_
 export interface PickOutcome {
   pick: ScoredPick | null;
   pair: PickPair | null;
+  /**
+   * Without a pick: the most likely line that passes every check except the
+   * bar (two or more books, recent prices). Below break-even, so a lean, not a bet.
+   */
+  lean: ScoredPick | null;
+  leanPair: PickPair | null;
   /** Without a pick: the closest candidate and why it fell short. */
   nearMiss: ScoredPick | null;
   nearMissReason: MissReason | null;
+  /** How many lines failed each check (first failing check only). */
+  misses: Record<MissReason, number>;
   eligible: number;
   /** Priced standard lines starting inside the window. */
   considered: number;
 }
 
-export const PICK_DEFAULTS = { minBooks: 2, maxPriceAgeSec: 30 * 60, horizonHours: 36 } as const;
+/**
+ * Free-plan prices run 5–10 minutes behind, the cheat sheet is rebuilt every
+ * 10 minutes and the desk keeps it for 10 more, so 20–35 minute-old prices are
+ * normal. An hour is the cut-off for "too old to trust".
+ */
+export const PICK_DEFAULTS = { minBooks: 2, maxPriceAgeSec: 60 * 60, horizonHours: 36 } as const;
 
 export function confidenceOf(books: number, cushion: number, priceAgeSec: number | null): PickConfidence {
-  if (books >= 3 && cushion >= 0.03 && priceAgeSec != null && priceAgeSec <= 15 * 60) return "high";
+  if (books >= 3 && cushion >= 0.03 && priceAgeSec != null && priceAgeSec <= 30 * 60) return "high";
   if (books >= 2 && cushion >= 0.015) return "medium";
   return "low";
 }
 
-export function choosePick(candidates: PickCandidate[], opts: PickOptions): PickOutcome {
+/** Lines that pass every check except the bar: two or more books, recent prices, starting in the window. Most likely first. */
+export function usableCandidates(candidates: PickCandidate[], opts: PickOptions): ScoredPick[] {
+  const out = choosePickInternals(candidates, opts);
+  return out.scored.filter((c) => {
+    const r = out.failure(c);
+    return r === null || r === "below_threshold";
+  });
+}
+
+function choosePickInternals(candidates: PickCandidate[], opts: PickOptions) {
   const minBooks = opts.minBooks ?? PICK_DEFAULTS.minBooks;
   const maxAge = opts.maxPriceAgeSec ?? PICK_DEFAULTS.maxPriceAgeSec;
   const horizonMs = (opts.horizonHours ?? PICK_DEFAULTS.horizonHours) * 3600_000;
@@ -256,40 +279,82 @@ export function choosePick(candidates: PickCandidate[], opts: PickOptions): Pick
     if (c.fair < opts.threshold) return "below_threshold";
     return null;
   };
+  return { scored, failure };
+}
 
-  const eligible = scored.filter((c) => failure(c) === null);
+export function choosePick(candidates: PickCandidate[], opts: PickOptions): PickOutcome {
+  const { scored, failure } = choosePickInternals(candidates, opts);
+
+  const misses: Record<MissReason, number> = {
+    one_book: 0,
+    no_books: 0,
+    stale_prices: 0,
+    price_time_unknown: 0,
+    below_threshold: 0,
+  };
+  const reasons = new Map<ScoredPick, MissReason | null>();
+  for (const c of scored) {
+    const r = failure(c);
+    reasons.set(c, r);
+    if (r) misses[r] += 1;
+  }
+
+  const pairFor = (first: ScoredPick, pool: ScoredPick[]): PickPair | null => {
+    const partner =
+      pool.find((c) => c.gameKey !== first.gameKey && normName(c.player) !== normName(first.player)) ?? null;
+    return partner
+      ? {
+          partner,
+          bothHit: first.fair * partner.fair,
+          evAtStandard: opts.pairMultiplier * first.fair * partner.fair - 1,
+          minPayout: 1 / (first.fair * partner.fair),
+        }
+      : null;
+  };
+
+  const eligible = scored.filter((c) => reasons.get(c) === null);
   const pick = eligible[0] ?? null;
   if (!pick) {
     const nearMiss = scored[0] ?? null;
+    const trusted = scored.filter((c) => {
+      const r = reasons.get(c);
+      return r === null || r === "below_threshold";
+    });
+    const lean = trusted[0] ?? null;
     return {
       pick: null,
       pair: null,
+      lean,
+      leanPair: lean ? pairFor(lean, trusted) : null,
       nearMiss,
-      nearMissReason: nearMiss ? failure(nearMiss) : null,
+      nearMissReason: nearMiss ? reasons.get(nearMiss) ?? null : null,
+      misses,
       eligible: 0,
       considered: scored.length,
     };
   }
 
-  const partner =
-    eligible.find((c) => c.gameKey !== pick.gameKey && normName(c.player) !== normName(pick.player)) ?? null;
-  const pair: PickPair | null = partner
-    ? {
-        partner,
-        bothHit: pick.fair * partner.fair,
-        evAtStandard: opts.pairMultiplier * pick.fair * partner.fair - 1,
-        minPayout: 1 / (pick.fair * partner.fair),
-      }
-    : null;
-
-  return { pick, pair, nearMiss: null, nearMissReason: null, eligible: eligible.length, considered: scored.length };
+  return {
+    pick,
+    pair: pairFor(pick, eligible),
+    lean: null,
+    leanPair: null,
+    nearMiss: null,
+    nearMissReason: null,
+    misses,
+    eligible: eligible.length,
+    considered: scored.length,
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Track record: the first qualifying pick for a game day is locked and kept,
-// so the record can't be cherry-picked after the fact.
+// so the record can't be cherry-picked after the fact. Leans are locked the
+// same way and scored separately.
 
 export type PickResult = "open" | "hit" | "miss" | "push" | "void";
+/** "pick" clears the break-even bar; "lean" is the safest line on a day nothing does. */
+export type PickKind = "pick" | "lean";
 
 export interface PickRecordLeg {
   league: string;
@@ -316,7 +381,11 @@ export interface PickRecord extends PickRecordLeg {
   threshold: number;
   partner: PickRecordLeg | null;
   result: PickResult;
+  /** Missing on records saved before leans existed: those are picks. */
+  kind?: PickKind;
 }
+
+export const kindOf = (r: Pick<PickRecord, "kind">): PickKind => r.kind ?? "pick";
 
 function legOf(c: PickCandidate): PickRecordLeg {
   return {
@@ -336,33 +405,66 @@ function legOf(c: PickCandidate): PickRecordLeg {
 }
 
 export function recordFrom(outcome: PickOutcome, threshold: number, lockedAt: string): PickRecord | null {
-  const pick = outcome.pick;
-  const day = pick ? dayKey(pick.startsAt) : null;
-  if (!pick || !day) return null;
+  const kind: PickKind = outcome.pick ? "pick" : "lean";
+  const chosen = outcome.pick ?? outcome.lean;
+  const pair = outcome.pick ? outcome.pair : outcome.leanPair;
+  const day = chosen ? dayKey(chosen.startsAt) : null;
+  if (!chosen || !day) return null;
   return {
-    ...legOf(pick),
-    id: `${day}|${pick.key}`,
+    ...legOf(chosen),
+    id: kind === "pick" ? `${day}|${chosen.key}` : `${day}|lean|${chosen.key}`,
     day,
     lockedAt,
-    key: pick.key,
-    confidence: pick.confidence,
+    key: chosen.key,
+    confidence: chosen.confidence,
     threshold,
-    partner: outcome.pair ? legOf(outcome.pair.partner) : null,
+    partner: pair ? legOf(pair.partner) : null,
     result: "open",
+    kind,
   };
+}
+
+/**
+ * Adds a locked record. A day keeps its first pick and its first lean; when a
+ * pick arrives, that day's ungraded lean on a game not yet started is dropped,
+ * since the pick replaces it.
+ */
+export function withLocked(records: PickRecord[], rec: PickRecord): PickRecord[] {
+  if (alreadyLocked(records, rec)) return records;
+  const locked = Date.parse(rec.lockedAt);
+  const rest =
+    kindOf(rec) === "pick"
+      ? records.filter(
+          (r) =>
+            !(r.day === rec.day && kindOf(r) === "lean" && r.result === "open" && Date.parse(r.startsAt ?? "") > locked),
+        )
+      : records;
+  return [rec, ...rest];
+}
+
+/** True when a record of the same kind already exists for that game day. */
+export function alreadyLocked(records: PickRecord[], rec: PickRecord): boolean {
+  return records.some((r) => r.day === rec.day && kindOf(r) === kindOf(rec));
 }
 
 /** Hours after the start time that a locked pick stays on the card. */
 const SHOW_HOURS_AFTER_START = 6;
 
-/** The locked pick to show now: one whose game hasn't long finished, newest day first. */
+/**
+ * The locked record to show now, among those whose game hasn't long finished:
+ * picks before leans, games still to start before ones under way, then soonest.
+ */
 export function activeRecord(records: PickRecord[], now: number): PickRecord | null {
-  const live = records.filter((r) => {
-    const t = Date.parse(r.startsAt ?? "");
-    return Number.isFinite(t) && t + SHOW_HOURS_AFTER_START * 3600_000 > now;
-  });
-  live.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
-  return live[0] ?? null;
+  const live = records
+    .map((r) => ({ r, t: Date.parse(r.startsAt ?? "") }))
+    .filter(({ t }) => Number.isFinite(t) && t + SHOW_HOURS_AFTER_START * 3600_000 > now);
+  live.sort(
+    (a, b) =>
+      Number(kindOf(a.r) === "lean") - Number(kindOf(b.r) === "lean") ||
+      Number(a.t <= now) - Number(b.t <= now) ||
+      a.t - b.t,
+  );
+  return live[0]?.r ?? null;
 }
 
 export interface TrackRecord {

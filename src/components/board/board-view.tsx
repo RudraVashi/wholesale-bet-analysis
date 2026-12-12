@@ -11,6 +11,8 @@ import { EdgeBar } from "@/components/ui/edge-bar";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatTile } from "@/components/ui/stat-tile";
+import { BestEntry } from "@/components/board/best-entry";
+import { usePickCandidates } from "@/lib/client/candidates";
 import { StatusPill } from "@/components/ui/status";
 import {
   newId,
@@ -21,6 +23,7 @@ import {
   useSettings,
   useSlip,
   useStatus,
+  type SlipLeg,
 } from "@/lib/client/desk";
 import { useStored } from "@/lib/client/store";
 import { useNow } from "@/lib/client/use-now";
@@ -146,10 +149,18 @@ export function BoardView() {
   const payoutIndex = useMemo(() => cheatIndex(cheat.data?.sheets ?? []), [cheat.data]);
   const isAdjusted = (p: PricedRow) => payoutIndex.get(propKey(p.row.player, p.row.stat, p.row.line))?.adjusted === true;
   const adjustedShown = pickemRows.filter(isAdjusted).length;
-  const cachedLeagueList = (status?.cachedLeagues ?? []).map((c) => c.league);
+  const cachedLeagueList = useMemo(() => (status?.cachedLeagues ?? []).map((c) => c.league), [status]);
 
   const entry = payouts.entries.find((e) => entryKey(e) === settings.entryKey);
   const health = payload?.health ?? null;
+  const lines = usePickCandidates({
+    cheat: cheat.data,
+    settings,
+    payouts,
+    cachedLeagues: cachedLeagueList,
+    boardVersion: health?.fetchedAt ?? null,
+    now,
+  });
   const usage = payload?.usage ?? status?.usage ?? null;
   const newestLine = (payload?.rows ?? []).reduce<string | null>(
     (m, r) => (r.observedAt && (!m || r.observedAt > m) ? r.observedAt : m),
@@ -215,6 +226,18 @@ export function BoardView() {
     setFlash(`Logged ${p.row.player} ${o.quote.side} ${o.quote.line} at ${bookLabel(o.quote.book)}, stake ${money(stake)}. Edit it in the Ledger.`);
   }
 
+  function showClearing() {
+    setLens("pickem");
+    setPlaysOnly(true);
+    document.getElementById("board-table")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function replaceSlip(legs: SlipLeg[]) {
+    slip.clear();
+    for (const l of legs) slip.add(l);
+    setFlash(`Your slip now holds these ${legs.length} picks. Open the Slip page to compare entry types and size the stake.`);
+  }
+
   const err = payload?.error;
   const canForce = err?.code === "not_due" || err?.code === "budget_guard";
 
@@ -224,10 +247,9 @@ export function BoardView() {
         cheat={cheat.data}
         cheatLoading={cheat.loading}
         onReloadCheat={() => void cheat.reload()}
-        settings={settings}
         payouts={payouts}
-        cachedLeagues={cachedLeagueList}
-        boardVersion={health?.fetchedAt ?? null}
+        candidates={lines.candidates}
+        boardsReady={lines.boardsReady}
         now={now}
         inSlip={slip.has}
         addToSlip={slip.add}
@@ -332,7 +354,9 @@ export function BoardView() {
         <StatTile
           label={`PrizePicks legs clearing ${entry ? entryLabel(entry) : "break-even"}`}
           value={legsPlus.length}
-          sub={entry ? `Break-even ${pct(entry.breakEven, 2)} per leg · edge ≥ ${pts(settings.minEdge)} pts · assumes the standard payout` : undefined}
+          sub={entry ? `Single picks over the ${pct(entry.breakEven, 2)} each pick needs (edge ≥ ${pts(settings.minEdge)} pts) · assumes the standard payout` : undefined}
+          onClick={legsPlus.length > 0 ? showClearing : undefined}
+          action={`Show ${legsPlus.length === 1 ? "it" : "them"}`}
         />
         <StatTile label="Best leg edge" value={bestEdge != null ? `${pts(bestEdge)} pts` : "—"} sub="Fair probability minus break-even" />
         <StatTile
@@ -347,8 +371,22 @@ export function BoardView() {
         />
       </div>
 
+      {lens === "pickem" && entry ? (
+        <BestEntry
+          candidates={lines.candidates}
+          now={now}
+          payouts={payouts}
+          entryKeySetting={settings.entryKey}
+          minEdge={settings.minEdge}
+          boardLeague={league}
+          boardClearing={legsPlus.length}
+          slipIds={slip.legs.map((l) => l.id)}
+          replaceSlip={replaceSlip}
+        />
+      ) : null}
+
       {/* Controls */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div id="board-table" className="flex scroll-mt-16 flex-wrap items-center gap-2">
         <div className="flex rounded-md border border-[var(--border)] p-0.5" role="tablist" aria-label="View">
           {(
             [

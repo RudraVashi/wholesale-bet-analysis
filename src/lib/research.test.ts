@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  blendChance,
+  canonTeam,
+  parseStatCell,
+  researchLine,
+  researchNotes,
+  statValue,
+  supportedStat,
+  type GameLogEntry,
+} from "@/lib/research";
+
+const close = (a: number | null, b: number, tol = 1e-9) => assert.ok(a != null && Math.abs(a - b) <= tol, `${a} != ${b}`);
+
+/** Newest first: points, rebounds, assists, minutes. */
+function nba(i: number, season: string, opp: string, pts: number, reb = 5, ast = 3, min = 30): GameLogEntry {
+  return {
+    date: new Date(Date.parse("2026-12-10T00:00:00Z") - i * 2 * 86_400_000).toISOString(),
+    season,
+    postseason: false,
+    opp,
+    home: i % 2 === 0,
+    stats: { points: pts, totalRebounds: reb, assists: ast, steals: 1, blocks: 0, turnovers: 2, minutes: min, threePointFieldGoalsMade: 2, fieldGoalsMade: 6 },
+  };
+}
+
+describe("parsing and stats", () => {
+  it("reads ESPN cells", () => {
+    assert.deepEqual(parseStatCell("fieldGoalsMade-fieldGoalsAttempted", "3-10"), { fieldGoalsMade: 3, fieldGoalsAttempted: 10 });
+    assert.deepEqual(parseStatCell("points", "29"), { points: 29 });
+    close(parseStatCell("timeOnIcePerGame", "18:30").timeOnIcePerGame!, 18.5);
+    assert.deepEqual(parseStatCell("receivingYards", "-"), {});
+    assert.deepEqual(parseStatCell("passingYards", "1,024"), { passingYards: 1024 });
+  });
+
+  it("maps PrizePicks stats, combos and fantasy", () => {
+    const e = nba(0, "2026-27", "MIL", 20, 10, 5);
+    assert.equal(statValue("NBA", "Pts+Rebs+Asts", e), 35);
+    assert.equal(statValue("NBA", "Rebs+Asts", e), 15);
+    assert.equal(statValue("NBA", "3-PT Made", e), 2);
+    assert.equal(statValue("NBA", "Two Pointers Made", e), 4);
+    assert.equal(statValue("NBA", "Double-Double", e), 1);
+    close(statValue("NBA", "Fantasy Score", e), 20 + 12 + 7.5 + 3 - 2);
+    assert.equal(supportedStat("NBA", "Offensive Rebounds"), false);
+    // A receiver's log has no rushing columns: the sum still works, the single stat doesn't.
+    const wr = { stats: { receivingYards: 64, receptions: 5 } };
+    assert.equal(statValue("NFL", "Rush+Rec Yds", wr), 64);
+    assert.equal(statValue("NFL", "Rush Yards", wr), null);
+    assert.equal(statValue("NHL", "Power Play Points", { stats: { powerPlayGoals: 1, powerPlayAssists: 1 } }), 2);
+  });
+
+  it("matches ESPN and PrizePicks team codes", () => {
+    assert.equal(canonTeam("NBA", "WSH"), canonTeam("NBA", "WAS"));
+    assert.equal(canonTeam("NBA", "GS"), "GSW");
+    assert.equal(canonTeam("NFL", "LAR"), "LA");
+    assert.equal(canonTeam("NHL", "UTAH"), canonTeam("NHL", "UTA"));
+    assert.equal(canonTeam("NHL", "WSH"), "WSH");
+  });
+});
+
+describe("line research", () => {
+  // This season: 10 games, points 14,12,9,15,11,8,13,10,16,7 (newest first). Last season: 20 games at 9 points.
+  const pts = [14, 12, 9, 15, 11, 8, 13, 10, 16, 7];
+  const logs: GameLogEntry[] = [
+    ...pts.map((p, i) => nba(i, "2026-27", i === 2 || i === 6 ? "MIL" : "BOS", p, 5, 3, i < 5 ? 36 : 28)),
+    ...Array.from({ length: 20 }, (_, j) => nba(10 + j, "2025-26", j < 2 ? "MIL" : "CHA", 9)),
+  ];
+  const r = researchLine("NBA", "Points", 10.5, logs, "MIL", "2026-12-11T00:00:00Z");
+
+  it("counts hits by window, season and opponent", () => {
+    assert.equal(r.games, 30);
+    assert.deepEqual(r.last10.slice(0, 4), ["hit", "hit", "miss", "hit"]);
+    assert.equal(r.thisSeason.label, "2026-27");
+    assert.equal(r.thisSeason.hits, 6);
+    assert.equal(r.lastSeason.hits, 0);
+    assert.equal(r.twoSeasons.n, 30);
+    // vs MIL: 9 and 13 this season, 9 and 9 last season.
+    assert.equal(r.h2h.n, 4);
+    assert.equal(r.h2h.hits, 1);
+    assert.deepEqual(r.h2h.values, [9, 13, 9, 9]);
+    close(r.avg.last10, 11.5);
+    assert.deepEqual(r.streak, { mark: "hit", length: 2 });
+    assert.equal(r.restDays, 1);
+    close(r.minutes.last5, 36);
+    close(r.minutes.season, 32);
+  });
+
+  it("weights recent games more and shrinks small samples", () => {
+    // Recent games mostly hit, old ones all miss: the estimate sits between the
+    // two-season rate (20%) and this season's (60%).
+    assert.ok(r.history! > r.twoSeasons.rate! && r.history! < r.thisSeason.rate!);
+    const tiny = researchLine("NBA", "Points", 10.5, logs.slice(0, 2), null, null);
+    // Two hits out of two isn't 100%.
+    assert.ok(tiny.history! < 0.8 && tiny.history! > 0.5);
+    assert.equal(tiny.h2h.n, 0);
+    const none = researchLine("NBA", "Offensive Rebounds", 2.5, logs, null, null);
+    assert.equal(none.supported, false);
+    assert.equal(none.history, null);
+  });
+
+  it("whole-number lines push", () => {
+    const p = researchLine("NBA", "Points", 9, logs, null, null);
+    assert.equal(p.lastSeason.pushes, 20);
+    assert.equal(p.lastSeason.rate, null);
+  });
+
+  it("blends with the market, leaning on the market", () => {
+    assert.equal(blendChance(null, 0.6, 30), 0.6);
+    assert.equal(blendChance(0.55, null, 0), 0.55);
+    const b = blendChance(0.5, 0.8, 40)!;
+    assert.ok(b > 0.5 && b < 0.65);
+    // Thin history moves it less.
+    assert.ok(blendChance(0.5, 0.8, 5)! < b);
+  });
+
+  it("explains itself", () => {
+    const notes = researchNotes(r, 10.5, 0.7, "Minutes");
+    assert.ok(notes.good.some((s) => s.startsWith("Minutes up")));
+    assert.ok(notes.bad.some((s) => s.includes("vs MIL")));
+    assert.ok(notes.bad.includes("Second game in two days"));
+  });
+});

@@ -1,0 +1,372 @@
+/**
+ * Player research from game logs: how often a player has cleared a line over
+ * the last two seasons, recently, and against tonight's opponent, plus the
+ * minutes trend and rest. Pure functions; the logs come from ESPN's public
+ * JSON (see lib/server/espn.ts).
+ *
+ * History is evidence, not a price. Game logs can't see injuries, role
+ * changes or tonight's matchup the way a betting market can, so the desk
+ * blends the two and leans on the market when both exist.
+ */
+
+export type ResearchLeague = "NBA" | "NFL" | "NHL";
+export const RESEARCH_LEAGUES: ResearchLeague[] = ["NBA", "NFL", "NHL"];
+
+export const researchLeague = (l: string | null | undefined): ResearchLeague | null => {
+  const up = (l ?? "").toUpperCase();
+  return (RESEARCH_LEAGUES as string[]).includes(up) ? (up as ResearchLeague) : null;
+};
+
+export interface GameLogEntry {
+  /** ISO date of the game. */
+  date: string;
+  /** Season label, e.g. "2026-27". */
+  season: string;
+  postseason: boolean;
+  /** Opponent, in the desk's team codes (see canonTeam). */
+  opp: string;
+  home: boolean | null;
+  /** ESPN stat names to numbers; shooting splits are separated (fieldGoalsMade, fieldGoalsAttempted). */
+  stats: Record<string, number>;
+}
+
+export interface PlayerLogs {
+  /** The name the lines use. */
+  name: string;
+  espnId: string;
+  espnName: string;
+  team: string | null;
+  /** Newest first. */
+  logs: GameLogEntry[];
+  /** Season labels covered, newest first. */
+  seasons: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Team codes: ESPN and PrizePicks spell a few teams differently.
+
+const TEAM_ALIAS: Record<ResearchLeague, Record<string, string>> = {
+  NBA: { GS: "GSW", NO: "NOP", NY: "NYK", SA: "SAS", UTAH: "UTA", WSH: "WAS", PHO: "PHX", BRK: "BKN" },
+  NFL: { WSH: "WAS", LAR: "LA", JAC: "JAX" },
+  NHL: { UTAH: "UTA", LAK: "LA", NJD: "NJ", TBL: "TB", SJS: "SJ", VEG: "VGK", WAS: "WSH" },
+};
+
+export function canonTeam(league: ResearchLeague, code: string | null | undefined): string {
+  const up = (code ?? "").toUpperCase().trim();
+  return TEAM_ALIAS[league][up] ?? up;
+}
+
+// ---------------------------------------------------------------------------
+// Stats: PrizePicks stat names to values from a log line.
+
+type Stats = Record<string, number>;
+type Formula = (s: Stats) => number | null;
+
+const get = (s: Stats, k: string): number | null => (Number.isFinite(s[k]) ? s[k]! : null);
+/** A sum where a missing part counts as zero, as long as one part is there (a receiver's log has no rushing columns). */
+const sum =
+  (...ks: string[]): Formula =>
+  (s) => {
+    const vals = ks.map((k) => get(s, k));
+    return vals.every((v) => v == null) ? null : vals.reduce<number>((a, v) => a + (v ?? 0), 0);
+  };
+const one =
+  (k: string): Formula =>
+  (s) =>
+    get(s, k);
+
+const NBA: Record<string, Formula> = {
+  points: one("points"),
+  rebounds: one("totalRebounds"),
+  assists: one("assists"),
+  steals: one("steals"),
+  blockedshots: one("blocks"),
+  blocks: one("blocks"),
+  turnovers: one("turnovers"),
+  "3ptmade": one("threePointFieldGoalsMade"),
+  "3ptattempted": one("threePointFieldGoalsAttempted"),
+  fgmade: one("fieldGoalsMade"),
+  fgattempted: one("fieldGoalsAttempted"),
+  freethrowsmade: one("freeThrowsMade"),
+  freethrowsattempted: one("freeThrowsAttempted"),
+  twopointersmade: (s) => {
+    const fg = get(s, "fieldGoalsMade");
+    const three = get(s, "threePointFieldGoalsMade");
+    return fg == null || three == null ? null : fg - three;
+  },
+  ptsrebsasts: sum("points", "totalRebounds", "assists"),
+  ptsrebs: sum("points", "totalRebounds"),
+  ptsasts: sum("points", "assists"),
+  rebsasts: sum("totalRebounds", "assists"),
+  blksstls: sum("blocks", "steals"),
+  // PrizePicks NBA fantasy: points 1, rebounds 1.2, assists 1.5, steals 3, blocks 3, turnovers -1.
+  fantasyscore: (s) => {
+    const p = get(s, "points");
+    if (p == null) return null;
+    const v = (k: string) => get(s, k) ?? 0;
+    return p + 1.2 * v("totalRebounds") + 1.5 * v("assists") + 3 * v("steals") + 3 * v("blocks") - v("turnovers");
+  },
+  doubledouble: (s) => {
+    const cats = ["points", "totalRebounds", "assists", "steals", "blocks"].map((k) => get(s, k) ?? 0);
+    return get(s, "points") == null ? null : cats.filter((c) => c >= 10).length >= 2 ? 1 : 0;
+  },
+};
+
+const NFL: Record<string, Formula> = {
+  passyards: one("passingYards"),
+  passtds: one("passingTouchdowns"),
+  passattempts: one("passingAttempts"),
+  passcompletions: one("completions"),
+  completions: one("completions"),
+  int: one("interceptions"),
+  interceptions: one("interceptions"),
+  rushyards: one("rushingYards"),
+  rushattempts: one("rushingAttempts"),
+  rushtds: one("rushingTouchdowns"),
+  receivingyards: one("receivingYards"),
+  receptions: one("receptions"),
+  rectargets: one("receivingTargets"),
+  targets: one("receivingTargets"),
+  rushrecyds: sum("rushingYards", "receivingYards"),
+  passrushyds: sum("passingYards", "rushingYards"),
+  rushrectds: sum("rushingTouchdowns", "receivingTouchdowns"),
+  longestrush: one("longRushing"),
+  longestreception: one("longReception"),
+};
+
+const NHL: Record<string, Formula> = {
+  shotsongoal: one("shotsTotal"),
+  shots: one("shotsTotal"),
+  goals: one("goals"),
+  assists: one("assists"),
+  points: one("points"),
+  powerplaypoints: sum("powerPlayGoals", "powerPlayAssists"),
+  goaliesaves: one("saves"),
+  saves: one("saves"),
+  goalsagainst: one("goalsAgainst"),
+  timeonice: one("timeOnIcePerGame"),
+};
+
+const FORMULAS: Record<ResearchLeague, Record<string, Formula>> = { NBA, NFL, NHL };
+
+const statKey = (stat: string) => stat.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+export function supportedStat(league: ResearchLeague, stat: string): boolean {
+  return statKey(stat) in FORMULAS[league];
+}
+
+export function statValue(league: ResearchLeague, stat: string, e: Pick<GameLogEntry, "stats">): number | null {
+  const f = FORMULAS[league][statKey(stat)];
+  return f ? f(e.stats) : null;
+}
+
+/**
+ * One ESPN game-log stat cell to numbers: "29" → 29, "3-10" (made-attempted) → [3, 10],
+ * "18:32" (time on ice) → 18.53 minutes, "-" → nothing.
+ */
+export function parseStatCell(name: string, cell: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  const parts = name.split("-");
+  const raw = (cell ?? "").trim();
+  if (parts.length === 2) {
+    const m = /^(\d+)-(\d+)$/.exec(raw);
+    if (m) {
+      out[parts[0]!] = Number(m[1]);
+      out[parts[1]!] = Number(m[2]);
+    }
+    return out;
+  }
+  const clock = /^(\d+):(\d{2})$/.exec(raw);
+  if (clock) {
+    out[name] = Number(clock[1]) + Number(clock[2]) / 60;
+    return out;
+  }
+  const n = Number(raw.replace(/,/g, ""));
+  if (raw !== "" && raw !== "-" && Number.isFinite(n)) out[name] = n;
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Research for one line
+
+export type Mark = "hit" | "miss" | "push";
+
+export interface HitCount {
+  n: number;
+  hits: number;
+  pushes: number;
+  /** Hits over decided games; null with none. */
+  rate: number | null;
+}
+
+export interface LineResearch {
+  /** Logs exist for this stat. */
+  supported: boolean;
+  games: number;
+  /** Newest first. */
+  last10: Mark[];
+  last10Values: number[];
+  thisSeason: HitCount & { label: string | null };
+  lastSeason: HitCount & { label: string | null };
+  twoSeasons: HitCount;
+  h2h: HitCount & { opp: string; values: number[] };
+  avg: { last10: number | null; thisSeason: number | null; twoSeasons: number | null };
+  /** Minutes (or ice time) per game, last 5 vs this season. Null where logs don't have it. */
+  minutes: { last5: number | null; season: number | null };
+  /** Current run of hits or misses. */
+  streak: { mark: Mark; length: number } | null;
+  /** Days between the last game played and this one. */
+  restDays: number | null;
+  /** Recency-weighted, shrunk hit rate over two seasons: the history's estimate. */
+  history: number | null;
+}
+
+/** Recent games count most: a game 20 games ago counts half as much as the last one. */
+export const HALF_LIFE_GAMES = 20;
+/** Pseudo-games at 50% that keep small samples honest. */
+export const PRIOR_GAMES = 4;
+
+const mark = (v: number, line: number): Mark => (v > line ? "hit" : v < line ? "miss" : "push");
+
+function count(values: number[], line: number): HitCount {
+  let hits = 0;
+  let pushes = 0;
+  for (const v of values) {
+    const m = mark(v, line);
+    if (m === "hit") hits += 1;
+    else if (m === "push") pushes += 1;
+  }
+  const decided = values.length - pushes;
+  return { n: values.length, hits, pushes, rate: decided > 0 ? hits / decided : null };
+}
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
+const MINUTES_KEY: Record<ResearchLeague, string | null> = { NBA: "minutes", NHL: "timeOnIcePerGame", NFL: null };
+
+export function researchLine(
+  league: ResearchLeague,
+  stat: string,
+  line: number,
+  logs: GameLogEntry[],
+  opp: string | null,
+  startsAt: string | null,
+): LineResearch {
+  const rows = logs
+    .map((e) => ({ e, v: statValue(league, stat, e) }))
+    .filter((r): r is { e: GameLogEntry; v: number } => r.v != null)
+    .sort((a, b) => Date.parse(b.e.date) - Date.parse(a.e.date));
+  const values = rows.map((r) => r.v);
+  const seasons = [...new Set(rows.map((r) => r.e.season))];
+  const inSeason = (label: string | undefined) => (label ? rows.filter((r) => r.e.season === label).map((r) => r.v) : []);
+  const oppCode = opp ? canonTeam(league, opp) : "";
+  const h2hValues = oppCode ? rows.filter((r) => r.e.opp === oppCode).map((r) => r.v) : [];
+  const last10Values = values.slice(0, 10);
+
+  // Recency-weighted hit rate, shrunk toward 50% by a few pseudo-games.
+  let wHits = PRIOR_GAMES / 2;
+  let wAll = PRIOR_GAMES;
+  values.forEach((v, i) => {
+    const m = mark(v, line);
+    if (m === "push") return;
+    const w = Math.pow(0.5, i / HALF_LIFE_GAMES);
+    wAll += w;
+    if (m === "hit") wHits += w;
+  });
+
+  let streak: LineResearch["streak"] = null;
+  for (const v of values) {
+    const m = mark(v, line);
+    if (!streak) streak = { mark: m, length: 1 };
+    else if (streak.mark === m) streak.length += 1;
+    else break;
+  }
+
+  const mk = MINUTES_KEY[league];
+  const mins = mk ? logs.map((e) => e.stats[mk]).filter((m): m is number => Number.isFinite(m)) : [];
+  const sortedLogs = [...logs].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  const thisSeasonMins = mk && sortedLogs[0] ? sortedLogs.filter((e) => e.season === sortedLogs[0]!.season).map((e) => e.stats[mk]).filter((m): m is number => Number.isFinite(m)) : [];
+  const recentMins = mk ? sortedLogs.slice(0, 5).map((e) => e.stats[mk]).filter((m): m is number => Number.isFinite(m)) : [];
+
+  const lastPlayed = Date.parse(sortedLogs[0]?.date ?? "");
+  const start = Date.parse(startsAt ?? "");
+  const restDays = Number.isFinite(lastPlayed) && Number.isFinite(start) && start > lastPlayed ? Math.floor((start - lastPlayed) / 86_400_000) : null;
+
+  return {
+    supported: rows.length > 0,
+    games: rows.length,
+    last10: last10Values.map((v) => mark(v, line)),
+    last10Values,
+    thisSeason: { ...count(inSeason(seasons[0]), line), label: seasons[0] ?? null },
+    lastSeason: { ...count(inSeason(seasons[1]), line), label: seasons[1] ?? null },
+    twoSeasons: count(values, line),
+    h2h: { ...count(h2hValues, line), opp: oppCode, values: h2hValues },
+    avg: { last10: mean(last10Values), thisSeason: mean(inSeason(seasons[0])), twoSeasons: mean(values) },
+    minutes: { last5: mean(recentMins), season: mean(thisSeasonMins.length ? thisSeasonMins : mins) },
+    streak,
+    restDays,
+    history: rows.length > 0 ? wHits / wAll : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Blending with the market
+
+const logit = (p: number) => {
+  const c = Math.min(0.995, Math.max(0.005, p));
+  return Math.log(c / (1 - c));
+};
+const unlogit = (z: number) => 1 / (1 + Math.exp(-z));
+
+/** The market counts twice as much as history: it sees injuries, roles and matchups that logs can't. */
+export const MARKET_WEIGHT = 2;
+/** Below this many games, history barely counts. */
+const FULL_HISTORY_GAMES = 20;
+
+/** The desk's chance: market and history averaged in log-odds, history scaled down on thin samples. */
+export function blendChance(market: number | null, history: number | null, games: number): number | null {
+  if (history == null) return market;
+  if (market == null) return history;
+  const wh = Math.min(1, games / FULL_HISTORY_GAMES);
+  return unlogit((MARKET_WEIGHT * logit(market) + wh * logit(history)) / (MARKET_WEIGHT + wh));
+}
+
+/** Plain-English reasons for and against a More pick, strongest first. */
+export function researchNotes(r: LineResearch, line: number, market: number | null, unit: string): { good: string[]; bad: string[] } {
+  const good: string[] = [];
+  const bad: string[] = [];
+  if (!r.supported) return { good, bad: ["No game logs for this stat."] };
+  const l10 = r.last10.filter((m) => m === "hit").length;
+  const n10 = r.last10.length;
+  if (n10 >= 5) {
+    const s = `Cleared ${line} in ${l10} of the last ${n10}`;
+    if (l10 / n10 >= 0.7) good.push(s);
+    else if (l10 / n10 <= 0.4) bad.push(s);
+  }
+  if (r.avg.last10 != null) {
+    const gap = r.avg.last10 - line;
+    const s = `Averaging ${r.avg.last10.toFixed(1)} over the last ${n10} (line ${line})`;
+    if (gap >= Math.max(1, line * 0.1)) good.push(s);
+    else if (gap <= -Math.max(1, line * 0.1)) bad.push(s);
+  }
+  if (r.h2h.n >= 2 && r.h2h.rate != null) {
+    const s = `${r.h2h.hits} of ${r.h2h.n - r.h2h.pushes} vs ${r.h2h.opp} in the last two seasons (${r.h2h.values.join(", ")})`;
+    if (r.h2h.rate >= 0.67) good.push(s);
+    else if (r.h2h.rate <= 0.34) bad.push(s);
+  }
+  if (r.minutes.last5 != null && r.minutes.season != null && r.minutes.season > 0) {
+    const ch = r.minutes.last5 / r.minutes.season - 1;
+    const s = `${unit} ${ch > 0 ? "up" : "down"}: ${r.minutes.last5.toFixed(1)} a game over the last 5 vs ${r.minutes.season.toFixed(1)} this season`;
+    if (ch >= 0.1) good.push(s);
+    else if (ch <= -0.1) bad.push(s);
+  }
+  if (r.streak && r.streak.length >= 4 && r.streak.mark !== "push") {
+    (r.streak.mark === "hit" ? good : bad).push(`${r.streak.length} straight ${r.streak.mark === "hit" ? "overs" : "unders"}`);
+  }
+  if (r.restDays != null && r.restDays <= 1) bad.push("Second game in two days");
+  if (r.twoSeasons.n < 10) bad.push(`Only ${r.twoSeasons.n} games of history`);
+  if (market != null && r.history != null && Math.abs(market - r.history) >= 0.12) {
+    bad.push(`History (${Math.round(r.history * 100)}%) and the market (${Math.round(market * 100)}%) disagree: something may have changed`);
+  }
+  return { good, bad };
+}

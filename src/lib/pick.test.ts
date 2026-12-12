@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import { normalizeCheatRow } from "@/lib/cheat-sheet";
 import {
   activeRecord,
+  alreadyLocked,
+  withLocked,
   candidatesFromCheatSheet,
   choosePick,
   confidenceOf,
@@ -89,7 +91,7 @@ describe("pick of the day", () => {
     const out = choosePick(
       [
         cand({ player: "One Book", fair: 0.7, books: ["novig"] }),
-        cand({ player: "Stale", fair: 0.68, pricesAsOf: "2026-12-11T03:00:00Z" }),
+        cand({ player: "Stale", fair: 0.68, pricesAsOf: "2026-12-11T02:30:00Z" }), // 90 minutes old
         cand({ player: "Started", fair: 0.66, startsAt: "2026-12-11T03:30:00Z" }),
         cand({ player: "Winner", fair: 0.62 }),
         cand({ player: "Runner Up", fair: 0.6 }),
@@ -128,6 +130,40 @@ describe("pick of the day", () => {
     assert.equal(choosePick([], OPTS).nearMiss, null);
   });
 
+  it("accepts the free feed's normal 20–35 minute delay but not hour-old prices", () => {
+    const ok = choosePick([cand({ player: "Delayed", fair: 0.6, pricesAsOf: "2026-12-11T03:25:00Z" })], OPTS);
+    assert.equal(ok.pick?.player, "Delayed");
+    const old = choosePick([cand({ player: "Old", fair: 0.6, pricesAsOf: "2026-12-11T02:55:00Z" })], OPTS);
+    assert.equal(old.pick, null);
+    assert.equal(old.nearMissReason, "stale_prices");
+  });
+
+  it("offers a lean when nothing clears the bar: two books and fresh prices, never a one-book line", () => {
+    const out = choosePick(
+      [
+        cand({ player: "One Book", fair: 0.6, books: ["novig"] }),
+        cand({ player: "Safest", fair: 0.565 }),
+        cand({ player: "Partner", fair: 0.55, team: "DEN", opponent: "LAL" }),
+        cand({ player: "Stale", fair: 0.57, pricesAsOf: "2026-12-11T02:00:00Z" }),
+      ],
+      OPTS,
+    );
+    assert.equal(out.pick, null);
+    assert.equal(out.lean?.player, "Safest");
+    assert.equal(out.leanPair?.partner.player, "Partner");
+    assert.equal(out.nearMiss?.player, "One Book");
+    assert.deepEqual(
+      [out.misses.one_book, out.misses.stale_prices, out.misses.below_threshold],
+      [1, 1, 2],
+    );
+    const rec = recordFrom(out, OPTS.threshold, new Date(NOW).toISOString())!;
+    assert.equal(rec.kind, "lean");
+    assert.equal(rec.partner?.player, "Partner");
+    assert.match(rec.id, /\|lean\|/);
+    // A qualifying pick leaves no lean.
+    assert.equal(choosePick([cand({ player: "Winner", fair: 0.62 })], OPTS).lean, null);
+  });
+
   it("merges sources: newer prices win, the board row id and payout flag are kept", () => {
     const board = cand({ player: "A", fair: 0.58, source: "board", rowId: "pp_1", adjusted: null, pricesAsOf: "2026-12-11T03:20:00Z" });
     const sheet = cand({ player: "A", fair: 0.6, source: "cheatsheet", adjusted: true, lastGames: 9, lastHits: 6 });
@@ -150,6 +186,29 @@ describe("pick of the day", () => {
     assert.equal(rec.day, "2026-12-11"); // 7 PM Central on Dec 11
     assert.equal(activeRecord([rec], NOW)?.id, rec.id);
     assert.equal(activeRecord([rec], Date.parse(SOON) + 7 * 3600_000), null);
+    assert.equal(rec.kind, "pick");
+
+    // One pick and one lean per game day; old records without a kind count as picks.
+    const lean: PickRecord = { ...rec, id: "lean", kind: "lean" };
+    const legacy: PickRecord = { ...rec, id: "legacy", kind: undefined };
+    assert.equal(alreadyLocked([legacy], rec), true);
+    assert.equal(alreadyLocked([legacy], lean), false);
+    assert.equal(alreadyLocked([lean], { ...lean, id: "lean2", key: "other" }), true);
+
+    // A pick replaces the day's open lean on a game still to start, and nothing else.
+    const openLean: PickRecord = { ...rec, id: "ol", kind: "lean", lockedAt: "2026-12-11T03:00:00Z" };
+    assert.deepEqual(withLocked([openLean], rec).map((r) => r.id), [rec.id]);
+    const gradedLean: PickRecord = { ...openLean, id: "gl", result: "hit" };
+    assert.deepEqual(withLocked([gradedLean], rec).map((r) => r.id), [rec.id, "gl"]);
+    const startedLean: PickRecord = { ...openLean, id: "sl", startsAt: "2026-12-11T03:30:00Z" };
+    assert.deepEqual(withLocked([startedLean], rec).map((r) => r.id), [rec.id, "sl"]);
+    assert.deepEqual(withLocked([legacy], rec).map((r) => r.id), ["legacy"]);
+
+    // Picks show before leans; an upcoming game before one under way.
+    const tomorrowPick: PickRecord = { ...rec, id: "tmrw", day: "2026-12-12", startsAt: "2026-12-13T01:00:00Z" };
+    assert.equal(activeRecord([lean, legacy], NOW)?.id, "legacy");
+    assert.equal(activeRecord([tomorrowPick, legacy], NOW)?.id, "legacy");
+    assert.equal(activeRecord([tomorrowPick, legacy], Date.parse(SOON) + 3600_000)?.id, "tmrw");
 
     const graded: PickRecord[] = [
       { ...rec, id: "1", result: "hit", fair: 0.6 },

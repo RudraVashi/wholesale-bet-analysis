@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useStored } from "@/lib/client/store";
+import type { GameBoardPayload, GameLeague, GameMarket, LegPick, TeamSide } from "@/lib/gamelines";
 import type { LedgerBet } from "@/lib/ledger";
-import type { PickRecord, PickResult } from "@/lib/pick";
+import { withLocked, type PickRecord, type PickResult } from "@/lib/pick";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { DEFAULT_SETTINGS, mergeSettings, type DeskSettings } from "@/lib/settings";
 import type { BoardPayload, CheatSheetPayload, PayoutTable, Side, StatusPayload, Tier } from "@/lib/types";
@@ -12,6 +13,7 @@ const SETTINGS_KEY = "desk.settings.v1";
 const SLIP_KEY = "desk.slip.v1";
 const LEDGER_KEY = "desk.ledger.v1";
 const PICKS_KEY = "desk.picks.v1";
+const COMBO_KEY = "desk.combo.v1";
 
 const NO_SETTINGS: Partial<DeskSettings> | null = null;
 const NO_LEGS: SlipLeg[] = [];
@@ -122,11 +124,130 @@ export function useCheatSheet() {
   return { data, loading, reload };
 }
 
+/** Game-winner prices for one league (Kalshi and Polymarket; free). */
+export function useGames(league: GameLeague) {
+  const [data, setData] = useState<GameBoardPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(
+    async (fresh: boolean) => {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/games?league=${league}${fresh ? "&fresh=1" : ""}`, { cache: "no-store" });
+        const body = (await res.json()) as GameBoardPayload & { error?: unknown };
+        setData(body.error ? null : body);
+      } catch {
+        // Keep the last prices if the server is briefly unreachable.
+      } finally {
+        setLoading(false);
+      }
+    },
+    [league],
+  );
+  useEffect(() => {
+    void load(false);
+  }, [load]);
+  const reload = useCallback(() => load(true), [load]);
+  return { data, loading, reload };
+}
+
+/** One team to win, as added to the combo checker. */
+export interface ComboLeg {
+  gameId: string;
+  league: GameLeague;
+  market: GameMarket;
+  pick: LegPick;
+  /** Spread: the handicap on the team picked (−8.5). Total: the line. Null for moneylines. */
+  line: number | null;
+  /** The team picked, or "Over"/"Under" for totals. */
+  team: string;
+  opponent: string;
+  away: string;
+  home: string;
+  startsAt: string | null;
+  /** Market chance when added (or when the line was last changed): shows how the price has moved. */
+  fairAtAdd: number;
+  /** What the user's app pays for this pick, as typed (1.96x, +150, 51¢). */
+  payout: string;
+  addedAt: string;
+}
+
+export interface ComboState {
+  legs: ComboLeg[];
+  /** What the app pays for the whole combo, as typed. Blank: the legs multiplied. */
+  comboPayout: string;
+  stake: string;
+}
+
+export const MAX_COMBO_LEGS = 12;
+const EMPTY_COMBO: ComboState = { legs: [], comboPayout: "", stake: "10" };
+
+/** One leg per game and market. */
+export const comboKey = (l: Pick<ComboLeg, "gameId" | "market">) => `${l.gameId}|${l.market}`;
+
+type StoredLeg = Partial<ComboLeg> & { side?: TeamSide };
+/** Combos saved before spreads and totals were moneylines with a `side`. */
+function upgradeLeg(l: StoredLeg): ComboLeg {
+  const market = l.market ?? "moneyline";
+  return {
+    gameId: l.gameId ?? "",
+    league: (l.league ?? "NBA") as GameLeague,
+    market,
+    pick: l.pick ?? l.side ?? "home",
+    line: market === "moneyline" ? null : (l.line ?? null),
+    team: l.team ?? "",
+    opponent: l.opponent ?? "",
+    away: l.away ?? (l.side === "away" ? (l.team ?? "") : (l.opponent ?? "")),
+    home: l.home ?? (l.side === "home" ? (l.team ?? "") : (l.opponent ?? "")),
+    startsAt: l.startsAt ?? null,
+    fairAtAdd: l.fairAtAdd ?? 0.5,
+    payout: l.payout ?? "",
+    addedAt: l.addedAt ?? new Date(0).toISOString(),
+  };
+}
+
+export function useCombo() {
+  const [stored, setCombo, hydrated] = useStored(COMBO_KEY, EMPTY_COMBO);
+  const combo = useMemo(() => ({ ...stored, legs: stored.legs.map((l) => upgradeLeg(l as StoredLeg)) }), [stored]);
+  /** Adds a pick; tapping it again removes it, and tapping another pick in the same market switches to it. */
+  const toggle = useCallback(
+    (leg: ComboLeg) =>
+      setCombo((prev) => {
+        const legs = prev.legs.map((l) => upgradeLeg(l as StoredLeg));
+        const key = comboKey(leg);
+        const same = legs.find((l) => comboKey(l) === key);
+        if (same && same.pick === leg.pick && same.line === leg.line) return { ...prev, legs: legs.filter((l) => comboKey(l) !== key) };
+        if (same) return { ...prev, legs: legs.map((l) => (comboKey(l) === key ? leg : l)) };
+        if (legs.length >= MAX_COMBO_LEGS) return prev;
+        return { ...prev, legs: [...legs, leg] };
+      }),
+    [setCombo],
+  );
+  const patchLeg = useCallback(
+    (key: string, patch: Partial<ComboLeg>) =>
+      setCombo((prev) => ({
+        ...prev,
+        legs: prev.legs.map((l) => upgradeLeg(l as StoredLeg)).map((l) => (comboKey(l) === key ? { ...l, ...patch } : l)),
+      })),
+    [setCombo],
+  );
+  const setLegPayout = useCallback((key: string, payout: string) => patchLeg(key, { payout }), [patchLeg]);
+  /** A new line is a new price: the move-since-added restarts from the price at that line. */
+  const setLegLine = useCallback((key: string, line: number, fairNow: number | null) => patchLeg(key, fairNow != null ? { line, fairAtAdd: fairNow } : { line }), [patchLeg]);
+  const remove = useCallback(
+    (key: string) => setCombo((prev) => ({ ...prev, legs: prev.legs.map((l) => upgradeLeg(l as StoredLeg)).filter((l) => comboKey(l) !== key) })),
+    [setCombo],
+  );
+  const setComboPayout = useCallback((comboPayout: string) => setCombo((prev) => ({ ...prev, comboPayout })), [setCombo]);
+  const setStake = useCallback((stake: string) => setCombo((prev) => ({ ...prev, stake })), [setCombo]);
+  const clear = useCallback(() => setCombo((prev) => ({ ...EMPTY_COMBO, stake: prev.stake })), [setCombo]);
+  return { combo, toggle, setLegPayout, setLegLine, remove, setComboPayout, setStake, clear, hydrated };
+}
+
 export function usePickHistory() {
   const [records, setRecords, hydrated] = useStored(PICKS_KEY, NO_PICKS);
-  /** Adds a record unless that game day already has one: the first pick of a day is the one that counts. */
+  /** Locks a record: the first pick (or lean) of a game day is the one that counts. */
   const lock = useCallback(
-    (rec: PickRecord) => setRecords((prev) => (prev.some((r) => r.day === rec.day) ? prev : [rec, ...prev])),
+    (rec: PickRecord) => setRecords((prev) => withLocked(prev, rec)),
     [setRecords],
   );
   const grade = useCallback(

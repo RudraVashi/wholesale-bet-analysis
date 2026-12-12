@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { clv, equityCurve, expectedProfit, pickemOutcome, realizedProfit, summarize, type LedgerBet } from "@/lib/ledger";
+import type { GameResult } from "@/lib/gamelines";
+import { clv, equityCurve, expectedProfit, gradeGameBet, pickemOutcome, PUSH_NOTE, realizedProfit, summarize, type LedgerBet } from "@/lib/ledger";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 
 const close = (a: number, b: number, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
@@ -70,5 +71,47 @@ describe("pick'em entries", () => {
     close(s.luck, s.profit - s.expected);
     assert.equal(equityCurve(bets, FALLBACK_PAYOUTS).length, 3);
     close(clv(entry(["open", "open", "open", "open", "open"]))!.value, 0.02);
+  });
+});
+
+describe("game-line combos", () => {
+  const combo = (over: Partial<LedgerBet> = {}): LedgerBet =>
+    straight({
+      venue: "game-lines",
+      label: "2-leg combo",
+      result: "open",
+      closingFair: null,
+      decimal: 3.6,
+      fairAtPlacement: 0.27,
+      legs: [
+        { label: "Boston to win", fair: 0.6, result: "open" },
+        { label: "Over 177.5 (SAS @ BOS)", fair: 0.45, result: "open" },
+      ],
+      gameLegs: [
+        { gameId: "NBA|2026-12-11|SAS|BOS", league: "NBA", market: "moneyline", pick: "home", line: null, startsAt: "2026-12-12T00:30:00Z" },
+        { gameId: "NBA|2026-12-11|SAS|BOS", league: "NBA", market: "total", pick: "over", line: 177.5, startsAt: "2026-12-12T00:30:00Z" },
+      ],
+      ...over,
+    });
+  const final: GameResult = { id: "NBA|2026-12-11|SAS|BOS", final: true, awayScore: 84, homeScore: 94, winner: "home" };
+  const results = new Map([[final.id, final]]);
+
+  it("grades every leg from the final score and settles the bet", () => {
+    const patch = gradeGameBet(combo(), results)!;
+    assert.deepEqual(patch.legs!.map((l) => l.result), ["hit", "hit"]);
+    assert.equal(patch.result, "won");
+    close(realizedProfit({ ...combo(), ...patch }, FALLBACK_PAYOUTS)!, 10 * 2.6);
+  });
+
+  it("waits for unfinished games, keeps hand grades, and flags pushes", () => {
+    assert.equal(gradeGameBet(combo(), new Map()), null);
+    const manual = combo({ legs: [{ label: "Boston to win", fair: 0.6, result: "miss" }, { label: "Over", fair: 0.45, result: "open" }] });
+    assert.equal(gradeGameBet(manual, results)!.result, "lost");
+    const pushLine = combo();
+    pushLine.gameLegs![1] = { ...pushLine.gameLegs![1]!, line: 178 };
+    const patch = gradeGameBet(pushLine, results)!;
+    assert.equal(patch.result, "won");
+    assert.ok(patch.notes?.includes(PUSH_NOTE));
+    assert.equal(gradeGameBet(combo({ result: "lost" }), results), null);
   });
 });

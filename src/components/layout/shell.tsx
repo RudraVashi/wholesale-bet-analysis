@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/", label: "Board" },
+  { href: "/games", label: "Game lines" },
+  { href: "/alts", label: "Goblins & demons" },
   { href: "/slip", label: "Slip" },
   { href: "/ledger", label: "Ledger" },
   { href: "/calc", label: "Calculators" },
@@ -22,13 +24,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen">
       <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-4 px-4 py-2.5">
-          <Link href="/" className="flex items-baseline gap-3">
+          <Link href="/" className="flex shrink-0 items-baseline gap-3">
             <span className="mono text-sm font-medium tracking-[0.2em] text-[var(--fg)]">EDGE DESK</span>
-            <span className="hidden text-[11px] text-[var(--fg-dim)] sm:inline">
+            <span className="hidden whitespace-nowrap text-[11px] text-[var(--fg-dim)] 2xl:inline">
               priced against the market, not the vibe
             </span>
           </Link>
-          <nav className="flex items-center gap-0.5" aria-label="Main">
+          <nav className="-mx-1 flex min-w-0 items-center gap-0.5 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Main">
             {NAV.map((item) => {
               const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               return (
@@ -37,7 +39,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "rounded px-2.5 py-1.5 text-[13px] transition-colors",
+                    "whitespace-nowrap rounded px-2.5 py-1.5 text-[13px] transition-colors",
                     active
                       ? "bg-[var(--panel-3)] text-[var(--fg)]"
                       : "text-[var(--fg-muted)] hover:text-[var(--fg)]",

@@ -1,0 +1,74 @@
+import { normName } from "@/lib/pick";
+import { evaluateEntry, type EntryEval } from "@/lib/pricing/pickem";
+import type { PayoutEntry, PayoutTable } from "@/lib/types";
+
+/**
+ * The best PrizePicks entry the priced lines can fill. Power and Flex payouts
+ * only grow as legs get more likely, so the best N legs are the N most likely
+ * ones: one per player, and by default one per game so legs don't move together.
+ * Callers pass lines already checked for books, freshness and start time.
+ */
+
+export interface EntryLegInput {
+  key: string;
+  player: string;
+  /** Same for every line in one game. */
+  gameKey: string;
+  fair: number;
+}
+
+export interface BuiltLeg<T extends EntryLegInput> {
+  c: T;
+  /** Clears the entry's per-leg break-even by at least the edge threshold. */
+  clears: boolean;
+}
+
+export interface BuiltEntry<T extends EntryLegInput> {
+  entry: PayoutEntry;
+  legs: BuiltLeg<T>[];
+  /** Null when there aren't enough lines to fill the entry. */
+  result: EntryEval | null;
+  clearing: number;
+}
+
+export interface BuildOptions {
+  minEdge: number;
+  /** At most one leg per game. */
+  oneGamePerLeg: boolean;
+}
+
+/** Most likely first, one per player (and per game when asked). */
+export function rankLegs<T extends EntryLegInput>(cands: T[], opts: BuildOptions, limit = Infinity): T[] {
+  const pool = [...cands].sort((a, b) => b.fair - a.fair);
+  const out: T[] = [];
+  const players = new Set<string>();
+  const games = new Set<string>();
+  for (const c of pool) {
+    if (out.length >= limit) break;
+    const player = normName(c.player);
+    if (players.has(player)) continue;
+    if (opts.oneGamePerLeg && games.has(c.gameKey)) continue;
+    out.push(c);
+    players.add(player);
+    games.add(c.gameKey);
+  }
+  return out;
+}
+
+export function buildEntry<T extends EntryLegInput>(cands: T[], entry: PayoutEntry, opts: BuildOptions): BuiltEntry<T> {
+  const legs = rankLegs(cands, opts, entry.picks).map((c) => ({ c, clears: c.fair - entry.breakEven >= opts.minEdge }));
+  return {
+    entry,
+    legs,
+    result: legs.length === entry.picks ? evaluateEntry(legs.map((l) => l.c.fair), entry) : null,
+    clearing: legs.filter((l) => l.clears).length,
+  };
+}
+
+/** The best entry of every type and size the lines can fill, highest EV first. */
+export function bestEntries<T extends EntryLegInput>(cands: T[], table: PayoutTable, opts: BuildOptions): BuiltEntry<T>[] {
+  return table.entries
+    .map((e) => buildEntry(cands, e, opts))
+    .filter((b) => b.result)
+    .sort((a, b) => b.result!.ev - a.result!.ev);
+}
