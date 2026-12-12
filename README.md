@@ -34,10 +34,12 @@ It is a research tool. It places nothing, and nothing here is betting advice.
 
 | Page | What it does |
 |------|--------------|
-| **Pick of the Day** (top of Board) | The standard line the market thinks is most likely to hit, among lines at or above the 2-pick break-even (57.7%) with two or more books agreeing and prices under 30 minutes old. Plain-English reasons and risks, a best partner from another game, and the minimum 2-pick payout that makes the pair worth it (so odds-adjusted payouts can be judged). Shows "No pick today" when nothing qualifies. Each game day's first pick is locked into a track record you grade. |
-| **Board** | Per league: source health (line age, price as-of time, credits), PrizePicks legs vs break-even, and +EV straight bets. Click a row for every price behind it. |
-| **Slip** | Re-prices your legs, compares every entry type, shows the hit distribution and a Kelly stake, auto-builds the best N legs. |
-| **Ledger** | Logs bets with the fair value at placement; tracks EV, CLV, actual vs expected profit, CSV export. Stored in your browser. |
+| **Pick of the Day** (top of Board) | The standard line the market thinks is most likely to hit, among lines at or above the 2-pick break-even (57.7%) with two or more books agreeing and prices under an hour old. Plain-English reasons and risks, a best partner from another game, and the minimum 2-pick payout that makes the pair worth it (so odds-adjusted payouts can be judged). When nothing qualifies it shows a **lean** instead: the safest line two books agree on, marked as short of break-even. Each game day's first pick (and first lean) is locked into a track record you grade; a pick replaces that day's lean if its game hasn't started. |
+| **Game lines** | Winners, spreads and totals for NBA, NFL, NHL and college games. Winners are priced by Kalshi and Polymarket (vig removed, both venues shown); spreads and totals come from Kalshi's ladders ("wins by over 8.5", "over 226.5"), read at any line between two quoted strikes (never extrapolated), with pushes on whole-number lines. Tap picks to build a combo, type your app's line and payout (1.96x, +150, 51¢), and see the chance it all hits, the break-even payout, EV per $1, any combo boost, the weakest leg, how each price has moved since you added it, and a warning when legs share a game. **I placed this** saves it to the Ledger, where it grades itself from Kalshi's final scores. |
+| **Board** | Per league: source health (line age, price as-of time, credits), PrizePicks legs vs break-even, and +EV straight bets. Click a row for every price behind it. **Best entry** builds the strongest entry of your chosen type (e.g. 6-pick Flex) from every priced line (saved boards plus the free cheat sheet; two or more books, prices under an hour old, one pick per game by default; odds-adjusted lines left out unless you include them, since they pay less than the table), with its EV, chance of profit, the minimum payout that still makes it worth it when legs are odds-adjusted, and every entry type ranked. The "legs clearing" tile filters the table to those legs. |
+| **Goblins & demons** | Every goblin (easier, pays less) and demon (harder, pays more) line from your saved boards and the cheat sheet, researched from two seasons of the player's game logs (ESPN, free): recency-weighted hit rate, last 10, this season, last season, head-to-head vs tonight's opponent, minutes or ice-time trend, rest, and plain-English reasons for and against. The desk chance blends that history with the books' no-vig price for the exact line (the market counts twice as much). Pick up to six and it shows the chance all hit and the smallest Power payout worth taking, since PrizePicks doesn't publish goblin and demon payouts. |
+| **Slip** | Re-prices your legs (from saved boards or the cheat sheet), compares every entry type, shows the hit distribution and a Kelly stake. **Build best N** fills it with the N most likely priced picks for any sport, one per game by default, standard-payout lines only unless you include odds-adjusted ones. |
+| **Ledger** | Logs bets with the fair value at placement; tracks EV, CLV, actual vs expected profit, CSV export. Game-line combos saved from Game lines grade themselves (leg by leg) from Kalshi's final scores; a pushed leg is flagged so you can enter what the app actually paid. Stored in your browser. |
 | **Calculators** | Odds converter, two-way de-vig, EV/Kelly with fees, pick'em entry pricer. |
 | **Settings** | Bankroll, Kelly multiplier, caps, de-vig method, venue weights, fees, credit reserve, cache. |
 
@@ -57,7 +59,9 @@ gitignored.
 
 The Free plan has 100 credits a month. One board page (100 priced props) costs 5;
 coverage, the payout table and the public cheat sheet (`/prizepicks-plays-today`, used by
-Pick of the Day, read at most every 10 minutes) are free. So the desk never polls:
+Pick of the Day, read at most every 10 minutes) are free. Game lines come from Kalshi's and
+Polymarket's public market data (free, keyless, no credits; cached 3 minutes). Player game logs come
+from ESPN's public site JSON (free, keyless, unofficial; this season cached 3 hours, last season a month). So the desk never polls:
 
 - Every response is cached in `.cache/` (gitignored); page loads read the cache.
 - Refreshes are manual, reuse ETags (unchanged answers are free), and are held

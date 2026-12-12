@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Download, Trash2 } from "lucide-react";
-import { Fragment, useState } from "react";
+import { ChevronDown, ChevronRight, Download, RefreshCw, Trash2 } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { EquityChart } from "@/components/charts/equity-chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,10 +11,12 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatTile } from "@/components/ui/stat-tile";
 import { newId, useLedger, useSettings, useStatus } from "@/lib/client/desk";
+import type { GameResult } from "@/lib/gamelines";
 import {
   clv,
   equityCurve,
   expectedProfit,
+  gradeGameBet,
   pickemOutcome,
   realizedProfit,
   summarize,
@@ -30,7 +32,70 @@ import { BOOKS, bookLabel } from "@/lib/types";
 const VENUES = [...Object.keys(BOOKS), "prizepicks", "other"];
 
 function venueLabel(v: string) {
-  return v === "prizepicks" ? "PrizePicks" : v === "other" ? "Other" : bookLabel(v);
+  return v === "prizepicks" ? "PrizePicks" : v === "other" ? "Other" : v === "game-lines" ? "Game lines" : bookLabel(v);
+}
+
+/** Games usually settle on Kalshi within an hour of the final whistle; don't ask before then. */
+const GRADE_AFTER_MS = 2.5 * 3600_000;
+
+/**
+ * Grades open game-line combos from Kalshi's final scores (free). Runs once
+ * when the ledger loads and again on demand.
+ */
+function useGameGrader(bets: LedgerBet[], update: (id: string, patch: Partial<LedgerBet>) => void, hydrated: boolean) {
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const latest = useRef(bets);
+  useEffect(() => {
+    latest.current = bets;
+  }, [bets]);
+  const waiting = bets.filter((b) => b.result === "open" && b.gameLegs?.length);
+
+  const check = useCallback(async () => {
+    const open = latest.current.filter((b) => b.result === "open" && b.gameLegs?.length);
+    const now = Date.now();
+    const byLeague = new Map<string, Set<string>>();
+    for (const b of open)
+      for (const [i, g] of (b.gameLegs ?? []).entries()) {
+        if (b.legs?.[i]?.result !== "open") continue;
+        const t = Date.parse(g.startsAt ?? "");
+        if (Number.isFinite(t) && now - t < GRADE_AFTER_MS) continue;
+        byLeague.set(g.league, (byLeague.get(g.league) ?? new Set()).add(g.gameId));
+      }
+    if (byLeague.size === 0) {
+      setCheckedAt(now);
+      return;
+    }
+    setChecking(true);
+    try {
+      const results = new Map<string, GameResult>();
+      for (const [league, ids] of byLeague) {
+        const qs = new URLSearchParams({ league, ids: [...ids].join(",") });
+        const res = await fetch(`/api/games/results?${qs}`, { cache: "no-store" });
+        if (!res.ok) continue;
+        const body = (await res.json()) as { results?: GameResult[] };
+        for (const r of body.results ?? []) results.set(r.id, r);
+      }
+      for (const b of open) {
+        const patch = gradeGameBet(b, results);
+        if (patch) update(b.id, patch);
+      }
+    } catch {
+      // Offline or the venue is down: try again later.
+    } finally {
+      setChecking(false);
+      setCheckedAt(Date.now());
+    }
+  }, [update]);
+
+  const ran = useRef(false);
+  useEffect(() => {
+    if (!hydrated || ran.current) return;
+    ran.current = true;
+    void check();
+  }, [hydrated, check]);
+
+  return { check, checking, checkedAt, waiting: waiting.length };
 }
 
 function percentInput(v: number | null | undefined) {
@@ -152,6 +217,7 @@ export function LedgerView() {
   const { payouts } = useStatus();
   const { settings } = useSettings();
   const [expanded, setExpanded] = useState<string | null>(null);
+  const grader = useGameGrader(bets, update, hydrated);
   const s = summarize(bets, payouts);
   const curve = equityCurve(bets, payouts);
 
@@ -209,6 +275,17 @@ export function LedgerView() {
       </Card>
 
       <Card>
+        {grader.waiting > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-3 py-2 text-[12px] text-[var(--fg-muted)]">
+            <span>
+              {grader.waiting} game-line bet{grader.waiting === 1 ? "" : "s"} waiting on results. They grade themselves from Kalshi&apos;s final scores
+              {grader.checkedAt ? ` (checked ${new Date(grader.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})` : ""}.
+            </span>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[11.5px]" disabled={grader.checking} onClick={() => void grader.check()}>
+              <RefreshCw size={12} className={grader.checking ? "animate-spin" : undefined} /> Check results · free
+            </Button>
+          </div>
+        ) : null}
         <div className="overflow-x-auto">
           <table className="desk-table">
             <thead>
@@ -256,6 +333,11 @@ export function LedgerView() {
                           {b.label}
                         </div>
                         {b.kind === "pickem" && entry ? <div className="text-[11px] text-[var(--fg-dim)]">{entryLabel(entry)}</div> : null}
+                        {b.gameLegs?.length && b.legs ? (
+                          <div className="truncate text-[11px] text-[var(--fg-dim)]" title={b.legs.map((l) => l.label).join(" + ")}>
+                            {b.legs.map((l) => l.label).join(" + ")}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="r">
                         <Input
@@ -308,13 +390,13 @@ export function LedgerView() {
                       <tr>
                         <td colSpan={13} className="bg-[var(--panel-2)]">
                           <div className="space-y-2 py-1">
-                            {b.kind === "pickem" ? (
+                            {b.kind === "pickem" || (b.legs?.length ?? 0) > 0 ? (
                               <table className="desk-table">
                                 <thead>
                                   <tr>
                                     <th>Leg</th>
                                     <th className="r">Fair then</th>
-                                    <th className="r">Closing fair %</th>
+                                    {b.kind === "pickem" ? <th className="r">Closing fair %</th> : null}
                                     <th>Result</th>
                                   </tr>
                                 </thead>
@@ -323,19 +405,21 @@ export function LedgerView() {
                                     <tr key={i}>
                                       <td>{leg.label}</td>
                                       <td className="r num">{pct(leg.fair)}</td>
-                                      <td className="r">
-                                        <Input
-                                          className="ml-auto h-7 w-16 text-right text-[12px]"
-                                          placeholder="—"
-                                          aria-label="Leg closing fair percent"
-                                          defaultValue={percentInput(leg.closingFair)}
-                                          onBlur={(e) => {
-                                            const legs = [...(b.legs ?? [])];
-                                            legs[i] = { ...leg, closingFair: parsePercent(e.target.value) };
-                                            update(b.id, { legs });
-                                          }}
-                                        />
-                                      </td>
+                                      {b.kind === "pickem" ? (
+                                        <td className="r">
+                                          <Input
+                                            className="ml-auto h-7 w-16 text-right text-[12px]"
+                                            placeholder="—"
+                                            aria-label="Leg closing fair percent"
+                                            defaultValue={percentInput(leg.closingFair)}
+                                            onBlur={(e) => {
+                                              const legs = [...(b.legs ?? [])];
+                                              legs[i] = { ...leg, closingFair: parsePercent(e.target.value) };
+                                              update(b.id, { legs });
+                                            }}
+                                          />
+                                        </td>
+                                      ) : null}
                                       <td>
                                         <Select
                                           className="h-7 w-24 text-[12px]"

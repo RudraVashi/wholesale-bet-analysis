@@ -57,6 +57,14 @@ export function startTime(iso: string | null | undefined): string {
   }).format(d);
 }
 
+/** "6:10 PM" in the desk time zone. */
+export function timeOfDay(iso: string | null | undefined): string {
+  if (!iso) return "Time unknown";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Time unknown";
+  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }).format(d);
+}
+
 export function clock(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);

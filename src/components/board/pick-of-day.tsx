@@ -6,16 +6,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
-import { readBoard, usePickHistory, type SlipLeg } from "@/lib/client/desk";
+import { usePickHistory, type SlipLeg } from "@/lib/client/desk";
 import { ago, ageSeconds, clock, dayLabel, lineFreshness, pct, signedPct, stamp, startTime } from "@/lib/format";
 import {
   activeRecord,
-  candidatesFromBoard,
-  candidatesFromCheatSheet,
-  cheatIndex,
+  alreadyLocked,
   choosePick,
   confidenceOf,
-  mergeCandidates,
+  kindOf,
   PICK_DEFAULTS,
   propKey,
   recordFrom,
@@ -23,13 +21,12 @@ import {
   type MissReason,
   type PickCandidate,
   type PickConfidence,
+  type PickOutcome,
   type PickRecordLeg,
   type PickResult,
 } from "@/lib/pick";
 import { findEntry } from "@/lib/pricing/pickem";
-import { priceRow } from "@/lib/pricing/price-row";
-import type { DeskSettings } from "@/lib/settings";
-import type { BoardPayload, CheatSheetPayload, PayoutTable, Side } from "@/lib/types";
+import type { CheatSheetPayload, PayoutTable, Side } from "@/lib/types";
 import { bookLabel } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -61,6 +58,16 @@ function missText(reason: MissReason | null, c: PickCandidate & { priceAgeSec: n
     default:
       return "it doesn't qualify";
   }
+}
+
+/** One line on why nothing qualified, e.g. "4 reach 57.7% but only one book prices them". */
+function whyNoPick(outcome: PickOutcome, threshold: number): string {
+  const m = outcome.misses;
+  const parts: string[] = [];
+  if (m.one_book + m.no_books > 0) parts.push(`${m.one_book + m.no_books} priced by one book only`);
+  if (m.stale_prices + m.price_time_unknown > 0) parts.push(`${m.stale_prices + m.price_time_unknown} with prices over an hour old`);
+  if (m.below_threshold > 0) parts.push(`${m.below_threshold} under ${pct(threshold)}`);
+  return `${outcome.considered} lines checked: ${parts.join(", ") || "none qualify"}.`;
 }
 
 function ConfidenceMeter({ level }: { level: PickConfidence }) {
@@ -101,10 +108,9 @@ export function PickOfDay({
   cheat,
   cheatLoading,
   onReloadCheat,
-  settings,
   payouts,
-  cachedLeagues,
-  boardVersion,
+  candidates,
+  boardsReady,
   now,
   inSlip,
   addToSlip,
@@ -112,72 +118,53 @@ export function PickOfDay({
   cheat: CheatSheetPayload | null;
   cheatLoading: boolean;
   onReloadCheat: () => void;
-  settings: DeskSettings;
   payouts: PayoutTable;
-  cachedLeagues: string[];
-  /** Changes whenever the visible board is refreshed, so cached boards are re-read. */
-  boardVersion: string | null;
+  /** Every priced line from saved boards and the free cheat sheet. */
+  candidates: PickCandidate[];
+  /** Saved boards have been read (a lean waits for every source). */
+  boardsReady: boolean;
   now: number;
   inSlip: (id: string) => boolean;
   addToSlip: (leg: SlipLeg) => void;
 }) {
   const history = usePickHistory();
-  const [boards, setBoards] = useState<BoardPayload[]>([]);
   const [showHistory, setShowHistory] = useState(false);
-
-  const leaguesKey = [...cachedLeagues].sort().join(",");
-  useEffect(() => {
-    let cancelled = false;
-    const leagues = leaguesKey.split(",").filter(Boolean);
-    Promise.all(leagues.map((l) => readBoard(l))).then((b) => {
-      if (!cancelled) setBoards(b);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [leaguesKey, boardVersion]);
 
   const pair = findEntry(payouts, "power-2");
   const threshold = pair?.breakEven ?? STANDARD_PAIR_BE;
   const pairPayout = pair?.payouts.find((p) => p.hits === 2)?.multiplier ?? STANDARD_PAIR_PAYOUT;
-
-  const candidates = useMemo(() => {
-    if (!now) return [];
-    const sheets = cheat?.sheets ?? [];
-    const index = cheatIndex(sheets);
-    const fromBoards = boards.map((b) =>
-      candidatesFromBoard(
-        b.rows.map((r) => priceRow(r, settings, payouts, now)),
-        b.health?.pricesAsOf ?? null,
-        index,
-      ),
-    );
-    return mergeCandidates([...fromBoards, ...sheets.map((s) => candidatesFromCheatSheet(s))]);
-  }, [boards, cheat, settings, payouts, now]);
 
   const outcome = useMemo(
     () => choosePick(candidates, { now, threshold, pairMultiplier: pairPayout }),
     [candidates, now, threshold, pairPayout],
   );
 
-  const active = now ? activeRecord(history.records, now) : null;
-  const pending = useMemo(
-    () => (active || !now ? null : recordFrom(outcome, threshold, new Date(now).toISOString())),
-    [active, outcome, threshold, now],
-  );
+  const flex6 = findEntry(payouts, "flex-6")?.breakEven ?? null;
 
-  // Lock the day's first qualifying pick so the track record can't be rewritten later.
+  // The day's first pick (or, when none qualifies, its first lean) is locked so the
+  // track record can't be rewritten later.
+  const pending = useMemo(() => {
+    if (!now) return null;
+    const rec = recordFrom(outcome, threshold, new Date(now).toISOString());
+    return rec && !alreadyLocked(history.records, rec) ? rec : null;
+  }, [outcome, threshold, now, history.records]);
+
   const { hydrated, lock } = history;
+  // A lean is only the best line once every source has loaded, so wait for them before locking one.
+  const sourcesReady = Boolean(cheat) && !cheatLoading && boardsReady;
   useEffect(() => {
-    if (hydrated && pending) lock(pending);
-  }, [hydrated, lock, pending]);
+    if (hydrated && pending && (kindOf(pending) === "pick" || sourcesReady)) lock(pending);
+  }, [hydrated, lock, pending, sourcesReady]);
 
-  const shown = active ?? pending;
+  const shown = now ? activeRecord(pending ? [pending, ...history.records] : history.records, now) : null;
+  const active = shown && shown !== pending ? shown : null;
+  const isLean = shown ? kindOf(shown) === "lean" : false;
   const byKey = useMemo(() => new Map(candidates.map((c) => [c.key, c])), [candidates]);
   const live = shown ? byKey.get(shown.key) ?? null : null;
   const livePartner = shown?.partner ? byKey.get(legKey(shown.partner)) ?? null : null;
 
-  const record = trackRecord(history.records);
+  const record = trackRecord(history.records.filter((r) => kindOf(r) === "pick"));
+  const leanRecord = trackRecord(history.records.filter((r) => kindOf(r) === "lean"));
   const recent = history.records.slice(0, 14);
 
   const sheetAsOf = (cheat?.sheets ?? [])
@@ -244,8 +231,13 @@ export function PickOfDay({
           Pick of the Day
         </h2>
         {shown ? <span className="text-[12.5px] text-[var(--fg-muted)]">{dayLabel(shown.startsAt)}</span> : null}
+        {isLean ? (
+          <Badge tone="outline" title="Nothing clears the break-even bar, so this is the safest line instead">
+            Lean · no pick clears the bar
+          </Badge>
+        ) : null}
         {active ? (
-          <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--fg-dim)]" title="The first pick of each game day is saved so the track record stays honest">
+          <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--fg-dim)]" title="The first pick (or lean) of each game day is saved so the track record stays honest">
             <Lock size={11} aria-hidden /> Locked {stamp(active.lockedAt)}
           </span>
         ) : null}
@@ -287,9 +279,41 @@ export function PickOfDay({
                   <div className="text-[44px] font-semibold leading-none text-[var(--fg)]">{pct(fair, 0)}</div>
                   <div className="mt-1 text-[11.5px] text-[var(--fg-dim)]">chance to hit, by the betting market</div>
                 </div>
-                <ConfidenceMeter level={confidence} />
+                {isLean && cushion < 0 ? (
+                  <StatusPill state="warn" label="Below break-even" title="Lean: the market likes it, but not enough to beat the standard payout on its own" />
+                ) : (
+                  <ConfidenceMeter level={confidence} />
+                )}
               </div>
 
+              {isLean ? (
+                <p className="text-[13px] leading-relaxed text-[var(--fg-muted)]">
+                  {active ? "Nothing cleared the bar when this was locked" : "No line clears the bar right now"}, so this is the{" "}
+                  <span className="text-[var(--fg)]">lean</span>: the line the
+                  market rates most likely to hit with two or more books agreeing. At{" "}
+                  <span className="num text-[var(--fg)]">{pct(fair)}</span>{" "}
+                  {cushion < 0 ? (
+                    <>
+                      it&apos;s <span className="num text-[var(--fg)]">{(-cushion * 100).toFixed(1)}</span> points short of the{" "}
+                      <span className="num text-[var(--fg)]">{pct(shown.threshold)}</span> a 2-pick needs at the standard payout
+                    </>
+                  ) : (
+                    <>
+                      it now clears the <span className="num text-[var(--fg)]">{pct(shown.threshold)}</span> a 2-pick needs (it was{" "}
+                      <span className="num">{pct(shown.fair)}</span> when locked)
+                    </>
+                  )}
+                  {flex6 != null && fair >= flex6 ? (
+                    <>
+                      . It does clear the 6-pick Flex break-even (<span className="num">{pct(flex6)}</span>), but every extra
+                      pick has to be as good.
+                    </>
+                  ) : (
+                    "."
+                  )}{" "}
+                  Track it, or play it small.
+                </p>
+              ) : (
               <p className="text-[13px] leading-relaxed text-[var(--fg-muted)]">
                 Sportsbooks and exchanges price this at <span className="num text-[var(--fg)]">{pct(fair)}</span>. A 2-pick
                 Power or 3-pick Flex needs about <span className="num text-[var(--fg)]">{pct(shown.threshold)}</span> per pick
@@ -308,10 +332,12 @@ export function PickOfDay({
                   ? ` It was ${pct(shown.fair)} when it was locked; prices have moved since.`
                   : ""}
               </p>
+              )}
+              {isLean && !active ? <p className="text-[12px] text-[var(--fg-dim)]">{whyNoPick(outcome, threshold)}</p> : null}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <div className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-[var(--fg-dim)]">Why this pick</div>
+                  <div className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-[var(--fg-dim)]">{isLean ? "Why this line" : "Why this pick"}</div>
                   <ul className="space-y-1 text-[12.5px] text-[var(--fg-muted)]">
                     <li>{books.length >= 2 ? `${listBooks(books)} agree on the price` : `Priced by ${listBooks(books)}`}</li>
                     {live?.lastGames ? (
@@ -324,12 +350,21 @@ export function PickOfDay({
                       </li>
                     ) : null}
                     {adjusted === false ? <li>Standard payout confirmed</li> : null}
-                    <li>{active ? "The best line that cleared the bar when it was locked" : "Highest market chance of any line that clears the bar"}</li>
+                    <li>
+                      {isLean
+                        ? active
+                          ? "The safest line two books agreed on when it was locked"
+                          : "Highest market chance of any line two books agree on"
+                        : active
+                          ? "The best line that cleared the bar when it was locked"
+                          : "Highest market chance of any line that clears the bar"}
+                    </li>
                   </ul>
                 </div>
                 <div>
                   <div className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-[var(--fg-dim)]">Watch out</div>
                   <ul className="space-y-1 text-[12.5px] text-[var(--fg-muted)]">
+                    {isLean && cushion < 0 ? <li>Below the 2-pick break-even at the standard payout: a lean, not a lock.</li> : null}
                     {adjusted === true ? (
                       <li>PrizePicks marks this line odds-adjusted, so it may pay less than standard. Check the payout the app shows.</li>
                     ) : adjusted == null ? (
@@ -340,7 +375,7 @@ export function PickOfDay({
                     ) : startsInMin != null && startsInMin < 120 ? (
                       <li>Starts soon: check injury and lineup news first.</li>
                     ) : null}
-                    {priceAge != null && priceAge > 10 * 60 ? <li>Prices are from {ago(priceAge)}; lines move, so re-check.</li> : null}
+                    {priceAge != null && priceAge > 30 * 60 ? <li>Prices are from {ago(priceAge)}; lines move, so re-check.</li> : null}
                     {!live && !started ? <li>No longer on the board at this number (line moved or pulled).</li> : null}
                     <li>Even at {pct(fair, 0)}, it misses about {Math.round((1 - fair) * 10)} times in 10.</li>
                   </ul>
@@ -378,8 +413,9 @@ export function PickOfDay({
                 </>
               ) : (
                 <p className="text-[12.5px] leading-relaxed text-[var(--fg-muted)]">
-                  No second pick clears the bar right now. A weaker partner lowers your chance of profit, so it&apos;s fine to
-                  skip today or wait for more lines.
+                  {isLean
+                    ? "No second line from another game has two books agreeing right now."
+                    : "No second pick clears the bar right now. A weaker partner lowers your chance of profit, so it's fine to skip today or wait for more lines."}
                 </p>
               )}
               {pickSlipId && !started ? (
@@ -406,7 +442,7 @@ export function PickOfDay({
             ) : (
               <p className="text-[var(--fg-muted)]">
                 Nothing clears the bar right now. A pick needs at least <span className="num text-[var(--fg)]">{pct(threshold)}</span>,
-                two or more books agreeing, and prices under 30 minutes old. {outcome.considered} lines checked.
+                two or more books agreeing, and prices under an hour old. {whyNoPick(outcome, threshold)}
               </p>
             )}
             {outcome.nearMiss ? (
@@ -432,17 +468,28 @@ export function PickOfDay({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="text-[var(--fg-muted)]">
             Track record:{" "}
-            {record.graded > 0 ? (
+            {record.graded + leanRecord.graded > 0 ? (
               <>
-                <span className="num text-[var(--fg)]">
-                  {record.hits} of {record.graded}
-                </span>{" "}
-                hit ({pct(record.hits / record.graded, 0)}) · the market expected about{" "}
-                <span className="num text-[var(--fg)]">{record.expectedHits.toFixed(1)}</span>
-                {record.graded < 30 ? " · too few picks to judge yet" : ""}
+                {[
+                  { label: "Picks", t: record },
+                  { label: "Leans", t: leanRecord },
+                ]
+                  .filter(({ t }) => t.graded > 0)
+                  .map(({ label, t }, i) => (
+                    <span key={label}>
+                      {i > 0 ? " · " : ""}
+                      {label}{" "}
+                      <span className="num text-[var(--fg)]">
+                        {t.hits} of {t.graded}
+                      </span>{" "}
+                      hit ({pct(t.hits / t.graded, 0)}), market expected{" "}
+                      <span className="num text-[var(--fg)]">{t.expectedHits.toFixed(1)}</span>
+                    </span>
+                  ))}
+                {record.graded + leanRecord.graded < 30 ? " · too few to judge yet" : ""}
               </>
             ) : (
-              "nothing graded yet. Each game day's first pick is saved here so you can see if it works before betting money."
+              "nothing graded yet. Each game day's first pick (or lean) is saved here so you can see if it works before betting money."
             )}
           </span>
           {history.records.length > 0 ? (
@@ -452,7 +499,7 @@ export function PickOfDay({
             </button>
           ) : null}
           <span className="ml-auto text-[11px] text-[var(--fg-dim)]">
-            Prices: saved boards (used when under 30 min old) and the{" "}
+            Prices: saved boards (used when under an hour old) and the{" "}
             <a className="link" href={cheat?.sourceUrl ?? "https://prizepicksapi.com/prizepicks-plays-today"} target="_blank" rel="noreferrer">
               {cheat?.attribution ?? "PrizePicks API free cheat sheet"}
             </a>
@@ -465,6 +512,7 @@ export function PickOfDay({
               <tr>
                 <th>Game day</th>
                 <th>Pick</th>
+                <th>Type</th>
                 <th className="r">Market chance</th>
                 <th>Confidence</th>
                 <th>Result</th>
@@ -480,8 +528,9 @@ export function PickOfDay({
                       {r.player} <span className="num">{sideWord(r.side)} {r.line} {r.stat}</span>{" "}
                       <span className="text-[var(--fg-dim)]">· {r.league}</span>
                     </td>
+                    <td className="capitalize text-[var(--fg-muted)]">{kindOf(r)}</td>
                     <td className="r num">{pct(r.fair)}</td>
-                    <td className="capitalize text-[var(--fg-muted)]">{r.confidence}</td>
+                    <td className="capitalize text-[var(--fg-muted)]">{kindOf(r) === "lean" ? "—" : r.confidence}</td>
                     <td>
                       <Select
                         aria-label={`Result for ${r.player}`}

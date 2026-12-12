@@ -1,4 +1,5 @@
 import { evaluateEntry, findEntry } from "@/lib/pricing/pickem";
+import { comboResult, gradeLeg, type GameLeague, type GameMarket, type GameResult, type LegOutcome, type LegPick } from "@/lib/gamelines";
 import type { PayoutTable, Side } from "@/lib/types";
 
 /**
@@ -17,6 +18,16 @@ export interface LedgerLeg {
   result: LegResult;
 }
 
+/** A game-line leg saved from the combo checker, so the desk can grade it from the final score. */
+export interface GameLegRef {
+  gameId: string;
+  league: GameLeague;
+  market: GameMarket;
+  pick: LegPick;
+  line: number | null;
+  startsAt: string | null;
+}
+
 export interface LedgerBet {
   id: string;
   placedAt: string;
@@ -32,6 +43,8 @@ export interface LedgerBet {
   closingFair?: number | null;
   entryKey?: string;
   legs?: LedgerLeg[];
+  /** Game-line combos: one per entry in legs, same order. */
+  gameLegs?: GameLegRef[];
   /** Expected return per unit staked at placement (pick'em). */
   expectedReturn?: number;
   result: BetResult;
@@ -199,4 +212,26 @@ export function entryExpectedReturn(probs: number[], entryKey: string, payouts: 
   const entry = findEntry(payouts, entryKey);
   if (!entry || entry.picks !== probs.length) return null;
   return evaluateEntry(probs, entry).expectedReturn;
+}
+
+/** Note added when a combo wins with a pushed leg: the app pays less than the saved price. */
+export const PUSH_NOTE = "A leg pushed, so the app paid less than the full combo: enter what it returned.";
+
+/**
+ * Applies final scores to a saved game-line combo. Legs already graded (by
+ * hand or earlier) are kept. Null when nothing changes.
+ */
+export function gradeGameBet(bet: LedgerBet, results: Map<string, GameResult>): Partial<LedgerBet> | null {
+  const refs = bet.gameLegs;
+  if (!refs?.length || !bet.legs || bet.legs.length !== refs.length || bet.result !== "open") return null;
+  const legs = bet.legs.map((l, i) => (l.result !== "open" ? l : { ...l, result: gradeLeg(refs[i]!, results.get(refs[i]!.gameId)) as LegResult }));
+  const outcomes: LegOutcome[] = legs.map((l) => (l.result === "void" ? "push" : l.result));
+  const { result, pushed } = comboResult(outcomes);
+  const changed = legs.some((l, i) => l.result !== bet.legs![i]!.result) || result !== bet.result;
+  if (!changed) return null;
+  const patch: Partial<LedgerBet> = { legs, result };
+  if (result === "won" && pushed > 0 && bet.payoutOverride == null && !(bet.notes ?? "").includes(PUSH_NOTE)) {
+    patch.notes = [bet.notes, PUSH_NOTE].filter(Boolean).join(" ");
+  }
+  return patch;
 }

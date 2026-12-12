@@ -11,10 +11,12 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatTile } from "@/components/ui/stat-tile";
 import { StatusPill } from "@/components/ui/status";
+import { candidateSlipLeg, SHEET_ROW, usePickCandidates } from "@/lib/client/candidates";
 import {
   MAX_LEGS,
   newId,
   readBoard,
+  useCheatSheet,
   useLedger,
   useSettings,
   useSlip,
@@ -23,7 +25,9 @@ import {
 } from "@/lib/client/desk";
 import { useStored } from "@/lib/client/store";
 import { useNow } from "@/lib/client/use-now";
+import { buildEntry } from "@/lib/entry-builder";
 import { money, pct, pts, signedPct, startTime } from "@/lib/format";
+import { usableCandidates } from "@/lib/pick";
 import { sizeStake } from "@/lib/pricing/ev";
 import { entryKey, entryLabel, findEntry, rankEntries } from "@/lib/pricing/pickem";
 import { priceRow, type PricedRow } from "@/lib/pricing/price-row";
@@ -33,18 +37,24 @@ const DEFAULT_LEAGUE = "NBA";
 
 export function SlipView() {
   const { settings } = useSettings();
-  const { payouts } = useStatus();
+  const { status, payouts } = useStatus();
+  const cheat = useCheatSheet();
   const slip = useSlip();
   const ledger = useLedger();
   const [boardLeague] = useStored(LEAGUE_KEY, DEFAULT_LEAGUE);
   const [rowsById, setRowsById] = useState<Map<string, PricedRow>>(new Map());
-  const [boardRows, setBoardRows] = useState<PricedRow[]>([]);
   const [autoN, setAutoN] = useState(5);
   const [oneGameOnce, setOneGameOnce] = useState(true);
+  const [stdOnly, setStdOnly] = useState(true);
+  const [scope, setScope] = useState("all");
   const [stakeInput, setStakeInput] = useState("");
   const [chosenEntry, setChosenEntry] = useState<string>("");
   const [flash, setFlash] = useState<string | null>(null);
   const now = useNow(30_000);
+  const cachedLeagues = useMemo(() => (status?.cachedLeagues ?? []).map((c) => c.league), [status]);
+  // Every priced line the desk knows: saved boards plus the free cheat sheet.
+  const lines = usePickCandidates({ cheat: cheat.data, settings, payouts, cachedLeagues, boardVersion: null, now });
+  const byKey = useMemo(() => new Map(lines.candidates.map((c) => [c.key, c])), [lines.candidates]);
 
   const leaguesKey = useMemo(
     () => [...new Set([boardLeague, ...slip.legs.map((l) => l.league)])].sort().join(","),
@@ -59,24 +69,23 @@ export function SlipView() {
       if (cancelled) return;
       const map = new Map<string, PricedRow>();
       const t = Date.now();
-      let current: PricedRow[] = [];
       for (const p of payloads) {
         const priced = (p.rows ?? []).map((r) => priceRow(r, settings, payouts, t));
         for (const pr of priced) map.set(pr.row.id, pr);
-        if (p.league === boardLeague) current = priced;
       }
       setRowsById(map);
-      setBoardRows(current);
     });
     return () => {
       cancelled = true;
     };
-  }, [leaguesKey, boardLeague, settings, payouts]);
+  }, [leaguesKey, settings, payouts]);
 
   const legs = slip.legs.map((leg) => {
     const pr = rowsById.get(leg.rowId);
-    const live = pr?.fair ? (leg.side === "over" ? pr.fair.over : pr.fair.under) : null;
-    return { leg, pr, fair: live ?? leg.fairAtAdd, onBoard: live != null };
+    const sheet = leg.rowId.startsWith(SHEET_ROW) ? byKey.get(leg.rowId.slice(SHEET_ROW.length)) : undefined;
+    const live = pr?.fair ? (leg.side === "over" ? pr.fair.over : pr.fair.under) : (sheet?.fair ?? null);
+    const source: "board" | "sheet" | null = pr?.fair ? "board" : sheet ? "sheet" : null;
+    return { leg, pr, fair: live ?? leg.fairAtAdd, onBoard: live != null, source };
   });
   const probs = legs.map((l) => l.fair);
   const ranked = probs.length >= 2 ? rankEntries(probs, payouts) : [];
@@ -111,54 +120,44 @@ export function SlipView() {
     warnings.push("A leg's game has started; pregame prices no longer apply.");
   }
   if (legs.some((l) => !l.onBoard)) {
-    warnings.push("Some legs are not on the cached board any more (pulled, moved or not refreshed); their fair value is from when you added them.");
+    warnings.push("Some legs are not on a saved board or the cheat sheet any more (pulled, moved or not refreshed); their fair value is from when you added them.");
   }
 
+  const autoLeagues = useMemo(() => [...new Set(lines.candidates.map((c) => c.league))].sort(), [lines.candidates]);
+
+  /**
+   * The best N picks the desk can price (same rules as the Board's best entry):
+   * most likely first, one per player and (by default) one per game, standard
+   * payout only unless asked. It always builds; it says how many clear the bar.
+   */
   function autoBuild() {
-    const entry = findEntry(payouts, settings.entryKey);
-    const be = entry?.breakEven ?? 0.5;
-    const candidates = boardRows
-      .filter((p) => p.row.tier === "standard" && !p.started && p.fair && p.bestLeg)
-      .map((p) => ({ p, leg: p.bestLeg! }))
-      .filter(({ leg }) => leg.fair - be >= settings.minEdge)
-      .sort((a, b) => b.leg.fair - a.leg.fair);
-    const picked: typeof candidates = [];
-    const seenPlayers = new Set<string>();
-    const seenGames = new Set<string>();
-    for (const c of candidates) {
-      if (picked.length >= autoN) break;
-      if (seenPlayers.has(c.p.row.player)) continue;
-      if (oneGameOnce && c.p.row.fixtureId && seenGames.has(c.p.row.fixtureId)) continue;
-      picked.push(c);
-      seenPlayers.add(c.p.row.player);
-      if (c.p.row.fixtureId) seenGames.add(c.p.row.fixtureId);
+    const [type] = settings.entryKey.split("-");
+    const entry = findEntry(payouts, `${type}-${autoN}`) ?? payouts.entries.find((e) => e.picks === autoN);
+    if (!entry) {
+      setFlash(`No ${autoN}-pick entry in the payout table.`);
+      return;
     }
-    if (picked.length < 2) {
-      setFlash(`Only ${picked.length} leg${picked.length === 1 ? "" : "s"} on the ${boardLeague} board clear the edge threshold. Refresh the board or lower the threshold in Settings.`);
+    const usable = usableCandidates(lines.candidates, { now: Date.now(), threshold: entry.breakEven, pairMultiplier: 3 });
+    const scoped = scope === "all" ? usable : usable.filter((c) => c.league === scope);
+    const pool = stdOnly ? scoped.filter((c) => c.adjusted !== true) : scoped;
+    const built = buildEntry(pool, entry, { minEdge: settings.minEdge, oneGamePerLeg: oneGameOnce });
+    const where = scope === "all" ? "all sports" : scope;
+    if (built.legs.length < 2) {
+      setFlash(
+        lines.candidates.length === 0
+          ? "Nothing priced yet: load a board or wait for the free cheat sheet."
+          : `Only ${built.legs.length} usable pick${built.legs.length === 1 ? "" : "s"} in ${where} (two or more books, prices under an hour old${stdOnly ? ", standard payout" : ""}). Try All sports${stdOnly ? " or allow odds-adjusted picks" : ""}.`,
+      );
       return;
     }
     slip.clear();
-    for (const { p, leg } of picked) {
-      slip.add({
-        id: `${p.row.id}:${leg.side}`,
-        rowId: p.row.id,
-        league: p.row.league,
-        side: leg.side,
-        player: p.row.player,
-        team: p.row.team,
-        opponent: p.row.opponent,
-        stat: p.row.stat,
-        line: p.row.line,
-        tier: p.row.tier,
-        fixtureId: p.row.fixtureId,
-        startsAt: p.row.startsAt,
-        fairAtAdd: leg.fair,
-        addedAt: new Date().toISOString(),
-      });
-    }
+    for (const { c } of built.legs) slip.add(candidateSlipLeg(c));
     setChosenEntry("");
     setStakeInput("");
-    setFlash(`Built a ${picked.length}-leg slip from the highest fair probabilities on the ${boardLeague} board${picked.length < autoN ? ` (only ${picked.length} qualified)` : ""}.`);
+    const r = built.result;
+    setFlash(
+      `Built the ${built.legs.length} most likely picks in ${where}${built.legs.length < autoN ? ` (only ${built.legs.length} qualified)` : ""}. ${built.clearing} of ${built.legs.length} clear the ${pct(entry.breakEven, 1)} each pick needs for a ${entryLabel(entry)}${r ? `; at the standard payout it's ${signedPct(r.ev)} per $1` : ""}. Compare entry types below.`,
+    );
   }
 
   function logEntry() {
@@ -203,12 +202,24 @@ export function SlipView() {
               </option>
             ))}
           </Select>
+          <Select className="h-8 w-auto" aria-label="Sports" value={scope} onChange={(e) => setScope(e.target.value)}>
+            <option value="all">All sports</option>
+            {autoLeagues.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </Select>
           <label className="flex items-center gap-1.5 text-[var(--fg-muted)]">
             <input type="checkbox" checked={oneGameOnce} onChange={(e) => setOneGameOnce(e.target.checked)} />
             One leg per game
           </label>
-          <Button size="sm" variant="secondary" onClick={autoBuild}>
-            <Wand2 size={13} /> Best from {boardLeague}
+          <label className="flex items-center gap-1.5 text-[var(--fg-muted)]" title="Leave out odds-adjusted lines: PrizePicks pays less on them than the standard table">
+            <input type="checkbox" checked={stdOnly} onChange={(e) => setStdOnly(e.target.checked)} />
+            Standard payout only
+          </label>
+          <Button size="sm" variant="secondary" onClick={autoBuild} disabled={!lines.boardsReady && !cheat.data}>
+            <Wand2 size={13} /> Build best {autoN}
           </Button>
           {slip.legs.length ? (
             <Button size="sm" variant="ghost" onClick={() => slip.clear()}>
@@ -255,7 +266,7 @@ export function SlipView() {
                 </tr>
               </thead>
               <tbody>
-                {legs.map(({ leg, fair, onBoard }) => {
+                {legs.map(({ leg, fair, source }) => {
                   const breakEven = selected ? be(entryKey(selected.entry)) : null;
                   return (
                     <tr key={leg.id}>
@@ -280,7 +291,11 @@ export function SlipView() {
                         )}
                       </td>
                       <td>
-                        <StatusPill state={onBoard ? "fresh" : "warn"} label={onBoard ? "On board" : "Not on cached board"} />
+                        <StatusPill
+                          state={source ? "fresh" : "warn"}
+                          label={source === "board" ? "On board" : source === "sheet" ? "Cheat sheet" : "Not found"}
+                          title={source === "sheet" ? "Priced from the free cheat sheet; enter it in the PrizePicks app by searching the player" : undefined}
+                        />
                       </td>
                       <td>
                         <Button size="sm" variant="ghost" className="h-6 px-2" aria-label={`Remove ${leg.player}`} onClick={() => slip.remove(leg.id)}>
