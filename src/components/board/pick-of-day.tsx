@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
+import { SHEET_ROW } from "@/lib/client/candidates";
 import { usePickHistory, type SheetCheck, type SlipLeg } from "@/lib/client/desk";
 import { useAutoGrade } from "@/lib/client/grade";
 import { ago, ageSeconds, clock, dayLabel, lineFreshness, pct, signedPct, stamp, startTime, timeOfDay } from "@/lib/format";
@@ -15,13 +16,17 @@ import {
   alreadyLocked,
   choosePick,
   confidenceOf,
+  findPartner,
   kindOf,
+  marketMove,
+  marketSummary,
   PICK_DEFAULTS,
   propKey,
   recordFrom,
   trackRecord,
   type MissReason,
   type PickCandidate,
+  type MarketSummary,
   type PickConfidence,
   type PickOutcome,
   type PickRecordLeg,
@@ -70,6 +75,34 @@ function whyNoPick(outcome: PickOutcome, threshold: number): string {
   if (m.stale_prices + m.price_time_unknown > 0) parts.push(`${m.stale_prices + m.price_time_unknown} with prices over an hour old`);
   if (m.below_threshold > 0) parts.push(`${m.below_threshold} under ${pct(threshold)}`);
   return `${outcome.considered} lines checked: ${parts.join(", ") || "none qualify"}.`;
+}
+
+/**
+ * Why picks are scarce on a given day: PrizePicks marks most lines the books
+ * favor as odds-adjusted (they may pay less), and the standard ones are close
+ * to coin flips. Shown when it explains an empty or weak card.
+ */
+function MarketNote({ m, threshold }: { m: MarketSummary | null; threshold: number }) {
+  if (!m || m.trusted === 0) return null;
+  const std = m.trusted - m.adjusted;
+  return (
+    <p className="text-[12px] leading-relaxed text-[var(--fg-dim)]">
+      Today&apos;s board: of the <span className="num">{m.trusted}</span> lines two or more books price,{" "}
+      PrizePicks marks <span className="num">{m.adjusted}</span> odds-adjusted (they may pay less than standard)
+      {std > 0 && m.bestStandard != null ? (
+        <>
+          , and the best of the <span className="num">{std}</span> standard ones is{" "}
+          <span className="num">{pct(m.bestStandard)}</span>
+        </>
+      ) : (
+        ", and none are standard"
+      )}
+      . A standard 2-pick needs <span className="num">{pct(threshold)}</span> a pick
+      {m.adjusted > 0 && m.bestAdjusted != null && m.bestAdjusted >= threshold
+        ? "; an odds-adjusted line can still be worth it if the app's payout meets the \"worth it at\" number."
+        : "."}
+    </p>
+  );
 }
 
 function ConfidenceMeter({ level }: { level: PickConfidence }) {
@@ -154,7 +187,7 @@ export function PickOfDay({
     return rec && !alreadyLocked(history.records, rec) ? rec : null;
   }, [outcome, threshold, now, history.records]);
 
-  const { hydrated, lock, autoGrade } = history;
+  const { hydrated, lock, autoGrade, noteClose } = history;
   // Results fill in from ESPN box scores once each game is over.
   const grading = useAutoGrade(history.records, hydrated, now, autoGrade);
   // A lean is only the best line once every source has loaded, so wait for them before locking one.
@@ -169,8 +202,22 @@ export function PickOfDay({
   const byKey = useMemo(() => new Map(candidates.map((c) => [c.key, c])), [candidates]);
   const live = shown ? byKey.get(shown.key) ?? null : null;
   const livePartner = shown?.partner ? byKey.get(legKey(shown.partner)) ?? null : null;
+  const opts = useMemo(() => ({ now, threshold, pairMultiplier: pairPayout }), [now, threshold, pairPayout]);
+  const market = useMemo(() => (now ? marketSummary(candidates, opts) : null), [candidates, opts, now]);
+
+  // The newest pre-game price of every open record is kept as its "close", to see whether the market moved toward it.
+  const records = history.records;
+  useEffect(() => {
+    if (!hydrated || !now) return;
+    const updates = records.flatMap((r) => {
+      const c = r.result === "open" ? byKey.get(r.key) : undefined;
+      return c ? [{ id: r.id, fair: c.fair, pricesAsOf: c.pricesAsOf }] : [];
+    });
+    if (updates.length) noteClose(updates, now);
+  }, [hydrated, records, byKey, now, noteClose]);
 
   const record = trackRecord(history.records.filter((r) => kindOf(r) === "pick"));
+  const moved = marketMove(history.records, now);
   const leanRecord = trackRecord(history.records.filter((r) => kindOf(r) === "lean"));
   const recent = history.records.slice(0, 14);
 
@@ -191,12 +238,20 @@ export function PickOfDay({
   const adjusted = live?.adjusted ?? shown?.adjusted ?? null;
   const started = shown?.startsAt && now ? Date.parse(shown.startsAt) <= now : false;
   const startsInMin = shown?.startsAt && now ? (Date.parse(shown.startsAt) - now) / 60000 : null;
-  const partnerFair = livePartner?.fair ?? shown?.partner?.fair ?? null;
+  // A pick locked without a partner gets a live suggestion from another game.
+  const suggestion = useMemo(
+    () => (shown && !shown.partner && !started && now ? findPartner(shown, candidates, opts) : null),
+    [shown, started, now, candidates, opts],
+  );
+  const partnerLeg: PickRecordLeg | null = shown?.partner ?? suggestion?.partner ?? null;
+  const partnerFair = livePartner?.fair ?? shown?.partner?.fair ?? suggestion?.partner.fair ?? null;
   const bothHit = partnerFair != null ? fair * partnerFair : null;
-  const rowId = live?.rowId ?? shown?.rowId ?? null;
-  const partnerRowId = livePartner?.rowId ?? shown?.partner?.rowId ?? null;
+  // Lines only on the free cheat sheet go in the slip too, priced from the sheet.
+  const rowId = live?.rowId ?? shown?.rowId ?? (shown ? `${SHEET_ROW}${shown.key}` : null);
+  const partnerRowId =
+    livePartner?.rowId ?? shown?.partner?.rowId ?? suggestion?.partner.rowId ?? (partnerLeg ? `${SHEET_ROW}${legKey(partnerLeg)}` : null);
   const pickSlipId = rowId && shown ? `${rowId}:${shown.side}` : null;
-  const partnerSlipId = partnerRowId && shown?.partner ? `${partnerRowId}:${shown.partner.side}` : null;
+  const partnerSlipId = partnerRowId && partnerLeg ? `${partnerRowId}:${partnerLeg.side}` : null;
   const allInSlip = Boolean(pickSlipId && inSlip(pickSlipId) && (!partnerSlipId || inSlip(partnerSlipId)));
 
   function slipLeg(leg: PickRecordLeg, id: string, rid: string, f: number): SlipLeg {
@@ -221,8 +276,8 @@ export function PickOfDay({
   function addPickToSlip() {
     if (!shown || !pickSlipId || !rowId) return;
     if (!inSlip(pickSlipId)) addToSlip(slipLeg(shown, pickSlipId, rowId, fair));
-    if (shown.partner && partnerSlipId && partnerRowId && partnerFair != null && !inSlip(partnerSlipId)) {
-      addToSlip(slipLeg(shown.partner, partnerSlipId, partnerRowId, partnerFair));
+    if (partnerLeg && partnerSlipId && partnerRowId && partnerFair != null && !inSlip(partnerSlipId)) {
+      addToSlip(slipLeg(partnerLeg, partnerSlipId, partnerRowId, partnerFair));
     }
   }
 
@@ -353,6 +408,7 @@ export function PickOfDay({
               </p>
               )}
               {isLean && !active ? <p className="text-[12px] text-[var(--fg-dim)]">{whyNoPick(outcome, threshold)}</p> : null}
+              {isLean || cushion < 0 ? <MarketNote m={market} threshold={threshold} /> : null}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -420,9 +476,16 @@ export function PickOfDay({
               <p className="text-[12px] leading-relaxed text-[var(--fg-dim)]">
                 PrizePicks needs at least 2 picks. Both must hit on a 2-pick Power.
               </p>
-              {shown.partner && partnerFair != null && bothHit != null ? (
+              {partnerLeg && partnerFair != null && bothHit != null ? (
                 <>
-                  <LegLine leg={shown.partner} fair={partnerFair} />
+                  {suggestion ? (
+                    <p className="text-[12px] leading-relaxed text-[var(--fg-muted)]">
+                      {suggestion.clears
+                        ? "Nothing cleared the bar to pair with this when it was locked; this line does now:"
+                        : `No second line clears the bar, so this is the closest: the most likely line two books agree on in another game, ${((threshold - partnerFair) * 100).toFixed(1)} points short. It lowers the pair's chance, so only play it if the payout below is met.`}
+                    </p>
+                  ) : null}
+                  <LegLine leg={partnerLeg} fair={partnerFair} />
                   <dl className="grid grid-cols-3 gap-2 text-[12px]">
                     <div>
                       <dt className="text-[var(--fg-dim)]">Both hit</dt>
@@ -452,13 +515,8 @@ export function PickOfDay({
               {pickSlipId && !started ? (
                 <Button size="sm" variant={allInSlip ? "secondary" : "default"} disabled={allInSlip} onClick={addPickToSlip}>
                   {allInSlip ? <Check size={13} /> : <Plus size={13} />}
-                  {allInSlip ? "In your slip" : shown.partner && partnerSlipId ? "Add both to slip" : "Add to slip"}
+                  {allInSlip ? "In your slip" : partnerLeg && partnerSlipId ? "Add both to slip" : "Add to slip"}
                 </Button>
-              ) : !started ? (
-                <p className="text-[11.5px] text-[var(--fg-dim)]">
-                  Not in your saved {shown.league} board, so it can&apos;t go in the slip. Find it in the PrizePicks app by
-                  searching {lastName(shown.player)}.
-                </p>
               ) : null}
             </div>
           </div>
@@ -476,6 +534,7 @@ export function PickOfDay({
                 two or more books agreeing, and prices under an hour old. {whyNoPick(outcome, threshold)}
               </p>
             )}
+            <MarketNote m={market} threshold={threshold} />
             {outcome.nearMiss ? (
               <p className="text-[var(--fg-muted)]">
                 Closest: <span className="text-[var(--fg)]">{outcome.nearMiss.player}</span>{" "}
@@ -523,6 +582,23 @@ export function PickOfDay({
               "nothing graded yet. Each game day's first pick (or lean) is saved here so you can see if it works before betting money."
             )}
           </span>
+          {moved.n > 0 ? (
+            <span
+              className="text-[var(--fg-muted)]"
+              title="The last price the desk saw before each game, against the price when the pick was locked. Prices moving toward a pick is the earliest sign it was a good one; it takes far fewer picks to read than wins and losses."
+            >
+              Market moved toward the pick{" "}
+              <span className="num text-[var(--fg)]">
+                {moved.toward} of {moved.n}
+              </span>
+              , against {moved.against} (avg{" "}
+              <span className="num text-[var(--fg)]">
+                {moved.avg >= 0 ? "+" : "−"}
+                {Math.abs(moved.avg * 100).toFixed(1)}
+              </span>{" "}
+              pts)
+            </span>
+          ) : null}
           {history.records.length > 0 ? (
             <button className="link inline-flex items-center gap-1" onClick={() => setShowHistory((v) => !v)}>
               {showHistory ? <ChevronDown size={12} /> : <ChevronRight size={12} />}

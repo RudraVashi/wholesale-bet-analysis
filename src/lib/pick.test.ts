@@ -8,7 +8,11 @@ import {
   candidatesFromCheatSheet,
   choosePick,
   confidenceOf,
+  findPartner,
   gameKey,
+  marketMove,
+  marketSummary,
+  withClose,
   mergeCandidates,
   propKey,
   recordFrom,
@@ -236,5 +240,85 @@ describe("pick of the day", () => {
     assert.equal(t.voids, 1);
     assert.equal(t.open, 1);
     close(t.expectedHits, 1.2);
+  });
+});
+
+describe("partners, the day's market and beating the close", () => {
+  const rec = (over: Partial<PickRecord> = {}): PickRecord => ({
+    league: "NBA",
+    player: "A",
+    team: "SAS",
+    opponent: "BOS",
+    stat: "Points",
+    line: 20.5,
+    side: "under",
+    startsAt: SOON,
+    fair: 0.6,
+    books: ["fanduel", "novig"],
+    adjusted: false,
+    rowId: null,
+    id: "2026-12-11|a",
+    day: "2026-12-11",
+    lockedAt: "2026-12-11T03:00:00Z",
+    key: "a",
+    confidence: "medium",
+    threshold: 0.57735,
+    partner: null,
+    result: "open",
+    ...over,
+  });
+
+  it("finds a partner from another game: one that clears, else the closest, flagged", () => {
+    const sameGame = cand({ player: "B", fair: 0.7 });
+    const weak = cand({ player: "C", team: "LAL", opponent: "DEN", fair: 0.55 });
+    const strong = cand({ player: "D", team: "MIA", opponent: "NYK", fair: 0.59 });
+    const found = findPartner(rec(), [sameGame, weak, strong], OPTS);
+    assert.equal(found?.partner.player, "D");
+    assert.equal(found?.clears, true);
+    const closest = findPartner(rec(), [sameGame, weak], OPTS);
+    assert.equal(closest?.partner.player, "C", "the same game is never a partner");
+    assert.equal(closest?.clears, false);
+    assert.equal(findPartner(rec(), [cand({ player: "E", team: "LAL", opponent: "DEN", books: ["novig"] })], OPTS), null, "one book isn't enough");
+  });
+
+  it("sums up how much of the board is odds-adjusted", () => {
+    const m = marketSummary(
+      [
+        cand({ player: "A", fair: 0.62, adjusted: true }),
+        cand({ player: "B", fair: 0.5, adjusted: false }),
+        cand({ player: "C", fair: 0.7, books: ["novig"] }),
+      ],
+      OPTS,
+    );
+    assert.deepEqual(m, { trusted: 2, adjusted: 1, bestStandard: 0.5, bestAdjusted: 0.62 });
+  });
+
+  it("keeps the newest pre-game price as the close, and stops at the start", () => {
+    const r = rec();
+    const a = withClose(r, 0.62, "2026-12-11T05:00:00Z", Date.parse("2026-12-11T05:05:00Z"));
+    assert.equal(a?.closeFair, 0.62);
+    assert.equal(withClose(a!, 0.62, "2026-12-11T05:00:00Z", NOW), null, "the same price time again changes nothing");
+    assert.equal(withClose(a!, 0.62, "2026-12-11T05:10:00Z", NOW), null, "an unchanged price is noted only every 30 minutes");
+    assert.equal(withClose(a!, 0.63, "2026-12-11T05:10:00Z", NOW)?.closeFair, 0.63);
+    assert.equal(withClose(a!, 0.7, "2026-12-12T01:30:00Z", Date.parse("2026-12-12T01:31:00Z")), null, "after the start it's not a pre-game price");
+    assert.equal(withClose({ ...a!, result: "hit" }, 0.7, "2026-12-11T06:00:00Z", NOW), null);
+  });
+
+  it("measures how often the market moved toward the pick", () => {
+    const after = Date.parse(SOON) + 1;
+    const m = marketMove(
+      [
+        { fair: 0.6, closeFair: 0.63, startsAt: SOON },
+        { fair: 0.6, closeFair: 0.58, startsAt: SOON },
+        { fair: 0.6, closeFair: 0.602, startsAt: SOON },
+        { fair: 0.6, startsAt: SOON },
+        { fair: 0.6, closeFair: 0.7, startsAt: "2026-12-20T00:00:00Z" },
+      ],
+      after,
+    );
+    assert.equal(m.n, 3, "only started games with a close count");
+    assert.equal(m.toward, 1);
+    assert.equal(m.against, 1);
+    close(m.avg, (0.03 - 0.02 + 0.002) / 3);
   });
 });

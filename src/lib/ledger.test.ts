@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { GameResult } from "@/lib/gamelines";
-import { clv, equityCurve, expectedProfit, gradeGameBet, pickemOutcome, PUSH_NOTE, realizedProfit, summarize, type LedgerBet } from "@/lib/ledger";
+import {
+  applyLegGrades,
+  clv,
+  entryPayout,
+  equityCurve,
+  expectedProfit,
+  gradableLegs,
+  gradeGameBet,
+  legGradeId,
+  pickemOutcome,
+  PUSH_NOTE,
+  realizedProfit,
+  summarize,
+  type LedgerBet,
+  type PropRef,
+} from "@/lib/ledger";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 
 const close = (a: number, b: number, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`);
@@ -113,5 +128,52 @@ describe("game-line combos", () => {
     assert.equal(patch.result, "won");
     assert.ok(patch.notes?.includes(PUSH_NOTE));
     assert.equal(gradeGameBet(combo({ result: "lost" }), results), null);
+  });
+});
+
+describe("PrizePicks entry results", () => {
+  const P = FALLBACK_PAYOUTS;
+  const pays = (key: string, picks: number, hits: number) =>
+    P.entries.find((e) => e.picks === picks && key === e.entryType)!.payouts.find((p) => p.hits === hits)?.multiplier ?? 0;
+
+  it("pays a full entry from the table", () => {
+    const r = entryPayout(["hit", "hit", "hit", "hit", "hit", "miss"], "flex-6", P);
+    assert.equal(r.multiplier, pays("flex", 6, 5));
+    assert.equal(r.counted, 6);
+    assert.equal(entryPayout(["hit", "hit", "miss"], "power-3", P).multiplier, 0);
+    assert.equal(entryPayout(["hit", "open"], "power-2", P).result, "open");
+  });
+
+  it("drops voided and pushed legs and pays the smaller entry", () => {
+    const r = entryPayout(["hit", "hit", "hit", "hit", "void", "push"], "flex-6", P);
+    assert.equal(r.counted, 4);
+    assert.equal(r.multiplier, pays("flex", 4, 4));
+    assert.deepEqual(entryPayout(["hit", "void"], "power-2", P), { result: "push", multiplier: 1, hits: 1, counted: 1 });
+  });
+
+  it("grades legs logged from the slip and leaves graded ones alone", () => {
+    const prop: PropRef = { league: "NFL", player: "Brock Purdy", team: "SF", opponent: "LA", stat: "Rush Yards", line: 15.5, side: "over", startsAt: "2026-12-13T21:25:00Z" };
+    const bet: LedgerBet = {
+      id: "e1",
+      placedAt: "2026-12-13T15:00:00Z",
+      kind: "pickem",
+      venue: "prizepicks",
+      label: "2-pick Power",
+      stake: 10,
+      entryKey: "power-2",
+      legs: [
+        { label: "Purdy", fair: 0.51, result: "open", prop },
+        { label: "Stroud", fair: 0.51, result: "hit", prop: { ...prop, player: "C.J. Stroud" } },
+        { label: "by hand", fair: 0.5, result: "open" },
+      ],
+      result: "open",
+    };
+    assert.deepEqual(gradableLegs(bet).map((g) => g.index), [0]);
+    const patch = applyLegGrades(bet, new Map([[legGradeId("e1", 0), { result: "hit" as const, actual: 28 }], [legGradeId("e1", 1), { result: "miss" as const, actual: 20 }]]))!;
+    assert.equal(patch.legs![0]!.result, "hit");
+    assert.equal(patch.legs![0]!.actual, 28);
+    assert.equal(patch.legs![1]!.result, "hit", "a graded leg isn't overwritten");
+    assert.equal(applyLegGrades(bet, new Map([[legGradeId("e1", 0), { result: null, actual: null }]])), null);
+    assert.deepEqual(gradableLegs({ ...bet, kind: "straight" }), []);
   });
 });

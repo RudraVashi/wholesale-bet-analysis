@@ -12,11 +12,31 @@ import { StatusPill } from "@/components/ui/status";
 import { readBoard, useCheatSheet, useSettings, useStatus } from "@/lib/client/desk";
 import { useStreakStudy } from "@/lib/client/streaks";
 import { useNow } from "@/lib/client/use-now";
-import { altLinesFromBoard, altLinesFromCheatSheet, mergeAltLines, playersOf, type AltLine, type AltTier } from "@/lib/alt-lines";
+import {
+  altLinesFromBoard,
+  altLinesFromCheatSheet,
+  anchorKey,
+  bestAnchor,
+  marketAnchors,
+  mergeAltLines,
+  playersOf,
+  type AltLine,
+  type AltTier,
+  type MarketAnchor,
+} from "@/lib/alt-lines";
 import { ago, ageSeconds, lineFreshness, pct, startTime } from "@/lib/format";
 import { normName } from "@/lib/pick";
 import { priceRow } from "@/lib/pricing/price-row";
-import { blendChance, researchLeague, researchLine, researchNotes, type LineResearch, type PlayerLogs } from "@/lib/research";
+import {
+  blendChance,
+  IMPLIED_MARKET_WEIGHT,
+  impliedMarket,
+  researchLeague,
+  researchLine,
+  researchNotes,
+  type LineResearch,
+  type PlayerLogs,
+} from "@/lib/research";
 import { bookLabel, type BoardPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { GameContext, hitText, Strip, streakSentence } from "@/components/research/player-history";
@@ -33,10 +53,17 @@ interface Row {
   r: LineResearch | null;
   error: string | null;
   desk: number | null;
+  /** No book prices this line: the market's chance read off another line they do price. */
+  implied: { chance: number; anchor: MarketAnchor } | null;
 }
 
+/** The market's chance for a row: the books' own price, else one read off another line (marked ≈). */
+const marketOf = (x: Pick<Row, "l" | "implied">) => x.l.market ?? x.implied?.chance ?? null;
+const marketCell = (x: Pick<Row, "l" | "implied">) =>
+  x.l.market != null ? pct(x.l.market, 0) : x.implied ? `≈${pct(x.implied.chance, 0)}` : "—";
+
 /** Saved PrizePicks boards plus the free cheat sheet: every goblin and demon line the desk can see. */
-function useAltLines(now: number) {
+export function useAltLines(now: number) {
   const { settings } = useSettings();
   const { status, payouts } = useStatus();
   const cheat = useCheatSheet();
@@ -52,22 +79,23 @@ function useAltLines(now: number) {
       cancelled = true;
     };
   }, [leaguesKey]);
+  const priced = useMemo(
+    () => (now ? (boards?.data ?? []).map((b) => ({ b, rows: (b.rows ?? []).map((r) => priceRow(r, settings, payouts, now)) })) : []),
+    [boards, settings, payouts, now],
+  );
   const lines = useMemo(() => {
     if (!now) return [];
-    const fromBoards = (boards?.data ?? []).map((b) =>
-      altLinesFromBoard(
-        (b.rows ?? []).map((r) => priceRow(r, settings, payouts, now)),
-        b.health?.pricesAsOf ?? null,
-      ),
-    );
+    const fromBoards = priced.map(({ b, rows }) => altLinesFromBoard(rows, b.health?.pricesAsOf ?? null));
     const fromSheet = (cheat.data?.sheets ?? []).map(altLinesFromCheatSheet);
     return mergeAltLines([...fromBoards, ...fromSheet]).filter((l) => {
       const t = Date.parse(l.startsAt ?? "");
       return !Number.isFinite(t) || t > now;
     });
-  }, [boards, cheat.data, settings, payouts, now]);
+  }, [priced, cheat.data, now]);
+  // Every line the books do price, to read unpriced goblins and demons off.
+  const anchors = useMemo(() => marketAnchors(priced.flatMap((p) => p.rows), cheat.data?.sheets ?? []), [priced, cheat.data]);
   const sheetAsOf = (cheat.data?.sheets ?? []).map((s) => s.pricesAsOf).filter(Boolean).sort().pop() ?? null;
-  return { lines, ready: !cheat.loading && boards?.key === leaguesKey && status != null, sheetAsOf, reloadCheat: cheat.reload, cheatLoading: cheat.loading };
+  return { lines, anchors, ready: !cheat.loading && boards?.key === leaguesKey && status != null, sheetAsOf, reloadCheat: cheat.reload, cheatLoading: cheat.loading };
 }
 
 /** Two seasons of logs for every player on the chosen league's board (ESPN, free, cached on the server). */
@@ -119,7 +147,7 @@ function useLogs(league: string, players: { name: string; team: string | null }[
 
 
 /** The research behind one line: reasons for and against, averages, and how the chance is built. */
-function AltDetail({ row: { l, r, error, desk }, notes, minutesLabel }: { row: Row; notes: { good: string[]; bad: string[] } | null; minutesLabel: string }) {
+function AltDetail({ row: { l, r, error, desk, implied }, notes, minutesLabel }: { row: Row; notes: { good: string[]; bad: string[] } | null; minutesLabel: string }) {
   const study = useStreakStudy(r != null);
   const ctx = usePlayerContext({ league: l.league, player: l.player, team: l.team, opponent: l.opponent, startsAt: l.startsAt });
   if (!r) {
@@ -187,16 +215,25 @@ function AltDetail({ row: { l, r, error, desk }, notes, minutesLabel }: { row: R
       <div className="space-y-1 text-[var(--fg-muted)]">
         <div className="font-medium text-[var(--fg)]">How the chance is built</div>
         <div>
-          History <span className="num text-[var(--fg)]">{pct(r.history, 1)}</span>: every game in two seasons, the last one counting most and a game 20 back
-          counting half, nudged toward 50% so a short record can&apos;t look certain.
+          History <span className="num text-[var(--fg)]">{pct(r.history, 1)}</span>: two seasons of games, recent ones counting most. It blends the
+          player&apos;s stat curve (recent average and spread, scaled to recent minutes) with the share of games over the line, the mix that scored best
+          in a backtest of 74,000 player games.
         </div>
+        {l.market == null && implied ? (
+          <div>
+            Market <span className="num text-[var(--fg)]">≈{pct(implied.chance, 1)}</span>: no book prices this line, so it&apos;s read off the books&apos;{" "}
+            <span className="num text-[var(--fg)]">{implied.anchor.line}</span> line (<span className="num">{pct(implied.anchor.over, 0)}</span> More,{" "}
+            {implied.anchor.books.map(bookLabel).join(", ")}) using the player&apos;s own spread, the way books price their alternate lines.
+          </div>
+        ) : (
+          <div>
+            Market <span className="num text-[var(--fg)]">{pct(l.market, 1)}</span>
+            {l.books.length ? ` from ${l.books.map(bookLabel).join(", ")}` : ": no book prices this line or any other for this stat"}.
+          </div>
+        )}
         <div>
-          Market <span className="num text-[var(--fg)]">{pct(l.market, 1)}</span>
-          {l.books.length ? ` from ${l.books.map(bookLabel).join(", ")}` : ": no book prices this line"}.
-        </div>
-        <div>
-          Desk <span className="num text-[var(--fg)]">{pct(desk, 1)}</span>: the market counts twice as much as history, because it already knows about injuries
-          and roles that logs can&apos;t see.
+          Desk <span className="num text-[var(--fg)]">{pct(desk, 1)}</span>: the market counts {l.market == null && implied ? "1.5 times" : "twice"} as much as
+          history, because it already knows about injuries and roles that logs can&apos;t see.
         </div>
       </div>
     </div>
@@ -205,7 +242,7 @@ function AltDetail({ row: { l, r, error, desk }, notes, minutesLabel }: { row: R
 
 export function AltsView() {
   const now = useNow(60_000);
-  const { lines, ready, sheetAsOf, reloadCheat, cheatLoading } = useAltLines(now);
+  const { lines, anchors, ready, sheetAsOf, reloadCheat, cheatLoading } = useAltLines(now);
   const leagues = useMemo(() => [...new Set(lines.map((l) => l.league))].sort((a, b) => Number(!researchLeague(a)) - Number(!researchLeague(b)) || a.localeCompare(b)), [lines]);
   const [picked, setPicked] = useState<string | null>(null);
   const league = picked && leagues.includes(picked) ? picked : (leagues[0] ?? "NBA");
@@ -223,19 +260,32 @@ export function AltsView() {
     () =>
       inLeague.map((l) => {
         const res = logs.data?.byName.get(normName(l.player));
-        if (!rl || !res) return { l, r: null, error: rl ? null : "No game logs for this sport yet", desk: l.market };
-        if ("error" in res) return { l, r: null, error: res.error, desk: l.market };
+        if (!rl || !res) return { l, r: null, error: rl ? null : "No game logs for this sport yet", desk: l.market, implied: null };
+        if ("error" in res) return { l, r: null, error: res.error, desk: l.market, implied: null };
         const r = researchLine(rl, l.stat, l.line, res.logs, l.opponent, l.startsAt);
-        return { l, r, error: r.supported ? null : "No logs for this stat", desk: blendChance(l.market, r.history, r.twoSeasons.n) };
+        if (l.market != null) {
+          return { l, r, error: r.supported ? null : "No logs for this stat", desk: blendChance(l.market, r.history, r.twoSeasons.n), implied: null };
+        }
+        // No book prices this line: read the market's view off one they do price for the player and stat.
+        const anchor = bestAnchor(anchors.get(anchorKey(l.league, l.player, l.stat)), l.line);
+        const chance = anchor && r.supported ? impliedMarket(rl, l.stat, res.logs, anchor, l.line) : null;
+        const implied = anchor && chance != null ? { chance, anchor } : null;
+        return {
+          l,
+          r,
+          error: r.supported ? null : "No logs for this stat",
+          desk: blendChance(implied?.chance ?? null, r.history, r.twoSeasons.n, IMPLIED_MARKET_WEIGHT),
+          implied,
+        };
       }),
-    [inLeague, logs.data, rl],
+    [inLeague, logs.data, rl, anchors],
   );
 
   const shown = rows
     .filter((x) => tier === "all" || x.l.tier === tier)
     .sort((a, b) => {
       const v = (x: Row) =>
-        sort === "desk" ? x.desk : sort === "history" ? (x.r?.history ?? null) : sort === "market" ? x.l.market : x.r?.history != null && x.l.market != null ? x.r.history - x.l.market : null;
+        sort === "desk" ? x.desk : sort === "history" ? (x.r?.history ?? null) : sort === "market" ? marketOf(x) : x.r?.history != null && marketOf(x) != null ? x.r.history - marketOf(x)! : null;
       return (v(b) ?? -1) - (v(a) ?? -1);
     });
 
@@ -329,10 +379,10 @@ export function AltsView() {
             <>
             {/* Phone: one card per line */}
             <ul className="divide-y divide-[var(--grid)] md:hidden">
-              {shown.map(({ l, r, error, desk }) => {
+              {shown.map(({ l, r, error, desk, implied }) => {
                 const isOpen = open === l.key;
                 const sel = chosen.includes(l.key);
-                const notes = r ? researchNotes(r, l.line, l.market, minutesLabel) : null;
+                const notes = r ? researchNotes(r, l.line, marketOf({ l, implied }), minutesLabel) : null;
                 return (
                   <li key={l.key}>
                     <div className="px-3 py-3">
@@ -353,7 +403,7 @@ export function AltsView() {
                       </button>
                       <div className="mt-2 grid grid-cols-4 gap-2 text-[11px]">
                         {[
-                          ["Market", pct(l.market, 0)],
+                          ["Market", marketCell({ l, implied })],
                           ["History", error ? "—" : pct(r?.history, 0)],
                           [r?.thisSeason.label ?? "Season", r ? hitText(r.thisSeason) : "—"],
                           [r?.h2h.opp ? `vs ${r.h2h.opp}` : "H2H", r ? hitText(r.h2h) : "—"],
@@ -402,7 +452,7 @@ export function AltsView() {
                     </div>
                     {isOpen ? (
                       <div className="bg-[var(--panel-2)] px-3 py-2">
-                        <AltDetail row={{ l, r, error, desk }} notes={notes} minutesLabel={minutesLabel} />
+                        <AltDetail row={{ l, r, error, desk, implied }} notes={notes} minutesLabel={minutesLabel} />
                       </div>
                     ) : null}
                   </li>
@@ -432,10 +482,10 @@ export function AltsView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map(({ l, r, error, desk }) => {
+                  {shown.map(({ l, r, error, desk, implied }) => {
                     const isOpen = open === l.key;
                     const sel = chosen.includes(l.key);
-                    const notes = r ? researchNotes(r, l.line, l.market, minutesLabel) : null;
+                    const notes = r ? researchNotes(r, l.line, marketOf({ l, implied }), minutesLabel) : null;
                     return (
                       <Fragment key={l.key}>
                         <tr>
@@ -458,8 +508,17 @@ export function AltsView() {
                             </div>
                           </td>
                           <td className="r num text-[15px] font-semibold text-[var(--fg)]">{pct(desk, 0)}</td>
-                          <td className="r num" title={l.books.length ? l.books.map(bookLabel).join(", ") : "No book prices this line"}>
-                            {pct(l.market, 0)}
+                          <td
+                            className="r num"
+                            title={
+                              l.books.length
+                                ? l.books.map(bookLabel).join(", ")
+                                : implied
+                                  ? `No book prices this line: read off the books' ${implied.anchor.line} line (${implied.anchor.books.map(bookLabel).join(", ")})`
+                                  : "No book prices this line"
+                            }
+                          >
+                            {marketCell({ l, implied })}
                             {l.books.length ? <span className="text-[11px] text-[var(--fg-dim)]"> ·{l.books.length}</span> : null}
                           </td>
                           <td className="r num">{error ? <span className="text-[11px] text-[var(--fg-dim)]">{error}</span> : pct(r?.history, 0)}</td>
@@ -500,7 +559,7 @@ export function AltsView() {
                           <tr>
                             <td colSpan={10} className="bg-[var(--panel-2)]">
                               <div className="sticky left-0 w-[min(calc(100vw-5rem),72rem)]">
-                                <AltDetail row={{ l, r, error, desk }} notes={notes} minutesLabel={minutesLabel} />
+                                <AltDetail row={{ l, r, error, desk, implied }} notes={notes} minutesLabel={minutesLabel} />
                               </div>
                             </td>
                           </tr>
@@ -590,7 +649,8 @@ export function AltsView() {
       <div className="grid gap-3 text-[12px] leading-relaxed text-[var(--fg-muted)] md:grid-cols-3">
         <p>
           <span className="text-[var(--fg)]">Desk chance</span> blends the market (books pricing that exact line, vig removed) with the player&apos;s
-          history. When no book prices a line it&apos;s history alone, which is weaker evidence.
+          history. When no book prices a line, the desk reads the market&apos;s view off another line the books price for the same player and stat
+          (shown with ≈); with none, it&apos;s history alone, which is weaker evidence.
         </p>
         <p>
           <span className="text-[var(--fg)]">History</span> uses every regular-season and playoff game from this season and last (ESPN, free). Head-to-head

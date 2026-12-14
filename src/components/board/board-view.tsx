@@ -4,6 +4,8 @@ import { ChevronDown, ChevronRight, Plus, RefreshCw, Check } from "lucide-react"
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { AiAnalyst } from "@/components/board/ai-analyst";
+import { IntroCard } from "@/components/board/intro-card";
+import { SinceLastVisit } from "@/components/board/since-last-visit";
 import { PickOfDay } from "@/components/board/pick-of-day";
 import { PropDetail } from "@/components/board/prop-detail";
 import { Badge } from "@/components/ui/badge";
@@ -244,6 +246,8 @@ export function BoardView() {
 
   return (
     <div className="space-y-4">
+      <IntroCard />
+      <SinceLastVisit now={now} />
       <PickOfDay
         cheat={cheat.data}
         cheatLoading={cheat.loading}

@@ -9,6 +9,8 @@
  * blends the two and leans on the market when both exist.
  */
 
+import { chanceAtLine, fitStat, HALF_LIFE_GAMES, historyChance } from "@/lib/model";
+
 export type ResearchLeague = "NBA" | "NFL" | "NHL";
 export const RESEARCH_LEAGUES: ResearchLeague[] = ["NBA", "NFL", "NHL"];
 
@@ -30,6 +32,10 @@ export interface GameLogEntry {
   stats: Record<string, number>;
   /** False while ESPN has no final result for the game; missing on older data. */
   final?: boolean;
+  /** ESPN's id for the game: the same in every player's log, so two logs can be lined up. */
+  gameId?: string;
+  /** ESPN's id for the player's team that game: teammates share it, so their logs can be told from opponents'. */
+  teamId?: string | null;
 }
 
 export interface PlayerLogs {
@@ -151,7 +157,26 @@ const NHL: Record<string, Formula> = {
 
 const FORMULAS: Record<ResearchLeague, Record<string, Formula>> = { NBA, NFL, NHL };
 
-const statKey = (stat: string) => stat.toLowerCase().replace(/[^a-z0-9]+/g, "");
+export const statKey = (stat: string) => stat.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+/** Stat names that mean the same box-score number, mapped to one of them. */
+const STAT_ALIASES: Record<string, string> = {
+  blocks: "blockedshots",
+  completions: "passcompletions",
+  int: "interceptions",
+  targets: "rectargets",
+  shots: "shotsongoal",
+  saves: "goaliesaves",
+};
+
+/** One key per distinct box-score number: aliases share a key. */
+export const canonStatKey = (stat: string) => {
+  const k = statKey(stat);
+  return STAT_ALIASES[k] ?? k;
+};
+
+/** Every distinct stat the logs can compute for a league, as canonical keys. */
+export const researchStats = (league: ResearchLeague) => Object.keys(FORMULAS[league]).filter((k) => !(k in STAT_ALIASES));
 
 export function supportedStat(league: ResearchLeague, stat: string): boolean {
   return statKey(stat) in FORMULAS[league];
@@ -227,10 +252,7 @@ export interface LineResearch {
   venue: { home: HitCount & { avg: number | null }; away: HitCount & { avg: number | null } };
 }
 
-/** Recent games count most: a game 20 games ago counts half as much as the last one. */
-export const HALF_LIFE_GAMES = 20;
-/** Pseudo-games at 50% that keep small samples honest. */
-export const PRIOR_GAMES = 4;
+export { HALF_LIFE_GAMES, PRIOR_GAMES } from "@/lib/model";
 
 const mark = (v: number, line: number): Mark => (v > line ? "hit" : v < line ? "miss" : "push");
 
@@ -271,16 +293,6 @@ export function researchLine(
   const homeValues = rows.filter((r) => r.e.home === true).map((r) => r.v);
   const awayValues = rows.filter((r) => r.e.home === false).map((r) => r.v);
 
-  // Recency-weighted hit rate, shrunk toward 50% by a few pseudo-games.
-  let wHits = PRIOR_GAMES / 2;
-  let wAll = PRIOR_GAMES;
-  values.forEach((v, i) => {
-    const m = mark(v, line);
-    if (m === "push") return;
-    const w = Math.pow(0.5, i / HALF_LIFE_GAMES);
-    wAll += w;
-    if (m === "hit") wHits += w;
-  });
 
   let streak: LineResearch["streak"] = null;
   for (const v of values) {
@@ -313,7 +325,12 @@ export function researchLine(
     minutes: { last5: mean(recentMins), season: mean(thisSeasonMins.length ? thisSeasonMins : mins) },
     streak,
     restDays,
-    history: rows.length > 0 ? wHits / wAll : null,
+    // Backtested blend of a distribution model (with minutes) and the recency-weighted hit count.
+    history: historyChance(
+      values,
+      mk ? rows.map((r) => r.e.stats[mk] ?? NaN) : null,
+      line,
+    ),
     venue: {
       home: { ...count(homeValues, line), avg: mean(homeValues) },
       away: { ...count(awayValues, line), avg: mean(awayValues) },
@@ -335,12 +352,38 @@ export const MARKET_WEIGHT = 2;
 /** Below this many games, history barely counts. */
 const FULL_HISTORY_GAMES = 20;
 
+/** A market chance read off another line (see impliedMarket) counts less than a direct price. */
+export const IMPLIED_MARKET_WEIGHT = 1.5;
+
 /** The desk's chance: market and history averaged in log-odds, history scaled down on thin samples. */
-export function blendChance(market: number | null, history: number | null, games: number): number | null {
+export function blendChance(market: number | null, history: number | null, games: number, marketWeight = MARKET_WEIGHT): number | null {
   if (history == null) return market;
   if (market == null) return history;
   const wh = Math.min(1, games / FULL_HISTORY_GAMES);
-  return unlogit((MARKET_WEIGHT * logit(market) + wh * logit(history)) / (MARKET_WEIGHT + wh));
+  return unlogit((marketWeight * logit(market) + wh * logit(history)) / (marketWeight + wh));
+}
+
+/**
+ * The market's chance of More at `line` when no book prices it, read off a
+ * line they do price for the same player and stat: the average the market
+ * implies there, with the spread from the player's own logs. Null without
+ * enough logs (10 games) or for a stat the logs don't cover.
+ */
+export function impliedMarket(
+  league: ResearchLeague,
+  stat: string,
+  logs: GameLogEntry[],
+  anchor: { line: number; over: number },
+  line: number,
+): number | null {
+  const values = logs
+    .map((e) => ({ t: Date.parse(e.date), v: statValue(league, stat, e) }))
+    .filter((r): r is { t: number; v: number } => r.v != null)
+    .sort((a, b) => b.t - a.t)
+    .map((r) => r.v);
+  if (values.length < 10) return null;
+  const fit = fitStat(values, HALF_LIFE_GAMES);
+  return fit ? chanceAtLine(fit, anchor.line, anchor.over, line) : null;
 }
 
 export type ResearchSide = "over" | "under";
@@ -430,3 +473,4 @@ export function researchNotes(
   }
   return { good, bad };
 }
+

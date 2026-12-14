@@ -84,7 +84,17 @@ export async function findPlayer(league: ResearchLeague, name: string, team: str
 interface EspnGamelog {
   filters?: { name?: string; value?: string; options?: { value?: string; displayValue?: string }[] }[];
   names?: string[];
-  events?: Record<string, { atVs?: string; gameDate?: string; gameResult?: string; opponent?: { abbreviation?: string } }>;
+  events?: Record<
+    string,
+    {
+      atVs?: string;
+      gameDate?: string;
+      gameResult?: string;
+      homeTeamId?: string;
+      awayTeamId?: string;
+      opponent?: { abbreviation?: string };
+    }
+  >;
   seasonTypes?: { displayName?: string; categories?: { events?: { eventId?: string; stats?: string[] }[] }[] }[];
 }
 
@@ -114,14 +124,17 @@ export function normalizeGamelog(league: ResearchLeague, g: EspnGamelog): GameLo
         if (!ev.eventId || !meta?.gameDate || out.has(ev.eventId)) continue;
         const stats: Record<string, number> = {};
         (ev.stats ?? []).forEach((cell, i) => Object.assign(stats, parseStatCell(names[i] ?? `c${i}`, cell)));
+        const home = meta.atVs === "vs" ? true : meta.atVs === "@" ? false : null;
         out.set(ev.eventId, {
           date: new Date(Date.parse(meta.gameDate)).toISOString(),
           season,
           postseason,
           opp: canonTeam(league, meta.opponent?.abbreviation),
-          home: meta.atVs === "vs" ? true : meta.atVs === "@" ? false : null,
+          home,
           stats,
           final: Boolean(meta.gameResult),
+          gameId: ev.eventId,
+          teamId: home == null ? null : ((home ? meta.homeTeamId : meta.awayTeamId) ?? null),
         });
       }
     }

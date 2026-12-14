@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import { BackupCard } from "@/components/settings/backup-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
 import { useSettings, useStatus } from "@/lib/client/desk";
+import { useLimits } from "@/lib/client/limits";
 import { useNow } from "@/lib/client/use-now";
-import { ago, ageSeconds, clock, lineFreshness, pct, utcDate } from "@/lib/format";
+import { ago, ageSeconds, clock, lineFreshness, pct, signedMoney, startTime, utcDate } from "@/lib/format";
 import { entryKey, entryLabel } from "@/lib/pricing/pickem";
 import type { DeskSettings } from "@/lib/settings";
 import { BOOKS, type BookId, type DevigMethod } from "@/lib/types";
@@ -52,7 +54,9 @@ export function SettingsView() {
   const { status, payouts, reload } = useStatus();
   const [cleared, setCleared] = useState<string | null>(null);
   const now = useNow(30_000);
+  const limits = useLimits();
   const set = (patch: Partial<DeskSettings>) => update(patch);
+  const takeBreak = (days: number) => set({ breakUntil: new Date(Date.now() + days * 86_400_000).toISOString() });
 
   async function clearCache() {
     const res = await fetch("/api/status", { method: "DELETE" });
@@ -98,6 +102,72 @@ export function SettingsView() {
             <NumField label="Max pick'em entry (% of bankroll)" scale={100} value={settings.maxEntryPct} onCommit={(v) => set({ maxEntryPct: v })} />
             <NumField label="Min leg edge (probability points)" scale={100} value={settings.minEdge} onCommit={(v) => set({ minEdge: v })} hint="Legs below this are not counted as plays" />
             <NumField label="Min straight-bet EV (%)" scale={100} value={settings.minEv} onCommit={(v) => set({ minEv: v })} />
+          </CardBody>
+        </Card>
+
+        <Card id="limits" className="scroll-mt-20">
+          <CardHeader className="text-[13px] font-medium">Your limits</CardHeader>
+          <CardBody className="space-y-3 text-[12.5px]">
+            <p className="text-[var(--fg-muted)]">
+              Set these while you&apos;re calm. The desk warns you on every page when you get close, and asks before logging anything past them. It
+              can&apos;t stop you entering on PrizePicks; PrizePicks has its own deposit limits and self-exclusion in its app settings.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <NumField
+                label="Weekly loss limit ($)"
+                step="10"
+                value={settings.weeklyLossLimit}
+                onCommit={(v) => set({ weeklyLossLimit: Math.round(v) })}
+                hint={
+                  limits
+                    ? `Last 7 days: ${signedMoney(limits.net7)}${settings.weeklyLossLimit ? "" : " · 0 turns it off"}`
+                    : "0 turns it off"
+                }
+              />
+              <NumField
+                label="Bets and entries per day"
+                step="1"
+                value={settings.dailyEntryLimit}
+                onCommit={(v) => set({ dailyEntryLimit: Math.round(v) })}
+                hint={limits ? `Logged today: ${limits.entriesToday}${settings.dailyEntryLimit ? "" : " · 0 turns it off"}` : "0 turns it off"}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+              {limits?.onBreak && limits.breakUntil ? (
+                <>
+                  <span>
+                    On a break until <span className="font-medium">{startTime(limits.breakUntil)}</span>.
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      if (window.confirm("End your break early? You set it for a reason.")) set({ breakUntil: null });
+                    }}
+                  >
+                    End it early
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <span className="text-[var(--fg-muted)]">Take a break:</span>
+                  {[
+                    [1, "24 hours"],
+                    [3, "3 days"],
+                    [7, "A week"],
+                    [30, "30 days"],
+                  ].map(([d, label]) => (
+                    <Button key={d} size="sm" variant="secondary" onClick={() => takeBreak(d as number)}>
+                      {label}
+                    </Button>
+                  ))}
+                </>
+              )}
+            </div>
+            <p className="text-[11.5px] text-[var(--fg-dim)]">
+              Limits count bets in your ledger, so they only work if you log what you enter. If betting stops being fun, the National Problem
+              Gambling Helpline is 1-800-GAMBLER (call or text, free, 24/7).
+            </p>
           </CardBody>
         </Card>
 
@@ -243,6 +313,8 @@ export function SettingsView() {
             </div>
           </CardBody>
         </Card>
+
+        <BackupCard />
 
         <Card>
           <CardHeader className="text-[13px] font-medium">Use it on your phone</CardHeader>

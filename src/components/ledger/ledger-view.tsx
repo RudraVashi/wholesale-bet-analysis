@@ -11,12 +11,18 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatTile } from "@/components/ui/stat-tile";
 import { newId, useLedger, useSettings, useStatus } from "@/lib/client/desk";
+import { requestGrades } from "@/lib/client/grade";
+import { useLimitCheck } from "@/lib/client/limits";
+import { readyToGrade, type GradeRequest } from "@/lib/grade";
 import type { GameResult } from "@/lib/gamelines";
 import {
+  applyLegGrades,
   clv,
   equityCurve,
   expectedProfit,
+  gradableLegs,
   gradeGameBet,
+  legGradeId,
   pickemOutcome,
   realizedProfit,
   summarize,
@@ -98,6 +104,55 @@ function useGameGrader(bets: LedgerBet[], update: (id: string, patch: Partial<Le
   return { check, checking, checkedAt, waiting: waiting.length };
 }
 
+/**
+ * Grades open PrizePicks legs logged from the slip, from ESPN box scores
+ * (free). Runs once when the ledger loads and again on demand.
+ */
+function usePropGrader(bets: LedgerBet[], update: (id: string, patch: Partial<LedgerBet>) => void, hydrated: boolean) {
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const latest = useRef(bets);
+  useEffect(() => {
+    latest.current = bets;
+  }, [bets]);
+  const waiting = bets.filter((b) => gradableLegs(b).length > 0).length;
+
+  const check = useCallback(async () => {
+    const now = Date.now();
+    const reqs: GradeRequest[] = [];
+    for (const b of latest.current) {
+      for (const { index, prop } of gradableLegs(b)) if (readyToGrade(prop, now)) reqs.push({ id: legGradeId(b.id, index), ...prop });
+    }
+    if (!reqs.length) {
+      setCheckedAt(now);
+      return;
+    }
+    setChecking(true);
+    try {
+      const { outcomes } = await requestGrades(reqs);
+      const grades = new Map(outcomes.map((o) => [o.id, { result: o.result, actual: o.actual }]));
+      for (const b of latest.current) {
+        const patch = applyLegGrades(b, grades);
+        if (patch) update(b.id, patch);
+      }
+    } catch {
+      // ESPN unreachable: try again later.
+    } finally {
+      setChecking(false);
+      setCheckedAt(Date.now());
+    }
+  }, [update]);
+
+  const ran = useRef(false);
+  useEffect(() => {
+    if (!hydrated || ran.current) return;
+    ran.current = true;
+    void check();
+  }, [hydrated, check]);
+
+  return { check, checking, checkedAt, waiting };
+}
+
 function percentInput(v: number | null | undefined) {
   return v == null ? "" : String(Math.round(v * 1000) / 10);
 }
@@ -125,6 +180,7 @@ function toCsv(bets: LedgerBet[]): string {
 }
 
 function ManualBetForm({ onAdd }: { onAdd: (b: LedgerBet) => void }) {
+  const okToLog = useLimitCheck();
   const [venue, setVenue] = useState("fanduel");
   const [label, setLabel] = useState("");
   const [priceFormat, setPriceFormat] = useState<"american" | "decimal" | "cents">("american");
@@ -181,6 +237,7 @@ function ManualBetForm({ onAdd }: { onAdd: (b: LedgerBet) => void }) {
         size="sm"
         disabled={!ok}
         onClick={() => {
+          if (!okToLog()) return;
           onAdd({
             id: newId("bet"),
             placedAt: new Date().toISOString(),
@@ -218,6 +275,12 @@ export function LedgerView() {
   const { settings } = useSettings();
   const [expanded, setExpanded] = useState<string | null>(null);
   const grader = useGameGrader(bets, update, hydrated);
+  const propGrader = usePropGrader(bets, update, hydrated);
+  const checkAll = () => {
+    void grader.check();
+    void propGrader.check();
+  };
+  const lastChecked = Math.max(grader.checkedAt ?? 0, propGrader.checkedAt ?? 0);
   const s = summarize(bets, payouts);
   const curve = equityCurve(bets, payouts);
 
@@ -275,14 +338,20 @@ export function LedgerView() {
       </Card>
 
       <Card>
-        {grader.waiting > 0 ? (
+        {grader.waiting + propGrader.waiting > 0 ? (
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-3 py-2 text-[12px] text-[var(--fg-muted)]">
             <span>
-              {grader.waiting} game-line bet{grader.waiting === 1 ? "" : "s"} waiting on results. They grade themselves from Kalshi&apos;s final scores
-              {grader.checkedAt ? ` (checked ${new Date(grader.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})` : ""}.
+              {[
+                grader.waiting ? `${grader.waiting} game-line bet${grader.waiting === 1 ? "" : "s"} (graded from Kalshi's final scores)` : null,
+                propGrader.waiting ? `${propGrader.waiting} PrizePicks entr${propGrader.waiting === 1 ? "y" : "ies"} (graded from ESPN box scores)` : null,
+              ]
+                .filter(Boolean)
+                .join(" and ")}{" "}
+              waiting on results. They grade themselves once the games are over
+              {lastChecked ? ` (checked ${new Date(lastChecked).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })})` : ""}.
             </span>
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-[11.5px]" disabled={grader.checking} onClick={() => void grader.check()}>
-              <RefreshCw size={12} className={grader.checking ? "animate-spin" : undefined} /> Check results · free
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[11.5px]" disabled={grader.checking || propGrader.checking} onClick={checkAll}>
+              <RefreshCw size={12} className={grader.checking || propGrader.checking ? "animate-spin" : undefined} /> Check results · free
             </Button>
           </div>
         ) : null}
@@ -437,6 +506,11 @@ export function LedgerView() {
                                             </option>
                                           ))}
                                         </Select>
+                                        {leg.actual != null ? (
+                                          <span className="num ml-2 text-[11.5px] text-[var(--fg-dim)]" title="The player's number, from the box score">
+                                            {leg.actual}
+                                          </span>
+                                        ) : null}
                                       </td>
                                     </tr>
                                   ))}

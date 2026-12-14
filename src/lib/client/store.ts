@@ -26,6 +26,12 @@ export function replaceStored(key: string, value: unknown) {
   window.dispatchEvent(new Event(EVENT));
 }
 
+/** Writes a stored value as an edit made here, so device sync sends it on like any change. */
+export function writeStored(key: string, value: unknown) {
+  replaceStored(key, value);
+  writeListeners.forEach((fn) => fn(key));
+}
+
 function read<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   const raw = window.localStorage.getItem(key);
@@ -69,6 +75,8 @@ export function useStored<T>(key: string, fallback: T) {
     (next: T | ((prev: T) => T)) => {
       const prev = read(key, fallback);
       const resolved = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
+      // Nothing changed: no write, so nothing to sync.
+      if (Object.is(resolved, prev)) return;
       window.localStorage.setItem(key, JSON.stringify(resolved));
       window.dispatchEvent(new Event(EVENT));
       writeListeners.forEach((fn) => fn(key));

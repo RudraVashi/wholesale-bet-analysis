@@ -32,3 +32,26 @@ describe("goblin and demon lines", () => {
     assert.deepEqual(playersOf([base, newer]), [{ name: "Isaiah Stewart", team: "MEM" }]);
   });
 });
+
+describe("market anchors", () => {
+  it("collects priced lines per player and stat and picks the closest well-priced one", async () => {
+    const { bestAnchor, marketAnchors, anchorKey } = await import("./alt-lines");
+    const sheet = {
+      sport: "nba",
+      generatedAt: null,
+      pricesAsOf: null,
+      fetchedAt: null,
+      rows: [
+        { section: "adjusted", adjustedPayout: true, league: "NBA", player: "Tyrese Maxey", team: "PHI", opponent: "ORL", startsAt: null, stat: "Points", line: 24.5, tier: "standard", side: "under", fair: 0.6, books: ["fanduel", "novig"], lastGames: null, lastHits: null },
+        { section: "goblin_demon", adjustedPayout: false, league: "NBA", player: "Tyrese Maxey", team: "PHI", opponent: "ORL", startsAt: null, stat: "Points", line: 29.5, tier: "demon", side: "over", fair: 0.2, books: ["novig"], lastGames: null, lastHits: null },
+      ],
+    };
+    const anchors = marketAnchors([], [sheet as never]).get(anchorKey("NBA", "Tyrese Maxey", "Points"))!;
+    assert.equal(anchors.length, 2);
+    const main = anchors.find((a) => a.line === 24.5)!;
+    assert.ok(Math.abs(main.over - 0.4) < 1e-12, "an under price becomes the chance of More");
+    assert.equal(bestAnchor(anchors, 30.5)?.line, 24.5, "two books beat one, even when farther");
+    assert.equal(bestAnchor(anchors.filter((a) => a.line === 29.5), 30.5)?.line, 29.5);
+    assert.equal(bestAnchor(undefined, 30.5), null);
+  });
+});

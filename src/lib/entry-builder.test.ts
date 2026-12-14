@@ -49,3 +49,22 @@ describe("entry builder", () => {
     for (let i = 1; i < ranked.length; i += 1) assert.ok(ranked[i - 1]!.result!.ev >= ranked[i]!.result!.ev);
   });
 });
+
+describe("two-team rule", () => {
+  it("never fills the last pick from the only team so far", () => {
+    const legs = [
+      { key: "a", player: "A", gameKey: "g1", fair: 0.62, team: "NYK" },
+      { key: "b", player: "B", gameKey: "g1", fair: 0.61, team: "NYK" },
+      { key: "c", player: "C", gameKey: "g2", fair: 0.55, team: "BOS" },
+    ];
+    assert.deepEqual(
+      rankLegs(legs, { minEdge: 0, oneGamePerLeg: false }, 2).map((l) => l.key),
+      ["a", "c"],
+    );
+    // Unknown teams aren't held against an entry.
+    assert.deepEqual(
+      rankLegs(legs.map((l) => ({ ...l, team: null })), { minEdge: 0, oneGamePerLeg: false }, 2).map((l) => l.key),
+      ["a", "b"],
+    );
+  });
+});
