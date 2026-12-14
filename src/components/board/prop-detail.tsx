@@ -1,5 +1,6 @@
 "use client";
 
+import { PlayerHistory } from "@/components/research/player-history";
 import { Badge } from "@/components/ui/badge";
 import { EdgeBar } from "@/components/ui/edge-bar";
 import { ago, ageSeconds, american, americanFromDecimal, pct, signedPct } from "@/lib/format";
@@ -13,12 +14,26 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
   const oppByKey = new Map(
     priced.opportunities.map((o) => [`${o.quote.book}|${o.quote.side}|${o.quote.line}`, o]),
   );
+  // History for the side worth playing: the better-priced one, or More where only More is offered.
+  const side = !row.canLess ? "over" : (priced.bestLeg?.side ?? (fair && fair.under > fair.over ? "under" : "over"));
   const quotes = dedupeQuotes(row.quotes).sort(
     (a, b) => a.line - b.line || a.book.localeCompare(b.book) || a.side.localeCompare(b.side),
   );
 
   return (
-    <div className="grid gap-4 bg-[var(--panel)] px-4 py-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <div className="grid gap-4 bg-[var(--panel)] px-3 py-4 sm:px-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <PlayerHistory
+        className="lg:col-span-2"
+        league={row.league}
+        player={row.player}
+        team={row.team}
+        opponent={row.opponent}
+        stat={row.stat}
+        line={row.line}
+        side={side}
+        startsAt={row.startsAt}
+        market={fair ? (side === "over" ? fair.over : fair.under) : null}
+      />
       <div className="overflow-x-auto">
         <div className="mb-2 text-[12px] text-[var(--fg-muted)]">
           Every matched price. EV uses a fair value built <em>without</em> that venue (leave-one-out), after fees.

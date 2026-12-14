@@ -4,6 +4,7 @@ import {
   blendChance,
   canonTeam,
   parseStatCell,
+  forSide,
   researchLine,
   researchNotes,
   statValue,
@@ -119,5 +120,44 @@ describe("line research", () => {
     assert.ok(notes.good.some((s) => s.startsWith("Minutes up")));
     assert.ok(notes.bad.some((s) => s.includes("vs MIL")));
     assert.ok(notes.bad.includes("Second game in two days"));
+  });
+
+  it("scores Less as the mirror of More", () => {
+    const u = forSide(r, "under");
+    assert.equal(u.thisSeason.hits, 4);
+    assert.equal(u.lastSeason.hits, 20);
+    assert.equal(u.h2h.hits, 3);
+    assert.deepEqual(u.last10.slice(0, 3), ["miss", "miss", "hit"]);
+    assert.ok(Math.abs(u.history! + r.history! - 1) < 1e-12);
+    const notes = researchNotes(u, 10.5, 0.4, "Minutes", "under");
+    assert.ok(notes.good.some((s) => s.includes("under vs MIL")));
+    // More minutes hurt a Less pick.
+    assert.ok(notes.bad.some((s) => s.startsWith("Minutes up")));
+  });
+});
+
+describe("home and away", () => {
+  // Even games at home (30 points), odd games away (10): a big split.
+  const logs = Array.from({ length: 30 }, (_, i) => nba(i, "2026-27", "BOS", i % 2 === 0 ? 30 : 10));
+
+  it("splits two seasons by venue, for either side", () => {
+    const r = researchLine("NBA", "Points", 20.5, logs, "BOS", "2026-12-12T00:00:00Z");
+    assert.deepEqual([r.venue.home.hits, r.venue.home.n, r.venue.away.hits, r.venue.away.n], [15, 15, 0, 15]);
+    close(r.venue.home.avg, 30);
+    const under = forSide(r, "under");
+    assert.equal(under.venue.away.hits, 15);
+  });
+
+  it("mentions tonight's venue only when it stands out", () => {
+    const r = researchLine("NBA", "Points", 20.5, logs, "BOS", "2026-12-12T00:00:00Z");
+    const away = researchNotes(r, 20.5, 0.5, "Minutes", "over", "away");
+    assert.ok(away.bad.some((s) => s.startsWith("On the road: 0 of 15 over")));
+    const home = researchNotes(r, 20.5, 0.5, "Minutes", "over", "home");
+    assert.ok(home.good.some((s) => s.startsWith("At home: 15 of 15 over")));
+    const unknown = researchNotes(r, 20.5, 0.5, "Minutes", "over", null);
+    assert.ok(![...unknown.good, ...unknown.bad].some((s) => /At home|On the road/.test(s)));
+    // An even split says nothing.
+    const flat = researchLine("NBA", "Points", 20.5, logs.map((e, i) => ({ ...e, stats: { ...e.stats, points: i % 4 < 2 ? 30 : 10 } })), null, null);
+    assert.ok(![...researchNotes(flat, 20.5, 0.5, "Minutes", "over", "home").good].some((s) => /At home/.test(s)));
   });
 });

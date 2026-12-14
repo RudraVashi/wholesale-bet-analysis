@@ -238,7 +238,7 @@ export function LedgerView() {
           <h1 className="text-[18px] font-semibold">Ledger</h1>
           <p className="max-w-3xl text-[12.5px] text-[var(--fg-muted)]">
             Profit tells you how the dice landed. Expected profit and closing-line value tell you whether your prices were good — judge yourself on
-            those over hundreds of bets, not on last night. Stored in this browser only.
+            those over hundreds of bets, not on last night. Saved on this device and synced to your others (PC and phone).
           </p>
         </div>
         <Button size="sm" variant="secondary" disabled={bets.length === 0} onClick={download}>

@@ -2,12 +2,14 @@
 
 import { Check, ChevronDown, ChevronRight, Lock, Plus, RefreshCw, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { PlayerHistory } from "@/components/research/player-history";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
-import { usePickHistory, type SlipLeg } from "@/lib/client/desk";
-import { ago, ageSeconds, clock, dayLabel, lineFreshness, pct, signedPct, stamp, startTime } from "@/lib/format";
+import { usePickHistory, type SheetCheck, type SlipLeg } from "@/lib/client/desk";
+import { useAutoGrade } from "@/lib/client/grade";
+import { ago, ageSeconds, clock, dayLabel, lineFreshness, pct, signedPct, stamp, startTime, timeOfDay } from "@/lib/format";
 import {
   activeRecord,
   alreadyLocked,
@@ -108,6 +110,7 @@ export function PickOfDay({
   cheat,
   cheatLoading,
   onReloadCheat,
+  lastCheck,
   payouts,
   candidates,
   boardsReady,
@@ -118,6 +121,8 @@ export function PickOfDay({
   cheat: CheatSheetPayload | null;
   cheatLoading: boolean;
   onReloadCheat: () => void;
+  /** What the last "Check again" found. */
+  lastCheck: SheetCheck | null;
   payouts: PayoutTable;
   /** Every priced line from saved boards and the free cheat sheet. */
   candidates: PickCandidate[];
@@ -149,7 +154,9 @@ export function PickOfDay({
     return rec && !alreadyLocked(history.records, rec) ? rec : null;
   }, [outcome, threshold, now, history.records]);
 
-  const { hydrated, lock } = history;
+  const { hydrated, lock, autoGrade } = history;
+  // Results fill in from ESPN box scores once each game is over.
+  const grading = useAutoGrade(history.records, hydrated, now, autoGrade);
   // A lean is only the best line once every source has loaded, so wait for them before locking one.
   const sourcesReady = Boolean(cheat) && !cheatLoading && boardsReady;
   useEffect(() => {
@@ -253,6 +260,18 @@ export function PickOfDay({
           </Button>
         </div>
       </div>
+      {lastCheck && !cheatLoading ? (
+        <div role="status" className="border-b border-[var(--border)] px-4 py-2 text-[12px] text-[var(--fg-muted)]">
+          {lastCheck.failed
+            ? "Couldn't reach the cheat sheet just now, so these are the last prices it sent."
+            : lastCheck.after !== lastCheck.before
+              ? `Updated at ${timeOfDay(lastCheck.at)}: new prices from ${timeOfDay(lastCheck.after)}.`
+              : `Checked at ${timeOfDay(lastCheck.at)}: no newer prices yet. The free sheet posts new prices about every 10 minutes; its latest are from ${timeOfDay(lastCheck.after)}${
+                  sheetAge != null && sheetAge > 20 * 60 ? ", so it's running late" : ""
+                }.`}
+          {active ? " Today's pick stays locked so the track record is honest; its live price below uses the newest prices." : null}
+        </div>
+      ) : null}
 
       <div className="px-4 py-4">
         {!now || (cheatLoading && !cheat) ? (
@@ -381,6 +400,18 @@ export function PickOfDay({
                   </ul>
                 </div>
               </div>
+
+              <PlayerHistory
+                league={shown.league}
+                player={shown.player}
+                team={shown.team}
+                opponent={shown.opponent}
+                stat={shown.stat}
+                line={shown.line}
+                side={shown.side}
+                startsAt={shown.startsAt}
+                market={fair}
+              />
             </div>
 
             {/* Make it a 2-pick */}
@@ -498,6 +529,24 @@ export function PickOfDay({
               History ({history.records.length})
             </button>
           ) : null}
+          {history.records.length > 0 ? (
+            <span className="inline-flex items-center gap-2 text-[11px] text-[var(--fg-dim)]" role="status">
+              {grading.running
+                ? "Checking box scores…"
+                : grading.check
+                  ? grading.check.failed
+                    ? `Couldn't reach ESPN at ${timeOfDay(grading.check.at)}; will try again.`
+                    : `Box scores checked ${timeOfDay(grading.check.at)}${grading.check.graded ? `: ${grading.check.graded} graded` : ""}${
+                        grading.check.waiting ? `${grading.check.graded ? "," : ":"} ${grading.check.waiting} waiting` : ""
+                      }`
+                  : "Results fill in from ESPN box scores after each game."}
+              {grading.due > 0 && !grading.running ? (
+                <button className="link" onClick={grading.checkNow}>
+                  Check results
+                </button>
+              ) : null}
+            </span>
+          ) : null}
           <span className="ml-auto text-[11px] text-[var(--fg-dim)]">
             Prices: saved boards (used when under an hour old) and the{" "}
             <a className="link" href={cheat?.sourceUrl ?? "https://prizepicksapi.com/prizepicks-plays-today"} target="_blank" rel="noreferrer">
@@ -507,7 +556,7 @@ export function PickOfDay({
           </span>
         </div>
         {showHistory ? (
-          <table className="desk-table mt-2">
+          <div className="overflow-x-auto"><table className="desk-table mt-2">
             <thead>
               <tr>
                 <th>Game day</th>
@@ -546,12 +595,17 @@ export function PickOfDay({
                         <option value="push">push</option>
                         <option value="void">void</option>
                       </Select>
+                      {r.gradedBy === "auto" && r.gradeNote ? (
+                        <div className="mt-0.5 max-w-[220px] text-[11px] text-[var(--fg-dim)]">Auto: {r.gradeNote}</div>
+                      ) : r.result === "open" && grading.notes[r.id] ? (
+                        <div className="mt-0.5 max-w-[220px] text-[11px] text-[var(--fg-dim)]">{grading.notes[r.id]}</div>
+                      ) : null}
                     </td>
                   </tr>
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         ) : null}
       </div>
     </section>

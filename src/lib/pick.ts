@@ -270,7 +270,15 @@ function choosePickInternals(candidates: PickCandidate[], opts: PickOptions) {
       const cushion = c.fair - opts.threshold;
       return { ...c, cushion, priceAgeSec, confidence: confidenceOf(c.books.length, cushion, priceAgeSec) };
     })
-    .sort((a, b) => b.fair - a.fair || b.books.length - a.books.length || time(a.startsAt) - time(b.startsAt));
+    // Odds-adjusted lines go last: PrizePicks may pay less on them, so their chance is judged against the wrong bar.
+    // One is picked only when no standard (or unknown) line qualifies.
+    .sort(
+      (a, b) =>
+        Number(a.adjusted === true) - Number(b.adjusted === true) ||
+        b.fair - a.fair ||
+        b.books.length - a.books.length ||
+        time(a.startsAt) - time(b.startsAt),
+    );
 
   const failure = (c: ScoredPick): MissReason | null => {
     if (c.books.length < minBooks) return c.books.length === 0 ? "no_books" : "one_book";
@@ -383,6 +391,12 @@ export interface PickRecord extends PickRecordLeg {
   result: PickResult;
   /** Missing on records saved before leans existed: those are picks. */
   kind?: PickKind;
+  /** "auto": graded from the box score. "hand": set in the History table, and auto-grading leaves it alone. */
+  gradedBy?: "auto" | "hand";
+  /** The player's number for the stat, from the box score. */
+  actual?: number | null;
+  /** What the box score showed, in words. */
+  gradeNote?: string;
 }
 
 export const kindOf = (r: Pick<PickRecord, "kind">): PickKind => r.kind ?? "pick";
@@ -479,7 +493,7 @@ export interface TrackRecord {
   expectedHits: number;
 }
 
-export function trackRecord(records: PickRecord[]): TrackRecord {
+export function trackRecord(records: Pick<PickRecord, "result" | "fair">[]): TrackRecord {
   const t: TrackRecord = { total: records.length, graded: 0, hits: 0, misses: 0, pushes: 0, voids: 0, open: 0, expectedHits: 0 };
   for (const r of records) {
     if (r.result === "hit" || r.result === "miss") {

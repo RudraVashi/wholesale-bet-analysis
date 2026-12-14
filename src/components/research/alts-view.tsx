@@ -5,17 +5,22 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { FloatingBar } from "@/components/ui/floating-bar";
+import { StreakStudyCard } from "@/components/research/streak-study";
 import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
 import { readBoard, useCheatSheet, useSettings, useStatus } from "@/lib/client/desk";
+import { useStreakStudy } from "@/lib/client/streaks";
 import { useNow } from "@/lib/client/use-now";
 import { altLinesFromBoard, altLinesFromCheatSheet, mergeAltLines, playersOf, type AltLine, type AltTier } from "@/lib/alt-lines";
 import { ago, ageSeconds, lineFreshness, pct, startTime } from "@/lib/format";
 import { normName } from "@/lib/pick";
 import { priceRow } from "@/lib/pricing/price-row";
-import { blendChance, researchLeague, researchLine, researchNotes, type LineResearch, type Mark, type PlayerLogs } from "@/lib/research";
+import { blendChance, researchLeague, researchLine, researchNotes, type LineResearch, type PlayerLogs } from "@/lib/research";
 import { bookLabel, type BoardPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { GameContext, hitText, Strip, streakSentence } from "@/components/research/player-history";
+import { usePlayerContext } from "@/lib/client/context";
 
 type LogsResult = PlayerLogs | { name: string; error: string };
 type Fetched = { fetchedAt: string; byName: Map<string, LogsResult> };
@@ -112,23 +117,91 @@ function useLogs(league: string, players: { name: string; team: string | null }[
   };
 }
 
-function Strip({ marks, values }: { marks: Mark[]; values: number[] }) {
-  // Oldest on the left, newest on the right, so it reads like a timeline.
-  const items = marks.map((m, i) => ({ m, v: values[i] })).reverse();
+
+/** The research behind one line: reasons for and against, averages, and how the chance is built. */
+function AltDetail({ row: { l, r, error, desk }, notes, minutesLabel }: { row: Row; notes: { good: string[]; bad: string[] } | null; minutesLabel: string }) {
+  const study = useStreakStudy(r != null);
+  const ctx = usePlayerContext({ league: l.league, player: l.player, team: l.team, opponent: l.opponent, startsAt: l.startsAt });
+  if (!r) {
+    return (
+      <div className="space-y-2 py-2 text-[12px] text-[var(--fg-muted)]">
+        <GameContext ctx={ctx} />
+        <div>
+          {error ?? "Reading logs…"} The desk chance is the market&apos;s alone{l.market == null ? ", and no book prices this line" : ""}.
+        </div>
+      </div>
+    );
+  }
+  const streaky = r.streak != null && r.streak.mark !== "push" && r.streak.length >= 3;
+  const good = notes?.good ?? [];
+  const bad = notes?.bad ?? [];
   return (
-    <span className="inline-flex items-center gap-[2px]" aria-hidden>
-      {items.map((it, i) => (
-        <span
-          key={i}
-          title={`${it.v}`}
-          className={cn("h-3 w-[7px] rounded-[2px]", it.m === "hit" ? "bg-[var(--pos)]" : it.m === "push" ? "bg-[var(--fg-dim)]" : "bg-[var(--panel-3)]")}
-        />
-      ))}
-    </span>
+    <div className="grid gap-4 py-2 text-[12px] leading-relaxed md:grid-cols-3">
+      <GameContext ctx={ctx} className="md:col-span-3" />
+      <div className="space-y-1">
+        <div className="font-medium text-[var(--fg)]">For</div>
+        {good.length ? good.map((s) => <div key={s} className="text-[var(--fg-muted)]">+ {s}</div>) : <div className="text-[var(--fg-dim)]">Nothing stands out.</div>}
+        <div className="pt-1 font-medium text-[var(--fg)]">Against</div>
+        {bad.length ? bad.map((s) => <div key={s} className="text-[var(--fg-muted)]">− {s}</div>) : <div className="text-[var(--fg-dim)]">Nothing stands out.</div>}
+        {streaky && r.streak ? (
+          <>
+            <div className="pt-1 font-medium text-[var(--fg)]">Streak check</div>
+            <div className="text-[var(--fg-muted)]">
+              {
+                streakSentence(study, l.league, { side: r.streak.mark === "hit" ? "over" : "under", length: r.streak.length }, "over").text
+              }
+            </div>
+          </>
+        ) : null}
+      </div>
+      <div className="space-y-1 text-[var(--fg-muted)]">
+        <div className="font-medium text-[var(--fg)]">Averages</div>
+        <div className="num">
+          Last 10 {r.avg.last10?.toFixed(1) ?? "—"} · {r.thisSeason.label ?? "this season"} {r.avg.thisSeason?.toFixed(1) ?? "—"} · two seasons{" "}
+          {r.avg.twoSeasons?.toFixed(1) ?? "—"} (line {l.line})
+        </div>
+        <div className="num">Last 10, newest first: {r.last10Values.join(", ") || "—"}</div>
+        <div className="num">
+          {r.lastSeason.label ?? "Last season"}: {hitText(r.lastSeason)} over
+        </div>
+        <div className="num">
+          Home {hitText(r.venue.home)} · away {hitText(r.venue.away)} over
+          {ctx?.venue === "home" || ctx?.venue === "away" ? ` (tonight: ${ctx.venue})` : ""}
+        </div>
+        {r.h2h.values.length ? (
+          <div className="num">
+            vs {r.h2h.opp}: {r.h2h.values.join(", ")}
+          </div>
+        ) : (
+          <div>No games vs {r.h2h.opp || "this opponent"} in the last two seasons.</div>
+        )}
+        {r.minutes.last5 != null ? (
+          <div className="num">
+            {minutesLabel}: {r.minutes.last5.toFixed(1)} last 5 · {r.minutes.season?.toFixed(1) ?? "—"} this season
+          </div>
+        ) : null}
+        <div>
+          {r.restDays != null ? `${r.restDays} day${r.restDays === 1 ? "" : "s"} since the last game` : "Rest unknown"} · {r.games} games of history
+        </div>
+      </div>
+      <div className="space-y-1 text-[var(--fg-muted)]">
+        <div className="font-medium text-[var(--fg)]">How the chance is built</div>
+        <div>
+          History <span className="num text-[var(--fg)]">{pct(r.history, 1)}</span>: every game in two seasons, the last one counting most and a game 20 back
+          counting half, nudged toward 50% so a short record can&apos;t look certain.
+        </div>
+        <div>
+          Market <span className="num text-[var(--fg)]">{pct(l.market, 1)}</span>
+          {l.books.length ? ` from ${l.books.map(bookLabel).join(", ")}` : ": no book prices this line"}.
+        </div>
+        <div>
+          Desk <span className="num text-[var(--fg)]">{pct(desk, 1)}</span>: the market counts twice as much as history, because it already knows about injuries
+          and roles that logs can&apos;t see.
+        </div>
+      </div>
+    </div>
   );
 }
-
-const hitText = (h: { hits: number; n: number; pushes: number }) => (h.n - h.pushes > 0 ? `${h.hits}/${h.n - h.pushes}` : "—");
 
 export function AltsView() {
   const now = useNow(60_000);
@@ -235,7 +308,7 @@ export function AltsView() {
             className="h-7 px-2 text-[11.5px]"
             disabled={cheatLoading || logs.loading}
             onClick={() => {
-              void reloadCheat();
+              void reloadCheat(true);
               logs.refresh();
             }}
           >
@@ -253,7 +326,90 @@ export function AltsView() {
               No goblin or demon lines yet. They come from your saved boards and the free cheat sheet; check again in a few minutes.
             </CardBody>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+            {/* Phone: one card per line */}
+            <ul className="divide-y divide-[var(--grid)] md:hidden">
+              {shown.map(({ l, r, error, desk }) => {
+                const isOpen = open === l.key;
+                const sel = chosen.includes(l.key);
+                const notes = r ? researchNotes(r, l.line, l.market, minutesLabel) : null;
+                return (
+                  <li key={l.key}>
+                    <div className="px-3 py-3">
+                      <button type="button" className="flex w-full items-start justify-between gap-3 text-left" onClick={() => setOpen(isOpen ? null : l.key)} aria-expanded={isOpen}>
+                        <span className="min-w-0">
+                          <span className="block truncate text-[14px] text-[var(--fg)]">{l.player}</span>
+                          <span className="num block text-[12.5px] text-[var(--fg-muted)]">
+                            More {l.line} {l.stat} <Badge tone={l.tier === "demon" ? "accent" : "muted"}>{l.tier}</Badge>
+                          </span>
+                          <span className="block text-[11px] text-[var(--fg-dim)]">
+                            {l.team ?? "?"} vs {l.opponent ?? "?"} · {startTime(l.startsAt)}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="num block text-[20px] font-semibold leading-tight text-[var(--fg)]">{pct(desk, 0)}</span>
+                          <span className="block text-[10.5px] text-[var(--fg-dim)]">desk chance</span>
+                        </span>
+                      </button>
+                      <div className="mt-2 grid grid-cols-4 gap-2 text-[11px]">
+                        {[
+                          ["Market", pct(l.market, 0)],
+                          ["History", error ? "—" : pct(r?.history, 0)],
+                          [r?.thisSeason.label ?? "Season", r ? hitText(r.thisSeason) : "—"],
+                          [r?.h2h.opp ? `vs ${r.h2h.opp}` : "H2H", r ? hitText(r.h2h) : "—"],
+                        ].map(([k, v]) => (
+                          <div key={k}>
+                            <div className="text-[var(--fg-dim)]">{k}</div>
+                            <div className="num text-[12.5px] text-[var(--fg)]">{v}</div>
+                          </div>
+                        ))}
+                      </div>
+                      {r && r.last10.length ? (
+                        <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[var(--fg-muted)]">
+                          <Strip marks={r.last10} values={r.last10Values} />
+                          <span className="num">
+                            {r.last10.filter((m) => m === "hit").length}/{r.last10.length} last 10
+                          </span>
+                        </div>
+                      ) : error ? (
+                        <div className="mt-2 text-[11.5px] text-[var(--fg-dim)]">{error}</div>
+                      ) : null}
+                      {notes?.good[0] ? <div className="mt-1 text-[11.5px] text-[var(--good-text)]">{notes.good[0]}</div> : null}
+                      <div className="mt-2 flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={desk == null}
+                          onClick={() => toggle(l.key)}
+                          aria-pressed={sel}
+                          className={cn(
+                            "flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md border text-[13px] disabled:opacity-40",
+                            sel ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)] text-[var(--fg-muted)] active:bg-[var(--panel-2)]",
+                          )}
+                        >
+                          {sel ? <Check size={13} /> : <Plus size={13} />}
+                          {sel ? "In your picks" : "Add to picks"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOpen(isOpen ? null : l.key)}
+                          aria-label={isOpen ? "Hide research" : "Show research"}
+                          aria-expanded={isOpen}
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[var(--border)] text-[var(--fg-dim)]"
+                        >
+                          {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                        </button>
+                      </div>
+                    </div>
+                    {isOpen ? (
+                      <div className="bg-[var(--panel-2)] px-3 py-2">
+                        <AltDetail row={{ l, r, error, desk }} notes={notes} minutesLabel={minutesLabel} />
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <table className="desk-table">
                 <thead>
                   <tr>
@@ -343,58 +499,9 @@ export function AltsView() {
                         {isOpen ? (
                           <tr>
                             <td colSpan={10} className="bg-[var(--panel-2)]">
-                              {r ? (
-                                <div className="sticky left-0 grid w-[min(calc(100vw-5rem),72rem)] gap-4 py-2 text-[12px] leading-relaxed md:grid-cols-3">
-                                  <div className="space-y-1">
-                                    <div className="font-medium text-[var(--fg)]">For</div>
-                                    {notes?.good.length ? notes.good.map((s) => <div key={s} className="text-[var(--fg-muted)]">+ {s}</div>) : <div className="text-[var(--fg-dim)]">Nothing stands out.</div>}
-                                    <div className="pt-1 font-medium text-[var(--fg)]">Against</div>
-                                    {notes?.bad.length ? notes.bad.map((s) => <div key={s} className="text-[var(--fg-muted)]">− {s}</div>) : <div className="text-[var(--fg-dim)]">Nothing stands out.</div>}
-                                  </div>
-                                  <div className="space-y-1 text-[var(--fg-muted)]">
-                                    <div className="font-medium text-[var(--fg)]">Averages</div>
-                                    <div className="num">
-                                      Last 10 {r.avg.last10?.toFixed(1) ?? "—"} · {r.thisSeason.label ?? "this season"} {r.avg.thisSeason?.toFixed(1) ?? "—"} · two seasons{" "}
-                                      {r.avg.twoSeasons?.toFixed(1) ?? "—"} (line {l.line})
-                                    </div>
-                                    <div className="num">Last 10, newest first: {r.last10Values.join(", ") || "—"}</div>
-                                    {r.h2h.values.length ? (
-                                      <div className="num">
-                                        vs {r.h2h.opp}: {r.h2h.values.join(", ")}
-                                      </div>
-                                    ) : (
-                                      <div>No games vs {r.h2h.opp || "this opponent"} in the last two seasons.</div>
-                                    )}
-                                    {r.minutes.last5 != null ? (
-                                      <div className="num">
-                                        {minutesLabel}: {r.minutes.last5.toFixed(1)} last 5 · {r.minutes.season?.toFixed(1) ?? "—"} this season
-                                      </div>
-                                    ) : null}
-                                    <div>
-                                      {r.restDays != null ? `${r.restDays} day${r.restDays === 1 ? "" : "s"} since the last game` : "Rest unknown"} · {r.games} games of history
-                                    </div>
-                                  </div>
-                                  <div className="space-y-1 text-[var(--fg-muted)]">
-                                    <div className="font-medium text-[var(--fg)]">How the chance is built</div>
-                                    <div>
-                                      History <span className="num text-[var(--fg)]">{pct(r.history, 1)}</span>: every game in two seasons, the last one counting most and a
-                                      game 20 back counting half, nudged toward 50% so a short record can&apos;t look certain.
-                                    </div>
-                                    <div>
-                                      Market <span className="num text-[var(--fg)]">{pct(l.market, 1)}</span>
-                                      {l.books.length ? ` from ${l.books.map(bookLabel).join(", ")}` : ": no book prices this line"}.
-                                    </div>
-                                    <div>
-                                      Desk <span className="num text-[var(--fg)]">{pct(desk, 1)}</span>: the market counts twice as much as history, because it already knows
-                                      about injuries and roles that logs can&apos;t see.
-                                    </div>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="sticky left-0 w-[min(calc(100vw-5rem),72rem)] py-2 text-[12px] text-[var(--fg-muted)]">
-                                  {error ?? "Reading logs…"} The desk chance is the market&apos;s alone{l.market == null ? ", and no book prices this line" : ""}.
-                                </div>
-                              )}
+                              <div className="sticky left-0 w-[min(calc(100vw-5rem),72rem)]">
+                                <AltDetail row={{ l, r, error, desk }} notes={notes} minutesLabel={minutesLabel} />
+                              </div>
                             </td>
                           </tr>
                         ) : null}
@@ -404,10 +511,11 @@ export function AltsView() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </Card>
 
-        <div className="xl:sticky xl:top-16">
+        <div id="your-picks" className="scroll-mt-16 xl:sticky xl:top-16">
           <Card>
             <CardHeader className="flex items-center justify-between gap-2">
               <div>
@@ -465,6 +573,19 @@ export function AltsView() {
           </Card>
         </div>
       </div>
+
+      {picks.length > 0 ? (
+        <FloatingBar targetId="your-picks">
+          <span className="num">{picks.length}</span> pick{picks.length === 1 ? "" : "s"} · all hit <span className="num font-semibold">{pct(hitAll, 0)}</span>
+          {picks.length >= 2 ? (
+            <>
+              {" "}· worth it at <span className="num font-semibold">{(1 / hitAll).toFixed(2)}×</span>+
+            </>
+          ) : null}
+        </FloatingBar>
+      ) : null}
+
+      <StreakStudyCard league={rl} />
 
       <div className="grid gap-3 text-[12px] leading-relaxed text-[var(--fg-muted)] md:grid-cols-3">
         <p>

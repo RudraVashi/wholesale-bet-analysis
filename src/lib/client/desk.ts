@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStored } from "@/lib/client/store";
 import type { GameBoardPayload, GameLeague, GameMarket, LegPick, TeamSide } from "@/lib/gamelines";
 import type { LedgerBet } from "@/lib/ledger";
+import type { GradeOutcome } from "@/lib/grade";
 import { withLocked, type PickRecord, type PickResult } from "@/lib/pick";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { DEFAULT_SETTINGS, mergeSettings, type DeskSettings } from "@/lib/settings";
@@ -104,16 +105,44 @@ export function useStatus() {
 }
 
 /** The API's free public cheat sheet (every sport). Keyless: spends no credits. */
+/** Newest prices-as-of time across the cheat sheet's sports. */
+export function newestSheetPrices(data: CheatSheetPayload | null): string | null {
+  return (data?.sheets ?? []).map((s) => s.pricesAsOf).filter((t): t is string => Boolean(t)).sort().pop() ?? null;
+}
+
+export interface SheetCheck {
+  /** When "Check again" finished. */
+  at: string;
+  /** Newest prices before and after. */
+  before: string | null;
+  after: string | null;
+  failed: boolean;
+}
+
+/**
+ * The free cheat sheet. reload(true) is "Check again": it reads past the
+ * server's 10-minute cache and reports whether newer prices came back.
+ */
 export function useCheatSheet() {
   const [data, setData] = useState<CheatSheetPayload | null>(null);
   const [loading, setLoading] = useState(true);
-  const reload = useCallback(async () => {
+  const [lastCheck, setLastCheck] = useState<SheetCheck | null>(null);
+  const current = useRef<CheatSheetPayload | null>(null);
+  const reload = useCallback(async (fresh = false) => {
     setLoading(true);
+    const before = newestSheetPrices(current.current);
     try {
-      const res = await fetch("/api/cheat-sheet", { cache: "no-store" });
-      setData((await res.json()) as CheatSheetPayload);
+      const res = await fetch(fresh ? "/api/cheat-sheet?fresh=1" : "/api/cheat-sheet", { cache: "no-store" });
+      const next = (await res.json()) as CheatSheetPayload;
+      current.current = next;
+      setData(next);
+      if (fresh) setLastCheck({ at: new Date().toISOString(), before, after: newestSheetPrices(next), failed: false });
     } catch {
-      setData(null);
+      if (fresh) setLastCheck({ at: new Date().toISOString(), before, after: before, failed: true });
+      else {
+        current.current = null;
+        setData(null);
+      }
     } finally {
       setLoading(false);
     }
@@ -121,7 +150,7 @@ export function useCheatSheet() {
   useEffect(() => {
     void reload();
   }, [reload]);
-  return { data, loading, reload };
+  return { data, loading, reload, lastCheck };
 }
 
 /** Game-winner prices for one league (Kalshi and Polymarket; free). */
@@ -250,11 +279,28 @@ export function usePickHistory() {
     (rec: PickRecord) => setRecords((prev) => withLocked(prev, rec)),
     [setRecords],
   );
+  /** A grade set by hand: auto-grading won't change it, even back to open. */
   const grade = useCallback(
-    (id: string, result: PickResult) => setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, result } : r))),
+    (id: string, result: PickResult) =>
+      setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, result, gradedBy: "hand" as const } : r))),
     [setRecords],
   );
-  return { records, lock, grade, hydrated };
+  /** Grades from box scores; only open records that weren't set by hand change. */
+  const autoGrade = useCallback(
+    (outcomes: GradeOutcome[]) => {
+      const done = new Map(outcomes.filter((o) => o.result != null).map((o) => [o.id, o]));
+      if (!done.size) return;
+      setRecords((prev) =>
+        prev.map((r) => {
+          const o = done.get(r.id);
+          if (!o || !o.result || r.result !== "open" || r.gradedBy === "hand") return r;
+          return { ...r, result: o.result, gradedBy: "auto" as const, actual: o.actual, gradeNote: o.note };
+        }),
+      );
+    },
+    [setRecords],
+  );
+  return { records, lock, grade, autoGrade, hydrated };
 }
 
 /** Cached board for one league. Reading spends nothing. */

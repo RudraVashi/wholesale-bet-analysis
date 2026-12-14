@@ -342,6 +342,7 @@ export function SlipView() {
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader className="text-[13px] font-medium">Entry types for {probs.length} legs</CardHeader>
+              <div className="overflow-x-auto">
               <table className="desk-table">
                 <thead>
                   <tr>
@@ -385,12 +386,13 @@ export function SlipView() {
                   })}
                 </tbody>
               </table>
+              </div>
             </Card>
 
             {selected ? (
               <Card>
                 <CardHeader className="text-[13px] font-medium">Outcomes · {entryLabel(selected.entry)}</CardHeader>
-                <table className="desk-table">
+                <div className="overflow-x-auto"><table className="desk-table">
                   <thead>
                     <tr>
                       <th>Hits</th>
@@ -422,7 +424,7 @@ export function SlipView() {
                       );
                     })}
                   </tbody>
-                </table>
+                </table></div>
                 <CardBody className="flex flex-wrap items-center gap-2 border-t border-[var(--border)]">
                   <label className="text-[12.5px] text-[var(--fg-muted)]" htmlFor="stake">
                     Stake

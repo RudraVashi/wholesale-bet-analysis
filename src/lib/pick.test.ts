@@ -105,6 +105,20 @@ describe("pick of the day", () => {
     close(out.pick!.cushion, 0.62 - 0.57735);
   });
 
+  it("prefers a standard-payout line to a likelier odds-adjusted one", () => {
+    const out = choosePick(
+      [
+        cand({ player: "Adjusted", fair: 0.66, adjusted: true }),
+        cand({ player: "Standard", fair: 0.6, adjusted: false, gameKey: "g2" }),
+        cand({ player: "Unknown", fair: 0.59, adjusted: null, gameKey: "g3" }),
+      ],
+      OPTS,
+    );
+    assert.equal(out.pick?.player, "Standard");
+    // Only adjusted lines clear the bar: then one is picked.
+    assert.equal(choosePick([cand({ player: "Adjusted", fair: 0.66 }), cand({ player: "Low", fair: 0.5, adjusted: false })], OPTS).pick?.player, "Adjusted");
+  });
+
   it("pairs with the best pick from a different game and prices the pair", () => {
     const out = choosePick(
       [

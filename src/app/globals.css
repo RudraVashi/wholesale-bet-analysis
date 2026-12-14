@@ -117,3 +117,15 @@ a {
 input[type="number"]::-webkit-inner-spin-button {
   opacity: 0.4;
 }
+
+/*
+ * Grid items default to min-width: auto, so one wide table inside a card can
+ * push a single-column phone layout past the screen. Let them shrink; the
+ * table's own scroll box handles the overflow. In the base layer so any
+ * utility (min-w-[…]) still wins.
+ */
+@layer base {
+  .grid > * {
+    min-width: 0;
+  }
+}

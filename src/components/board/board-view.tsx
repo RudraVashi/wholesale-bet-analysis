@@ -3,6 +3,7 @@
 import { ChevronDown, ChevronRight, Plus, RefreshCw, Check } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { AiAnalyst } from "@/components/board/ai-analyst";
 import { PickOfDay } from "@/components/board/pick-of-day";
 import { PropDetail } from "@/components/board/prop-detail";
 import { Badge } from "@/components/ui/badge";
@@ -246,7 +247,8 @@ export function BoardView() {
       <PickOfDay
         cheat={cheat.data}
         cheatLoading={cheat.loading}
-        onReloadCheat={() => void cheat.reload()}
+        onReloadCheat={() => void cheat.reload(true)}
+        lastCheck={cheat.lastCheck}
         payouts={payouts}
         candidates={lines.candidates}
         boardsReady={lines.boardsReady}
@@ -254,6 +256,8 @@ export function BoardView() {
         inSlip={slip.has}
         addToSlip={slip.add}
       />
+
+      <AiAnalyst candidates={lines.candidates} payouts={payouts} now={now} inSlip={slip.has} addToSlip={slip.add} />
 
       {/* League tabs */}
       <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="League">
@@ -476,7 +480,93 @@ export function BoardView() {
             </Button>
           </div>
         ) : lens === "pickem" ? (
-          <table className="desk-table">
+          <>
+          {/* Phone: one card per line */}
+          <ul className="divide-y divide-[var(--grid)] md:hidden">
+            {pickemRows.map((p) => {
+              const open = expanded === p.row.id;
+              const seen = now ? ageSeconds(p.row.observedAt, now) : null;
+              return (
+                <li key={p.row.id}>
+                  <div className="px-3 py-3">
+                    <button
+                      type="button"
+                      className="flex w-full items-start justify-between gap-3 text-left"
+                      onClick={() => setExpanded(open ? null : p.row.id)}
+                      aria-expanded={open}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-[14px] text-[var(--fg)]">{p.row.player}</span>
+                        <span className="num block text-[12.5px] text-[var(--fg-muted)]">
+                          {p.row.stat} {p.row.line}
+                        </span>
+                        <span className="block text-[11px] text-[var(--fg-dim)]">
+                          {p.row.team ?? "?"} vs {p.row.opponent ?? "?"} · {p.started ? "Started" : startTime(p.row.startsAt)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        {p.bestLeg?.edge != null ? (
+                          <>
+                            <span className="block text-[10.5px] text-[var(--fg-dim)]">
+                              {p.bestLeg.side === "over" ? "More" : "Less"} vs break-even
+                            </span>
+                            <EdgeBar value={p.bestLeg.edge} scale={0.08} text={pts(p.bestLeg.edge)} />
+                          </>
+                        ) : (
+                          <span className="text-[11px] text-[var(--fg-dim)]">
+                            {p.fair ? (p.row.tier === "standard" ? "—" : "payout unpublished") : "no fair price"}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {p.row.tier !== "standard" ? <Badge tone="default">{p.row.tier}</Badge> : null}
+                      {isAdjusted(p) ? <Badge tone="muted">adj. payout</Badge> : null}
+                      <StatusPill state={lineFreshness(seen)} label={`Line ${seen != null ? ago(seen) : "age unknown"}`} title={clock(p.row.observedAt)} />
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      {p.fair ? (
+                        p.legs.map((leg) => {
+                          const inSlip = slip.has(`${p.row.id}:${leg.side}`);
+                          const chance = leg.side === "over" ? p.fair!.over : p.fair!.under;
+                          return (
+                            <button
+                              key={leg.side}
+                              onClick={() => toggleLeg(p, leg.side)}
+                              aria-pressed={inSlip}
+                              className={cn(
+                                "flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md border text-[13px]",
+                                inSlip
+                                  ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                                  : "border-[var(--border)] text-[var(--fg-muted)] active:bg-[var(--panel-2)]",
+                              )}
+                            >
+                              {inSlip ? <Check size={13} /> : <Plus size={13} />}
+                              {leg.side === "over" ? "More" : "Less"} <span className="num">{pct(chance, 0)}</span>
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <span className="flex-1 text-[12px] text-[var(--fg-dim)]">No two-sided price, so nothing to add.</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setExpanded(open ? null : p.row.id)}
+                        aria-label={open ? "Hide details" : "Show history and prices"}
+                        aria-expanded={open}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[var(--border)] text-[var(--fg-dim)]"
+                      >
+                        {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                      </button>
+                    </div>
+                  </div>
+                  {open ? <PropDetail priced={p} now={now} /> : null}
+                </li>
+              );
+            })}
+            {pickemRows.length === 0 ? <li className="p-6 text-[13px] text-[var(--fg-dim)]">No rows match these filters.</li> : null}
+          </ul>
+          <table className="desk-table hidden md:table">
             <thead>
               <tr>
                 <th aria-label="Expand" />
@@ -587,8 +677,49 @@ export function BoardView() {
               ) : null}
             </tbody>
           </table>
+          </>
         ) : (
-          <table className="desk-table">
+          <>
+          {/* Phone: one card per bet */}
+          <ul className="divide-y divide-[var(--grid)] md:hidden">
+            {straightRows.map(({ p, o }) => {
+              const stake = sizeStake(o.kelly, settings.bankroll, settings.kellyMultiplier, settings.maxBetPct);
+              return (
+                <li key={`${p.row.id}-${o.quote.book}-${o.quote.side}-${o.quote.line}`} className="px-3 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-[14px] text-[var(--fg)]">
+                        {p.row.player} <span className="text-[var(--fg-muted)]">· {p.row.stat}</span>
+                      </div>
+                      <div className="num text-[12.5px] text-[var(--fg-muted)]">
+                        {o.quote.side === "over" ? "Over" : "Under"} {o.quote.line} at {bookLabel(o.quote.book)} ·{" "}
+                        {o.quote.contract != null ? `${(o.quote.contract * 100).toFixed(1)}¢` : american(o.quote.american)}
+                      </div>
+                      <div className="text-[11px] text-[var(--fg-dim)]">
+                        {startTime(p.row.startsAt)} · fair {pct(o.fair)} from {o.fairBooks.map(bookLabel).join(", ")} · price{" "}
+                        {o.quote.stale ? "stale, " : ""}
+                        {ago(now ? ageSeconds(o.quote.observedAt, now) : null)}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <EdgeBar value={o.ev} scale={0.1} text={signedPct(o.ev)} />
+                      <div className="text-[10.5px] text-[var(--fg-dim)]">EV per $1</div>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span className="text-[12px] text-[var(--fg-muted)]">
+                      Kelly stake <span className="num text-[var(--fg)]">{stake > 0 ? money(stake) : "—"}</span>
+                    </span>
+                    <Button size="sm" variant="ghost" className="h-9 px-3" onClick={() => logBet(p, o)}>
+                      Log bet
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+            {straightRows.length === 0 ? <li className="p-6 text-[13px] text-[var(--fg-dim)]">No priced bets match these filters.</li> : null}
+          </ul>
+          <table className="desk-table hidden md:table">
             <thead>
               <tr>
                 <th>Start</th>
@@ -650,6 +781,7 @@ export function BoardView() {
               ) : null}
             </tbody>
           </table>
+          </>
         )}
       </div>
       {health?.warnings.length ? (

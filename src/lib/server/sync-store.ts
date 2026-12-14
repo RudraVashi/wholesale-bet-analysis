@@ -1,0 +1,34 @@
+import "server-only";
+import { readJson, writeJson } from "@/lib/server/cache";
+import { SYNC_KEYS, type PutResult, type SyncItem, type SyncKey } from "@/lib/sync";
+
+/** Synced items live in .cache/sync-*.json (gitignored). Clearing the API cache leaves them alone. */
+export const SYNC_FILE_PREFIX = "sync-";
+const fileKey = (key: SyncKey) => `${SYNC_FILE_PREFIX}${key}`;
+
+export async function readSynced(): Promise<Partial<Record<SyncKey, SyncItem>>> {
+  const out: Partial<Record<SyncKey, SyncItem>> = {};
+  await Promise.all(
+    SYNC_KEYS.map(async (k) => {
+      const item = await readJson<SyncItem>(fileKey(k));
+      if (item) out[k] = item;
+    }),
+  );
+  return out;
+}
+
+// One save at a time per item, so two quick saves can't both claim the same version.
+const queues = new Map<SyncKey, Promise<unknown>>();
+
+export function saveSynced(key: SyncKey, value: unknown, baseRev: number | null): Promise<PutResult> {
+  const run = async (): Promise<PutResult> => {
+    const current = await readJson<SyncItem>(fileKey(key));
+    if (current && current.rev !== baseRev) return { ok: false, current };
+    const rev = (current?.rev ?? 0) + 1;
+    await writeJson<SyncItem>(fileKey(key), { rev, value, updatedAt: new Date().toISOString() });
+    return { ok: true, rev };
+  };
+  const next = (queues.get(key) ?? Promise.resolve()).then(run, run);
+  queues.set(key, next.catch(() => undefined));
+  return next;
+}
