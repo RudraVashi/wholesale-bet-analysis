@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { FloatingBar } from "@/components/ui/floating-bar";
 import { EdgeBar } from "@/components/ui/edge-bar";
 import { Input } from "@/components/ui/input";
 import { StatusPill } from "@/components/ui/status";
@@ -70,7 +71,7 @@ function TeamButton({ name, fair, selected, onClick }: { name: string; fair: num
       aria-pressed={selected}
       title={fair == null ? "No usable price" : selected ? "In your combo: tap to remove" : "Add to the combo checker"}
       className={cn(
-        "flex w-full min-w-[128px] items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-left transition-colors disabled:opacity-40",
+        "flex w-full min-w-0 items-center md:min-w-[128px] justify-between gap-2 rounded-md border px-2 py-1.5 text-left transition-colors disabled:opacity-40",
         selected ? "border-[var(--accent)] bg-[var(--accent)]/15" : "border-[var(--border)] hover:border-[var(--fg-dim)] hover:bg-[var(--panel-2)]",
       )}
     >
@@ -96,7 +97,7 @@ function LineButton({ label, chance, selected, onClick, title }: { label: string
       aria-pressed={selected}
       title={chance == null ? "Not priced" : selected ? "In your combo: tap to remove" : title}
       className={cn(
-        "flex w-full min-w-[112px] items-center justify-between gap-2 rounded border px-2 py-[3px] text-left text-[12px] transition-colors disabled:opacity-40",
+        "flex w-full min-w-0 items-center md:min-w-[112px] justify-between gap-2 rounded border px-2 py-2 text-left md:py-[3px] text-[12px] transition-colors disabled:opacity-40",
         selected ? "border-[var(--accent)] bg-[var(--accent)]/15" : "border-[var(--border)] hover:border-[var(--fg-dim)] hover:bg-[var(--panel-2)]",
       )}
     >
@@ -152,122 +153,150 @@ function GamesTable({
   }
   const anyLadders = games.some((g) => g.spread || g.total);
   const cols = anyLadders ? 6 : 4;
+
+  /** Everything one game shows, for the phone cards and the desktop table alike. */
+  const parts = (g: GameLine) => {
+    const fair = fairs.get(g.id) ?? null;
+    const started = now > 0 && Date.parse(g.startsAt ?? "") <= now;
+    const sl = mainLine(g, "spread");
+    const tl = mainLine(g, "total");
+    // The favorite's line and the underdog's mirror image.
+    const favPick = sl?.pick as TeamSide | undefined;
+    const dogPick: TeamSide | undefined = favPick === "home" ? "away" : favPick === "away" ? "home" : undefined;
+    const code = (p: TeamSide) => (p === "home" ? g.home.code : g.away.code);
+    const start = started ? (
+      <Badge tone="accent" title="Under way: prices are live, in-game odds">
+        Live
+      </Badge>
+    ) : (
+      <span title={g.startExact ? undefined : "Estimated from Kalshi's settle time"}>
+        {g.startExact ? "" : "≈ "}
+        {timeOfDay(g.startsAt)}
+      </span>
+    );
+    const team = (side: TeamSide) => (
+      <TeamButton
+        name={side === "away" ? g.away.name : g.home.name}
+        fair={fair?.[side] ?? null}
+        selected={selected(g.id, "moneyline", side)}
+        onClick={() => onPick({ g, market: "moneyline", pick: side, line: null })}
+      />
+    );
+    const spread =
+      sl && favPick && dogPick
+        ? [
+            { p: favPick, line: sl.line },
+            { p: dogPick, line: -sl.line },
+          ].map(({ p, line }) => (
+            <LineButton
+              key={p}
+              label={`${code(p)} ${signedLine(line)}`}
+              chance={legChance(g, "spread", p, line)?.win ?? null}
+              selected={selected(g.id, "spread", p)}
+              onClick={() => onPick({ g, market: "spread", pick: p, line })}
+              title="Add this spread to the combo checker; change the line there to match your app"
+            />
+          ))
+        : null;
+    const total = tl
+      ? (["over", "under"] as const).map((p) => (
+          <LineButton
+            key={p}
+            label={`${p === "over" ? "O" : "U"} ${tl.line}`}
+            chance={legChance(g, "total", p, tl.line)?.win ?? null}
+            selected={selected(g.id, "total", p)}
+            onClick={() => onPick({ g, market: "total", pick: p, line: tl.line })}
+            title="Add this total to the combo checker; change the line there to match your app"
+          />
+        ))
+      : null;
+    return { fair, start, team, spread, total };
+  };
+
   return (
-    <div className="overflow-x-auto">
-      <table className="desk-table">
-        <thead>
-          <tr>
-            <th>Start</th>
-            <th>Away</th>
-            <th>Home</th>
-            {anyLadders ? (
-              <>
-                <th title="The line a sportsbook would likely hang, priced from Kalshi's spread ladder">Spread</th>
-                <th title="The middle total, priced from Kalshi's total ladder">Total</th>
-              </>
-            ) : null}
-            <th>To win (away / home)</th>
-          </tr>
-        </thead>
+    <>
+      {/* Phone: one card per game */}
+      <div className="md:hidden">
         {days.map((d) => (
-          <tbody key={d.key}>
-            <tr>
-              <td colSpan={cols} className="bg-[var(--panel-2)] py-1 text-[11.5px] font-medium text-[var(--fg-muted)]">
-                {d.label}
-              </td>
-            </tr>
+          <div key={d.key}>
+            <div className="border-b border-[var(--grid)] bg-[var(--panel-2)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--fg-muted)]">{d.label}</div>
             {d.games.map((g) => {
-              const fair = fairs.get(g.id) ?? null;
-              const started = now > 0 && Date.parse(g.startsAt ?? "") <= now;
-              const sl = mainLine(g, "spread");
-              const tl = mainLine(g, "total");
-              // The favorite's line and the underdog's mirror image.
-              const favPick = sl?.pick as TeamSide | undefined;
-              const dogPick: TeamSide | undefined = favPick === "home" ? "away" : favPick === "away" ? "home" : undefined;
-              const code = (p: TeamSide) => (p === "home" ? g.home.code : g.away.code);
+              const { fair, start, team, spread, total } = parts(g);
               return (
-                <tr key={g.id}>
-                  <td className="whitespace-nowrap text-[var(--fg-muted)]">
-                    {started ? (
-                      <Badge tone="accent" title="Under way: prices are live, in-game odds">
-                        Live
-                      </Badge>
-                    ) : (
-                      <span title={g.startExact ? undefined : "Estimated from Kalshi's settle time"}>
-                        {g.startExact ? "" : "≈ "}
-                        {timeOfDay(g.startsAt)}
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    <TeamButton
-                      name={g.away.name}
-                      fair={fair?.away ?? null}
-                      selected={selected(g.id, "moneyline", "away")}
-                      onClick={() => onPick({ g, market: "moneyline", pick: "away", line: null })}
-                    />
-                  </td>
-                  <td>
-                    <TeamButton
-                      name={g.home.name}
-                      fair={fair?.home ?? null}
-                      selected={selected(g.id, "moneyline", "home")}
-                      onClick={() => onPick({ g, market: "moneyline", pick: "home", line: null })}
-                    />
-                  </td>
-                  {anyLadders ? (
-                    <>
-                      <td>
-                        {sl && favPick && dogPick ? (
-                          <div className="space-y-1">
-                            {[
-                              { p: favPick, line: sl.line },
-                              { p: dogPick, line: -sl.line },
-                            ].map(({ p, line }) => (
-                              <LineButton
-                                key={p}
-                                label={`${code(p)} ${signedLine(line)}`}
-                                chance={legChance(g, "spread", p, line)?.win ?? null}
-                                selected={selected(g.id, "spread", p)}
-                                onClick={() => onPick({ g, market: "spread", pick: p, line })}
-                                title="Add this spread to the combo checker; change the line there to match your app"
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-[11.5px] text-[var(--fg-dim)]">—</span>
-                        )}
-                      </td>
-                      <td>
-                        {tl ? (
-                          <div className="space-y-1">
-                            {(["over", "under"] as const).map((p) => (
-                              <LineButton
-                                key={p}
-                                label={`${p === "over" ? "O" : "U"} ${tl.line}`}
-                                chance={legChance(g, "total", p, tl.line)?.win ?? null}
-                                selected={selected(g.id, "total", p)}
-                                onClick={() => onPick({ g, market: "total", pick: p, line: tl.line })}
-                                title="Add this total to the combo checker; change the line there to match your app"
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-[11.5px] text-[var(--fg-dim)]">—</span>
-                        )}
-                      </td>
-                    </>
-                  ) : null}
-                  <td>
+                <div key={g.id} className="space-y-2 border-b border-[var(--grid)] px-3 py-3">
+                  <div className="flex items-start justify-between gap-2 text-[12px] text-[var(--fg-muted)]">
+                    <span>{start}</span>
                     <Sources g={g} fair={fair} />
-                  </td>
-                </tr>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {team("away")}
+                    {team("home")}
+                  </div>
+                  {spread ? (
+                    <div className="grid grid-cols-[44px_1fr_1fr] items-center gap-2">
+                      <span className="text-[11px] text-[var(--fg-dim)]">Spread</span>
+                      {spread}
+                    </div>
+                  ) : null}
+                  {total ? (
+                    <div className="grid grid-cols-[44px_1fr_1fr] items-center gap-2">
+                      <span className="text-[11px] text-[var(--fg-dim)]">Total</span>
+                      {total}
+                    </div>
+                  ) : null}
+                </div>
               );
             })}
-          </tbody>
+          </div>
         ))}
-      </table>
-    </div>
+      </div>
+      <div className="hidden overflow-x-auto md:block">
+        <table className="desk-table">
+          <thead>
+            <tr>
+              <th>Start</th>
+              <th>Away</th>
+              <th>Home</th>
+              {anyLadders ? (
+                <>
+                  <th title="The line a sportsbook would likely hang, priced from Kalshi's spread ladder">Spread</th>
+                  <th title="The middle total, priced from Kalshi's total ladder">Total</th>
+                </>
+              ) : null}
+              <th>To win (away / home)</th>
+            </tr>
+          </thead>
+          {days.map((d) => (
+            <tbody key={d.key}>
+              <tr>
+                <td colSpan={cols} className="bg-[var(--panel-2)] py-1 text-[11.5px] font-medium text-[var(--fg-muted)]">
+                  {d.label}
+                </td>
+              </tr>
+              {d.games.map((g) => {
+                const { fair, start, team, spread, total } = parts(g);
+                return (
+                  <tr key={g.id}>
+                    <td className="whitespace-nowrap text-[var(--fg-muted)]">{start}</td>
+                    <td>{team("away")}</td>
+                    <td>{team("home")}</td>
+                    {anyLadders ? (
+                      <>
+                        <td>{spread ? <div className="space-y-1">{spread}</div> : <span className="text-[11.5px] text-[var(--fg-dim)]">—</span>}</td>
+                        <td>{total ? <div className="space-y-1">{total}</div> : <span className="text-[11.5px] text-[var(--fg-dim)]">—</span>}</td>
+                      </>
+                    ) : null}
+                    <td>
+                      <Sources g={g} fair={fair} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -662,6 +691,8 @@ export function GamesView() {
   }
   const chance = (leg: Pick<ComboLeg, "gameId" | "market" | "pick" | "line">) => chanceOf(byId.get(leg.gameId), fairs.get(leg.gameId), leg);
 
+  const comboChances = combo.legs.map((l) => chance(l)?.win ?? null);
+  const comboAll = comboChances.every((c) => c != null) ? comboChances.reduce<number>((p, c) => p * c!, 1) : null;
   const fetchedAge = now && shown?.fetchedAt ? ageSeconds(shown.fetchedAt, now) : null;
   const errors = (shown?.sources ?? []).filter((s) => !s.ok);
   const unit = gameLeague(league)?.unit ?? "points";
@@ -730,10 +761,20 @@ export function GamesView() {
             <GamesTable games={games} fairs={fairs} now={now} selected={selected} onPick={pick} />
           )}
         </Card>
-        <div className="xl:sticky xl:top-16">
+        <div id="combo-checker" className="scroll-mt-16 xl:sticky xl:top-16">
           <ComboChecker chance={chance} now={now} />
         </div>
       </div>
+      {combo.legs.length > 0 ? (
+        <FloatingBar targetId="combo-checker">
+          <span className="num">{combo.legs.length}</span> leg{combo.legs.length === 1 ? "" : "s"} in your combo
+          {comboAll != null ? (
+            <>
+              {" "}· all hit <span className="num font-semibold">{pct(comboAll, 0)}</span>
+            </>
+          ) : null}
+        </FloatingBar>
+      ) : null}
 
       <div className="grid gap-3 text-[12px] leading-relaxed text-[var(--fg-muted)] md:grid-cols-2 xl:grid-cols-4">
         <p>

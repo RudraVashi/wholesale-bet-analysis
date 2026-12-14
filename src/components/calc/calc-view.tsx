@@ -180,7 +180,7 @@ export function CalcView() {
               <Input className="h-8" value={legsRaw} onChange={(e) => setLegsRaw(e.target.value)} />
             </Field>
             {ranked.length ? (
-              <table className="desk-table">
+              <div className="overflow-x-auto"><table className="desk-table">
                 <thead>
                   <tr>
                     <th>Entry</th>
@@ -203,7 +203,7 @@ export function CalcView() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             ) : (
               <div className="text-[12px] text-[var(--fg-dim)]">Enter 2 to 6 probabilities, e.g. 58, 57, 56.</div>
             )}

@@ -10,6 +10,8 @@ import type { ApiErrorInfo, CheatRow, CheatSheet, CheatSheetPayload } from "@/li
  */
 
 const TTL_MS = 10 * 60 * 1000;
+/** A "check again" reads past the cache, but no more than once a minute per sport. */
+const FORCE_MIN_MS = 60 * 1000;
 
 type Stamped = { fetchedAt: number; data: CheatSheet };
 type RawSheet = {
@@ -21,9 +23,9 @@ type RawSheet = {
 
 const keyFor = (sport: string) => `cheat-${sport}`;
 
-async function readSport(sport: string): Promise<CheatSheet> {
+async function readSport(sport: string, fresh: boolean): Promise<CheatSheet> {
   const cached = await readJson<Stamped>(keyFor(sport));
-  if (cached && Date.now() - cached.fetchedAt < TTL_MS) return cached.data;
+  if (cached && Date.now() - cached.fetchedAt < (fresh ? FORCE_MIN_MS : TTL_MS)) return cached.data;
   try {
     const { body } = await ppGet<RawSheet>(`/prizepicks-plays-today/board.json?sport=${encodeURIComponent(sport)}`, {
       task: TASK.cheatSheet,
@@ -52,7 +54,7 @@ async function readSport(sport: string): Promise<CheatSheet> {
   }
 }
 
-export async function getCheatSheets(): Promise<CheatSheetPayload> {
-  const sheets = await Promise.all(CHEAT_SPORTS.map((s) => readSport(s)));
+export async function getCheatSheets(fresh = false): Promise<CheatSheetPayload> {
+  const sheets = await Promise.all(CHEAT_SPORTS.map((s) => readSport(s, fresh)));
   return { sheets, attribution: CHEAT_ATTRIBUTION, sourceUrl: CHEAT_SOURCE_URL };
 }

@@ -28,6 +28,8 @@ export interface GameLogEntry {
   home: boolean | null;
   /** ESPN stat names to numbers; shooting splits are separated (fieldGoalsMade, fieldGoalsAttempted). */
   stats: Record<string, number>;
+  /** False while ESPN has no final result for the game; missing on older data. */
+  final?: boolean;
 }
 
 export interface PlayerLogs {
@@ -157,7 +159,9 @@ export function supportedStat(league: ResearchLeague, stat: string): boolean {
 
 export function statValue(league: ResearchLeague, stat: string, e: Pick<GameLogEntry, "stats">): number | null {
   const f = FORMULAS[league][statKey(stat)];
-  return f ? f(e.stats) : null;
+  const v = f ? f(e.stats) : null;
+  // Fantasy formulas add decimals: 26.799999999999997 → 26.8.
+  return v == null ? null : Math.round(v * 100) / 100;
 }
 
 /**
@@ -219,6 +223,8 @@ export interface LineResearch {
   restDays: number | null;
   /** Recency-weighted, shrunk hit rate over two seasons: the history's estimate. */
   history: number | null;
+  /** Home and away games over two seasons, with the average. */
+  venue: { home: HitCount & { avg: number | null }; away: HitCount & { avg: number | null } };
 }
 
 /** Recent games count most: a game 20 games ago counts half as much as the last one. */
@@ -262,6 +268,8 @@ export function researchLine(
   const oppCode = opp ? canonTeam(league, opp) : "";
   const h2hValues = oppCode ? rows.filter((r) => r.e.opp === oppCode).map((r) => r.v) : [];
   const last10Values = values.slice(0, 10);
+  const homeValues = rows.filter((r) => r.e.home === true).map((r) => r.v);
+  const awayValues = rows.filter((r) => r.e.home === false).map((r) => r.v);
 
   // Recency-weighted hit rate, shrunk toward 50% by a few pseudo-games.
   let wHits = PRIOR_GAMES / 2;
@@ -306,6 +314,10 @@ export function researchLine(
     streak,
     restDays,
     history: rows.length > 0 ? wHits / wAll : null,
+    venue: {
+      home: { ...count(homeValues, line), avg: mean(homeValues) },
+      away: { ...count(awayValues, line), avg: mean(awayValues) },
+    },
   };
 }
 
@@ -331,39 +343,87 @@ export function blendChance(market: number | null, history: number | null, games
   return unlogit((MARKET_WEIGHT * logit(market) + wh * logit(history)) / (MARKET_WEIGHT + wh));
 }
 
-/** Plain-English reasons for and against a More pick, strongest first. */
-export function researchNotes(r: LineResearch, line: number, market: number | null, unit: string): { good: string[]; bad: string[] } {
+export type ResearchSide = "over" | "under";
+
+/** A home or away split is mentioned only with this many decided games and this big a gap from the overall rate. */
+export const VENUE_MIN_GAMES = 10;
+export const VENUE_GAP = 0.15;
+
+const flipMark = (m: Mark): Mark => (m === "hit" ? "miss" : m === "miss" ? "hit" : m);
+const flipCount = <T extends HitCount>(c: T): T => ({ ...c, hits: c.n - c.pushes - c.hits, rate: c.rate == null ? null : 1 - c.rate });
+
+/** The same research scored for Less: a hit is a game under the line. */
+export function forSide(r: LineResearch, side: ResearchSide): LineResearch {
+  if (side === "over") return r;
+  return {
+    ...r,
+    last10: r.last10.map(flipMark),
+    thisSeason: flipCount(r.thisSeason),
+    lastSeason: flipCount(r.lastSeason),
+    twoSeasons: flipCount(r.twoSeasons),
+    h2h: flipCount(r.h2h),
+    venue: { home: flipCount(r.venue.home), away: flipCount(r.venue.away) },
+    streak: r.streak ? { ...r.streak, mark: flipMark(r.streak.mark) } : null,
+    history: r.history == null ? null : 1 - r.history,
+  };
+}
+
+/**
+ * Plain-English reasons for and against a pick, strongest first. Pass research
+ * already scored for the side (see forSide); market is that side's chance.
+ */
+export function researchNotes(
+  r: LineResearch,
+  line: number,
+  market: number | null,
+  unit: string,
+  side: ResearchSide = "over",
+  /** Where tonight's game is, when known: adds the home or away split if it stands out. */
+  tonight: "home" | "away" | null = null,
+): { good: string[]; bad: string[] } {
   const good: string[] = [];
   const bad: string[] = [];
   if (!r.supported) return { good, bad: ["No game logs for this stat."] };
+  const over = side === "over";
   const l10 = r.last10.filter((m) => m === "hit").length;
   const n10 = r.last10.length;
   if (n10 >= 5) {
-    const s = `Cleared ${line} in ${l10} of the last ${n10}`;
+    const s = `${over ? "Cleared" : "Stayed under"} ${line} in ${l10} of the last ${n10}`;
     if (l10 / n10 >= 0.7) good.push(s);
     else if (l10 / n10 <= 0.4) bad.push(s);
   }
   if (r.avg.last10 != null) {
-    const gap = r.avg.last10 - line;
+    const gap = (r.avg.last10 - line) * (over ? 1 : -1);
     const s = `Averaging ${r.avg.last10.toFixed(1)} over the last ${n10} (line ${line})`;
     if (gap >= Math.max(1, line * 0.1)) good.push(s);
     else if (gap <= -Math.max(1, line * 0.1)) bad.push(s);
   }
   if (r.h2h.n >= 2 && r.h2h.rate != null) {
-    const s = `${r.h2h.hits} of ${r.h2h.n - r.h2h.pushes} vs ${r.h2h.opp} in the last two seasons (${r.h2h.values.join(", ")})`;
+    const s = `${r.h2h.hits} of ${r.h2h.n - r.h2h.pushes} ${over ? "over" : "under"} vs ${r.h2h.opp} in the last two seasons (${r.h2h.values.join(", ")})`;
     if (r.h2h.rate >= 0.67) good.push(s);
     else if (r.h2h.rate <= 0.34) bad.push(s);
   }
   if (r.minutes.last5 != null && r.minutes.season != null && r.minutes.season > 0) {
     const ch = r.minutes.last5 / r.minutes.season - 1;
     const s = `${unit} ${ch > 0 ? "up" : "down"}: ${r.minutes.last5.toFixed(1)} a game over the last 5 vs ${r.minutes.season.toFixed(1)} this season`;
-    if (ch >= 0.1) good.push(s);
-    else if (ch <= -0.1) bad.push(s);
+    const helps = over ? ch >= 0.1 : ch <= -0.1;
+    const hurts = over ? ch <= -0.1 : ch >= 0.1;
+    if (helps) good.push(s);
+    else if (hurts) bad.push(s);
   }
-  if (r.streak && r.streak.length >= 4 && r.streak.mark !== "push") {
-    (r.streak.mark === "hit" ? good : bad).push(`${r.streak.length} straight ${r.streak.mark === "hit" ? "overs" : "unders"}`);
+  // A streak isn't a reason either way: after runs of overs or unders the next game goes
+  // that way about as often as the player usually does (src/lib/streaks.ts). The pages
+  // show it as a neutral streak check instead.
+  if (tonight && r.twoSeasons.rate != null) {
+    const v = r.venue[tonight];
+    const decided = v.n - v.pushes;
+    // Splits are noisy: only a big gap on a fair sample is worth a line.
+    if (v.rate != null && decided >= VENUE_MIN_GAMES && Math.abs(v.rate - r.twoSeasons.rate) >= VENUE_GAP) {
+      const s = `${tonight === "home" ? "At home" : "On the road"}: ${v.hits} of ${decided} ${over ? "over" : "under"} (${Math.round(v.rate * 100)}%) vs ${Math.round(r.twoSeasons.rate * 100)}% in all games`;
+      (v.rate > r.twoSeasons.rate ? good : bad).push(s);
+    }
   }
-  if (r.restDays != null && r.restDays <= 1) bad.push("Second game in two days");
+  if (r.restDays != null && r.restDays <= 1) (over ? bad : good).push("Second game in two days");
   if (r.twoSeasons.n < 10) bad.push(`Only ${r.twoSeasons.n} games of history`);
   if (market != null && r.history != null && Math.abs(market - r.history) >= 0.12) {
     bad.push(`History (${Math.round(r.history * 100)}%) and the market (${Math.round(market * 100)}%) disagree: something may have changed`);

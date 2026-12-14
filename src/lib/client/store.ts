@@ -9,6 +9,22 @@ import { useCallback, useSyncExternalStore } from "react";
 
 const EVENT = "desk-store";
 const parsedCache = new Map<string, { raw: string | null; value: unknown }>();
+const writeListeners = new Set<(key: string) => void>();
+
+/** Hears every write made through useStored (device sync uses this to send edits). */
+export function onStoredWrite(fn: (key: string) => void): () => void {
+  writeListeners.add(fn);
+  return () => {
+    writeListeners.delete(fn);
+  };
+}
+
+/** Replaces a stored value without counting as an edit here (used when another device's copy arrives). */
+export function replaceStored(key: string, value: unknown) {
+  if (value == null) window.localStorage.removeItem(key);
+  else window.localStorage.setItem(key, JSON.stringify(value));
+  window.dispatchEvent(new Event(EVENT));
+}
 
 function read<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -55,6 +71,7 @@ export function useStored<T>(key: string, fallback: T) {
       const resolved = typeof next === "function" ? (next as (p: T) => T)(prev) : next;
       window.localStorage.setItem(key, JSON.stringify(resolved));
       window.dispatchEvent(new Event(EVENT));
+      writeListeners.forEach((fn) => fn(key));
     },
     [key, fallback],
   );

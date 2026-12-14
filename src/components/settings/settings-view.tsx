@@ -71,7 +71,7 @@ export function SettingsView() {
       <div className="flex items-end justify-between">
         <div>
           <h1 className="text-[18px] font-semibold">Settings</h1>
-          <p className="text-[12.5px] text-[var(--fg-muted)]">Saved in this browser. Pricing changes apply instantly and spend no credits.</p>
+          <p className="text-[12.5px] text-[var(--fg-muted)]">Saved and synced to your other devices. Pricing changes apply instantly and spend no credits.</p>
         </div>
         <Button size="sm" variant="ghost" onClick={reset}>
           Reset to defaults
@@ -241,6 +241,28 @@ export function SettingsView() {
               </Button>
               {cleared ? <span className="text-[var(--fg-muted)]">{cleared}</span> : null}
             </div>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader className="text-[13px] font-medium">Use it on your phone</CardHeader>
+          <CardBody className="space-y-2 text-[12.5px] leading-relaxed text-[var(--fg-muted)]">
+            <ol className="list-decimal space-y-1.5 pl-5">
+              <li>
+                On this PC, run <code className="num text-[var(--fg)]">npm run phone</code> in the project folder and leave the window open. It prints an
+                address like <span className="num text-[var(--fg)]">http://192.168.1.20:43128</span> and your passcode.
+              </li>
+              <li>On your phone, on the same Wi-Fi, open that address and enter the passcode. The phone stays unlocked for six months.</li>
+              <li>
+                Add it to your home screen: on iPhone, Share → Add to Home Screen; on Android, the ⋮ menu → Add to Home screen. It then opens full
+                screen like an app.
+              </li>
+            </ol>
+            <p>
+              Your slip, bets, Pick of the Day record, combo and these settings sync between the PC and the phone automatically. The phone only
+              works while your PC is on and running it. If it can&apos;t connect, allow Node.js when Windows Firewall asks, and set your Wi-Fi to a
+              Private network on this PC.
+            </p>
           </CardBody>
         </Card>
       </div>

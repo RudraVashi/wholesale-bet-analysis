@@ -10,7 +10,7 @@ import { readJson, writeJson } from "@/lib/server/cache";
  * once and nothing after.
  */
 
-const SPORT: Record<ResearchLeague, { sport: string; league: string }> = {
+export const SPORT: Record<ResearchLeague, { sport: string; league: string }> = {
   NBA: { sport: "basketball", league: "nba" },
   NFL: { sport: "football", league: "nfl" },
   NHL: { sport: "hockey", league: "nhl" },
@@ -23,7 +23,7 @@ const CURRENT_TTL = 3 * HOUR;
 const PAST_TTL = 30 * DAY;
 const CONCURRENCY = 6;
 
-async function getJson<T>(url: string): Promise<T> {
+export async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, {
     headers: { Accept: "application/json", "User-Agent": "edge-desk/1.0 (personal odds dashboard)" },
     cache: "no-store",
@@ -33,9 +33,13 @@ async function getJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-async function cached<T>(key: string, ttl: (v: T) => number, load: () => Promise<T>): Promise<T> {
+/** A copy saved before `notBefore` is refetched, but no more often than this. */
+const REFETCH_GAP = 15 * 60_000;
+
+async function cached<T>(key: string, ttl: (v: T) => number, load: () => Promise<T>, notBefore = 0): Promise<T> {
   const hit = await readJson<{ at: number; v: T }>(key);
-  if (hit && Date.now() - hit.at < ttl(hit.v)) return hit.v;
+  const age = hit ? Date.now() - hit.at : Infinity;
+  if (hit && age < ttl(hit.v) && (hit.at >= notBefore || age < REFETCH_GAP)) return hit.v;
   const v = await load();
   await writeJson(key, { at: Date.now(), v });
   return v;
@@ -55,7 +59,8 @@ type Found = { id: string; name: string; team: string | null } | null;
 
 const compact = (s: string) => normName(s).replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, "");
 
-async function findPlayer(league: ResearchLeague, name: string, team: string | null): Promise<Found> {
+/** ESPN's id for a player, by name (and team when two share a name). Cached two weeks. */
+export async function findPlayer(league: ResearchLeague, name: string, team: string | null): Promise<Found> {
   const { sport, league: lg } = SPORT[league];
   return cached<Found>(
     `espn-player-${league}-${compact(name)}`,
@@ -79,17 +84,18 @@ async function findPlayer(league: ResearchLeague, name: string, team: string | n
 interface EspnGamelog {
   filters?: { name?: string; value?: string; options?: { value?: string; displayValue?: string }[] }[];
   names?: string[];
-  events?: Record<string, { atVs?: string; gameDate?: string; opponent?: { abbreviation?: string } }>;
+  events?: Record<string, { atVs?: string; gameDate?: string; gameResult?: string; opponent?: { abbreviation?: string } }>;
   seasonTypes?: { displayName?: string; categories?: { events?: { eventId?: string; stats?: string[] }[] }[] }[];
 }
 
-async function gamelog(league: ResearchLeague, id: string, season: string | null): Promise<EspnGamelog> {
+async function gamelog(league: ResearchLeague, id: string, season: string | null, notBefore = 0): Promise<EspnGamelog> {
   const { sport, league: lg } = SPORT[league];
   const qs = season ? `?season=${encodeURIComponent(season)}` : "";
   return cached<EspnGamelog>(
     `espn-log-${league}-${id}-${season ?? "current"}`,
     () => (season ? PAST_TTL : CURRENT_TTL),
     () => getJson<EspnGamelog>(`https://site.web.api.espn.com/apis/common/v3/sports/${sport}/${lg}/athletes/${encodeURIComponent(id)}/gamelog${qs}`),
+    notBefore,
   );
 }
 
@@ -115,6 +121,7 @@ export function normalizeGamelog(league: ResearchLeague, g: EspnGamelog): GameLo
           opp: canonTeam(league, meta.opponent?.abbreviation),
           home: meta.atVs === "vs" ? true : meta.atVs === "@" ? false : null,
           stats,
+          final: Boolean(meta.gameResult),
         });
       }
     }
@@ -124,11 +131,14 @@ export function normalizeGamelog(league: ResearchLeague, g: EspnGamelog): GameLo
 
 export type LogsResult = PlayerLogs | { name: string; error: string };
 
-/** This season and last for one player. */
-export async function playerLogs(league: ResearchLeague, name: string, team: string | null): Promise<LogsResult> {
+/**
+ * This season and last for one player. `notBefore` (ms) refetches this
+ * season's log if the saved copy is older, e.g. to see a game that just ended.
+ */
+export async function playerLogs(league: ResearchLeague, name: string, team: string | null, notBefore = 0): Promise<LogsResult> {
   const p = await findPlayer(league, name, team);
   if (!p) return { name, error: "Not found on ESPN" };
-  const cur = await gamelog(league, p.id, null);
+  const cur = await gamelog(league, p.id, null, notBefore);
   const season = cur.filters?.find((f) => f.name === "season");
   const now = Number(season?.value);
   const prev = (season?.options ?? [])

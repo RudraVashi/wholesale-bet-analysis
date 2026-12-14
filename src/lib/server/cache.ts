@@ -37,13 +37,16 @@ export async function listKeys(prefix: string): Promise<string[]> {
   }
 }
 
-/** Removes cached API answers. Keeps the credit ledger so the budget guard still knows what is left. */
+/**
+ * Removes cached API answers. Keeps the credit ledger so the budget guard still knows what is left,
+ * and the synced slip, bets and settings (sync-*), which are your data, not a cache.
+ */
 export async function clearCache(keep: string[] = []): Promise<number> {
   let cleared = 0;
   try {
     for (const f of await fs.readdir(CACHE_DIR)) {
       if (!f.endsWith(".json")) continue;
-      if (keep.some((k) => f === `${k}.json`)) continue;
+      if (keep.some((k) => f === `${k}.json`) || f.startsWith("sync-")) continue;
       await fs.unlink(path.join(CACHE_DIR, f));
       cleared += 1;
     }
