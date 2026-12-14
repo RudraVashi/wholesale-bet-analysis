@@ -1,0 +1,641 @@
+/**
+ * Extra books: player-prop prices from SportsGameOdds (US sportsbooks) and
+ * OddsPapi (Pinnacle), matched to PrizePicks lines by league, player, stat and
+ * number. Pure and client-safe; reading, caching and the monthly budgets live
+ * in lib/server/extra-books.ts.
+ */
+import { fairAtLine, fairPoints, type FairEstimate } from "@/lib/pricing/fair";
+import { americanToDecimal, decimalToAmerican, invLogit, logit } from "@/lib/pricing/odds";
+import { normName } from "@/lib/pick";
+import { canonStatKey } from "@/lib/research";
+import { DEFAULT_SETTINGS } from "@/lib/settings";
+import type { CheatRow, DevigMethod, ExtraBooksHealth, ExtraSource, PropRow, Quote, Side } from "@/lib/types";
+
+export type { ExtraBooksHealth, ExtraSource, ExtraSourceHealth } from "@/lib/types";
+type Sport = "basketball" | "football" | "hockey";
+
+export const SOURCE_LABEL: Record<ExtraSource, string> = {
+  sgo: "SportsGameOdds",
+  oddspapi: "OddsPapi",
+};
+
+/** One book's two-way price at one number, as decimal odds. */
+export interface ExtraPrice {
+  book: string;
+  line: number;
+  over: number;
+  under: number;
+  /** When the book last changed this price, per the source. */
+  changedAt: string | null;
+}
+
+/** Every price a source has for one player and stat in one game. */
+export interface ExtraProp {
+  league: string;
+  player: string;
+  /** Canonical stat key: canonStatKey of the PrizePicks stat name. */
+  stat: string;
+  startsAt: string | null;
+  prices: ExtraPrice[];
+}
+
+/** One source's prices for one league, as read. */
+export interface ExtraFeed {
+  source: ExtraSource;
+  league: string;
+  /** When this server read it: the prices stood like this then. */
+  fetchedAt: string;
+  props: ExtraProp[];
+}
+
+export interface SourcedPrice extends ExtraPrice {
+  source: ExtraSource;
+  fetchedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Leagues, books and stats each source covers.
+
+export const SGO_LEAGUES = [
+  { league: "NBA", id: "NBA", sport: "basketball" },
+  { league: "NHL", id: "NHL", sport: "hockey" },
+  { league: "NFL", id: "NFL", sport: "football" },
+  { league: "CFB", id: "NCAAF", sport: "football" },
+] as const satisfies readonly { league: string; id: string; sport: Sport }[];
+
+/** OddsPapi tournament ids. 27625 is the FBS post-season (bowls); 648 the NCAA men's regular season. */
+export const ODDSPAPI_TOURNAMENTS = [
+  { league: "NBA", id: 132, sport: "basketball" },
+  { league: "NFL", id: 31, sport: "football" },
+  { league: "NHL", id: 234, sport: "hockey" },
+  { league: "CBB", id: 648, sport: "basketball" },
+  { league: "CFB", id: 27625, sport: "football" },
+] as const satisfies readonly { league: string; id: number; sport: Sport }[];
+
+/** Books read from SportsGameOdds. Others it lists aren't US-legal or duplicate these. */
+export const SGO_BOOKS = ["draftkings", "fanduel", "caesars", "betmgm", "espnbet", "bovada"] as const;
+/** The book read from OddsPapi: one request per book, so the sharpest one. */
+export const ODDSPAPI_BOOK = "pinnacle";
+
+/** SportsGameOdds stat ids to PrizePicks stat names. */
+const SGO_STATS: Record<Sport, Record<string, string>> = {
+  basketball: {
+    points: "Points",
+    rebounds: "Rebounds",
+    assists: "Assists",
+    threePointersMade: "3-PT Made",
+    threePointersAttempted: "3-PT Attempted",
+    "points+rebounds+assists": "Pts+Rebs+Asts",
+    "points+rebounds": "Pts+Rebs",
+    "points+assists": "Pts+Asts",
+    "rebounds+assists": "Rebs+Asts",
+    blocks: "Blocked Shots",
+    steals: "Steals",
+    "blocks+steals": "Blks+Stls",
+    turnovers: "Turnovers",
+    fieldGoalsMade: "FG Made",
+    fieldGoalsAttempted: "FG Attempted",
+    twoPointersMade: "Two Pointers Made",
+    twoPointersAttempted: "Two Pointers Attempted",
+    freeThrowsMade: "Free Throws Made",
+    freeThrowsAttempted: "Free Throws Attempted",
+    defensiveRebounds: "Defensive Rebounds",
+    offensiveRebounds: "Offensive Rebounds",
+  },
+  football: {
+    passing_yards: "Pass Yards",
+    passing_touchdowns: "Pass TDs",
+    passing_attempts: "Pass Attempts",
+    passing_completions: "Pass Completions",
+    passing_interceptions: "INT",
+    passing_longestCompletion: "Longest Completion",
+    "passing+rushing_yards": "Pass+Rush Yds",
+    rushing_yards: "Rush Yards",
+    rushing_attempts: "Rush Attempts",
+    rushing_longestRush: "Longest Rush",
+    "rushing+receiving_yards": "Rush+Rec Yds",
+    receiving_yards: "Receiving Yards",
+    receiving_receptions: "Receptions",
+    receiving_targets: "Rec Targets",
+    receiving_longestReception: "Longest Reception",
+    touchdowns: "Anytime TDs",
+    fieldGoals_made: "FG Made",
+    kicking_totalPoints: "Kicking Points",
+    punting_numPunts: "Punts",
+    defense_combinedTackles: "Tackles+Ast",
+    defense_sacks: "Sacks",
+  },
+  hockey: {
+    // SportsGameOdds counts a hockey goal as a "point" and goals+assists as points.
+    points: "Goals",
+    "goals+assists": "Points",
+    assists: "Assists",
+    shots_onGoal: "Shots On Goal",
+    blocks: "Blocked Shots",
+    hits: "Hits",
+    faceOffs_won: "Faceoffs Won",
+    goalie_saves: "Goalie Saves",
+    goalie_goalsAgainst: "Goals Allowed",
+    "powerPlay_goals+assists": "Power Play Points",
+  },
+};
+
+/** OddsPapi market types (full game, overtime included) to PrizePicks stat names. */
+const ODDSPAPI_STATS: Record<Sport, Record<string, string>> = {
+  basketball: {
+    "playertotals-points": "Points",
+    "playertotals-rebounds": "Rebounds",
+    "playertotals-assists": "Assists",
+    "playertotals-3pointers": "3-PT Made",
+    "playertotals-ptsassreb": "Pts+Rebs+Asts",
+    "playertotals-ptsreb": "Pts+Rebs",
+    "playertotals-ptsass": "Pts+Asts",
+    "playertotals-assreb": "Rebs+Asts",
+    "playertotals-steals": "Steals",
+    "playertotals-blocks": "Blocked Shots",
+    "playertotals-turnovers": "Turnovers",
+    "playertotals-stlblo": "Blks+Stls",
+  },
+  football: {
+    "playertotals-passyards": "Pass Yards",
+    "playertotals-rushyards": "Rush Yards",
+    "playertotals-receivingyards": "Receiving Yards",
+    "playertotals-receptions": "Receptions",
+    "playertotals-tdpasses": "Pass TDs",
+    "playertotals-passattempts": "Pass Attempts",
+    "playertotals-passcompletions": "Pass Completions",
+    "playertotals-interceptions": "INT",
+    "playertotals-interceptionsthrown": "INT",
+    "playertotals-longestpasscomp": "Longest Completion",
+    "playertotals-rushattempts": "Rush Attempts",
+    "playertotals-longestrushyards": "Longest Rush",
+    "playertotals-longestreception": "Longest Reception",
+    "playertotals-fieldgoals": "FG Made",
+    "playertotals-kickingpoints": "Kicking Points",
+    "playertotals-rushrec": "Rush+Rec Yds",
+    "playertotals-td": "Anytime TDs",
+    "playertotals-tacass": "Tackles+Ast",
+    "playertotals-sacks": "Sacks",
+  },
+  hockey: {
+    "playertotals-shotsongoal": "Shots On Goal",
+    "playertotals-goals": "Goals",
+    "playertotals-points": "Points",
+    "playertotals-assists": "Assists",
+    "playertotals-blocks": "Blocked Shots",
+    "playertotals-saves": "Goalie Saves",
+    "playertotals-goalsagainst": "Goals Allowed",
+    "playertotals-powerplaypoints": "Power Play Points",
+  },
+};
+
+/** OddsPapi's full-game periods: "result" (overtime included, per its market names), and hockey's explicit one. */
+const ODDSPAPI_PERIODS = new Set(["result", "fulltime+overtime"]);
+
+const SPORT_IDS: Record<number, Sport> = { 11: "basketball", 14: "football", 15: "hockey" };
+
+/** SportsGameOdds odd ids to ask for: the over (or yes) side of every mapped stat; the opposing side comes with it. */
+export function sgoOddIds(sport: Sport): string[] {
+  return Object.keys(SGO_STATS[sport]).flatMap((stat) => [`${stat}-PLAYER_ID-game-ou-over`, `${stat}-PLAYER_ID-game-yn-yes`]);
+}
+
+// ---------------------------------------------------------------------------
+// Matching keys.
+
+const SUFFIX = /\b(jr|sr|ii|iii|iv|v)\b/g;
+
+/** A player's name as a key: accents, punctuation, suffixes and spaced initials ("C.J." / "CJ") ignored. */
+export function playerKey(name: string): string {
+  const words = normName(name).replace(SUFFIX, " ").split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  let initial = false;
+  for (const w of words) {
+    // Initials written apart ("c j stroud") join up ("cj stroud").
+    if (w.length === 1 && initial) out[out.length - 1] += w;
+    else out.push(w);
+    initial = w.length === 1;
+  }
+  return out.join(" ");
+}
+
+export function extraKey(league: string, player: string, stat: string): string {
+  return `${league.toUpperCase()}|${playerKey(player)}|${canonStatKey(stat)}`;
+}
+
+/** OddsPapi writes "Last, First". */
+export function flipName(name: string): string {
+  const i = name.indexOf(",");
+  return i < 0 ? name.trim() : `${name.slice(i + 1).trim()} ${name.slice(0, i).trim()}`.trim();
+}
+
+// ---------------------------------------------------------------------------
+// SportsGameOdds events to props.
+
+interface SgoBookOdds {
+  odds?: string;
+  overUnder?: string;
+  available?: boolean;
+  lastUpdatedAt?: string;
+}
+interface SgoOdd {
+  oddID?: string;
+  opposingOddID?: string;
+  statID?: string;
+  periodID?: string;
+  betTypeID?: string;
+  sideID?: string;
+  playerID?: string;
+  byBookmaker?: Record<string, SgoBookOdds>;
+}
+interface SgoEvent {
+  status?: { startsAt?: string; started?: boolean; cancelled?: boolean; ended?: boolean };
+  players?: Record<string, { name?: string; firstName?: string; lastName?: string }>;
+  odds?: Record<string, SgoOdd>;
+}
+
+const decimalOf = (american: string | undefined): number | null => {
+  const a = Number(american);
+  if (!Number.isFinite(a) || a === 0) return null;
+  const d = americanToDecimal(a);
+  return Number.isFinite(d) && d > 1 ? d : null;
+};
+
+const later = (a: string | null | undefined, b: string | null | undefined): string | null =>
+  !a ? (b ?? null) : !b ? a : a > b ? a : b;
+
+/** Player props in one SportsGameOdds event: full game, both sides from the same book at the same number. */
+export function sgoEventProps(raw: unknown, league: string, sport: Sport): ExtraProp[] {
+  const ev = raw as SgoEvent;
+  if (!ev || typeof ev !== "object" || ev.status?.cancelled || ev.status?.started || ev.status?.ended) return [];
+  const stats = SGO_STATS[sport];
+  const books = new Set<string>(SGO_BOOKS);
+  const odds = ev.odds ?? {};
+  const props = new Map<string, ExtraProp>();
+  for (const odd of Object.values(odds)) {
+    if (!odd?.playerID || odd.periodID !== "game" || !odd.statID) continue;
+    const ou = odd.betTypeID === "ou" && odd.sideID === "over";
+    const yn = odd.betTypeID === "yn" && odd.sideID === "yes";
+    if (!ou && !yn) continue;
+    const name = stats[odd.statID];
+    if (!name) continue;
+    const opposingId = odd.opposingOddID ?? odd.oddID?.replace(ou ? /-over$/ : /-yes$/, ou ? "-under" : "-no");
+    const opposing = opposingId ? odds[opposingId] : undefined;
+    const p = ev.players?.[odd.playerID];
+    const player = p?.name ?? [p?.firstName, p?.lastName].filter(Boolean).join(" ");
+    if (!player || !opposing) continue;
+    const stat = canonStatKey(name);
+    for (const [book, o] of Object.entries(odd.byBookmaker ?? {})) {
+      if (!books.has(book)) continue;
+      const u = opposing.byBookmaker?.[book];
+      if (!u || o.available === false || u.available === false) continue;
+      // "Any goals: yes" is over 0.5. Both sides of an over/under must be at the same number.
+      const line = yn ? 0.5 : Number(o.overUnder);
+      if (!Number.isFinite(line) || (ou && Number(u.overUnder) !== line)) continue;
+      const over = decimalOf(o.odds);
+      const under = decimalOf(u.odds);
+      if (over == null || under == null) continue;
+      const k = `${odd.playerID}|${stat}`;
+      const prop = props.get(k) ?? { league, player, stat, startsAt: ev.status?.startsAt ?? null, prices: [] };
+      if (!prop.prices.some((x) => x.book === book && x.line === line)) {
+        prop.prices.push({ book, line, over, under, changedAt: later(o.lastUpdatedAt, u.lastUpdatedAt) });
+      }
+      props.set(k, prop);
+    }
+  }
+  return [...props.values()];
+}
+
+// ---------------------------------------------------------------------------
+// OddsPapi fixtures to props.
+
+/** The slice of OddsPapi's market list the desk reads: id → type, number and which outcome is over. */
+export interface OddsPapiCatalogue {
+  /** The highest market id listed. Ids only grow, so a higher one is a market added since. */
+  maxId: number;
+  markets: Record<string, { type: string; line: number; sport: number; sides: Record<string, Side> }>;
+}
+
+interface OpMarketEntry {
+  marketId?: number;
+  marketType?: string;
+  playerProp?: boolean;
+  sportId?: number;
+  handicap?: number;
+  period?: string;
+  outcomes?: { outcomeId?: number; outcomeName?: string }[];
+}
+
+/** Keeps only full-game player props the desk maps, from OddsPapi's full market list. */
+export function compactCatalogue(raw: unknown): OddsPapiCatalogue {
+  const out: OddsPapiCatalogue = { maxId: 0, markets: {} };
+  if (!Array.isArray(raw)) return out;
+  for (const m of raw as OpMarketEntry[]) {
+    if (typeof m?.marketId === "number" && m.marketId > out.maxId) out.maxId = m.marketId;
+    const sport = SPORT_IDS[m?.sportId ?? -1];
+    if (!sport || !m.playerProp || !m.marketType || !ODDSPAPI_PERIODS.has(m.period ?? "") || m.marketId == null) continue;
+    if (!ODDSPAPI_STATS[sport][m.marketType] || typeof m.handicap !== "number") continue;
+    const sides: Record<string, Side> = {};
+    for (const o of m.outcomes ?? []) {
+      const n = (o.outcomeName ?? "").toLowerCase();
+      if (o.outcomeId == null) continue;
+      if (n === "over") sides[String(o.outcomeId)] = "over";
+      else if (n === "under") sides[String(o.outcomeId)] = "under";
+    }
+    if (Object.keys(sides).length !== 2) continue;
+    out.markets[String(m.marketId)] = { type: m.marketType, line: m.handicap, sport: m.sportId!, sides };
+  }
+  return out;
+}
+
+interface OpPlayerPrice {
+  active?: boolean;
+  playerName?: string;
+  price?: number;
+  changedAt?: string;
+}
+interface OpFixture {
+  tournamentId?: number;
+  startTime?: string;
+  statusId?: number;
+  bookmakerOdds?: Record<
+    string,
+    {
+      bookmakerIsActive?: boolean;
+      suspended?: boolean;
+      markets?: Record<string, { marketActive?: boolean; outcomes?: Record<string, { players?: Record<string, OpPlayerPrice> }> }>;
+    }
+  >;
+}
+
+export interface OddsPapiParse {
+  props: ExtraProp[];
+  /** Markets newer than the catalogue: it's out of date. */
+  newMarkets: number;
+}
+
+/** Player props for one book across OddsPapi fixtures (one odds-by-tournaments answer). */
+export function oddsPapiProps(raw: unknown, catalogue: OddsPapiCatalogue, book: string, now: number): OddsPapiParse {
+  const leagueOf = new Map<number, (typeof ODDSPAPI_TOURNAMENTS)[number]>(ODDSPAPI_TOURNAMENTS.map((t) => [t.id, t]));
+  const props = new Map<string, ExtraProp>();
+  let newMarkets = 0;
+  for (const f of Array.isArray(raw) ? (raw as OpFixture[]) : []) {
+    const t = leagueOf.get(f?.tournamentId ?? -1);
+    const start = Date.parse(f?.startTime ?? "");
+    if (!t || !Number.isFinite(start) || start <= now) continue;
+    const bm = f.bookmakerOdds?.[book];
+    if (!bm || bm.bookmakerIsActive === false || bm.suspended) continue;
+    for (const [marketId, m] of Object.entries(bm.markets ?? {})) {
+      const c = catalogue.markets[marketId];
+      if (!c) {
+        // Most markets aren't player props the desk maps; only ids past the list's end are new.
+        if (Number(marketId) > catalogue.maxId) newMarkets += 1;
+        continue;
+      }
+      const stat = SPORT_IDS[c.sport] === t.sport ? ODDSPAPI_STATS[t.sport][c.type] : undefined;
+      if (!stat || m.marketActive === false) continue;
+      const sides = new Map<string, { name: string; over?: OpPlayerPrice; under?: OpPlayerPrice }>();
+      for (const [outcomeId, o] of Object.entries(m.outcomes ?? {})) {
+        const side = c.sides[outcomeId];
+        if (!side) continue;
+        for (const [playerId, p] of Object.entries(o.players ?? {})) {
+          if (playerId === "0" || p.active === false || !p.playerName) continue;
+          const s = sides.get(playerId) ?? { name: p.playerName };
+          s[side] = p;
+          sides.set(playerId, s);
+        }
+      }
+      for (const [playerId, s] of sides) {
+        const over = s.over?.price;
+        const under = s.under?.price;
+        if (!(typeof over === "number" && over > 1 && typeof under === "number" && under > 1)) continue;
+        const player = flipName(s.name);
+        const k = `${f.startTime}|${playerId}|${stat}`;
+        const prop = props.get(k) ?? { league: t.league, player, stat: canonStatKey(stat), startsAt: f.startTime ?? null, prices: [] };
+        // Hockey lists some props under two full-game periods; they're the same market.
+        if (prop.prices.some((x) => x.book === book && x.line === c.line)) continue;
+        prop.prices.push({ book, line: c.line, over, under, changedAt: later(s.over?.changedAt, s.under?.changedAt) });
+        props.set(k, prop);
+      }
+    }
+  }
+  return { props: [...props.values()], newMarkets };
+}
+
+// ---------------------------------------------------------------------------
+// Finding prices for a PrizePicks line.
+
+/**
+ * How long a read stays usable: a third of the time left before the game, between
+ * 30 minutes and 3 hours. Morning prices for a night game hold; close to the start they don't.
+ */
+export function usableFor(fetchedAt: number, startsAt: number | null): number {
+  const left = startsAt != null && Number.isFinite(startsAt) ? startsAt - fetchedAt : Infinity;
+  return Math.min(3 * 3600_000, Math.max(30 * 60_000, left / 3));
+}
+
+export type ExtraIndex = Map<string, { startsAt: string | null; prices: SourcedPrice[] }[]>;
+
+/** Prices by player and stat, dropping reads too old to use and games already under way. */
+export function indexFeeds(feeds: ExtraFeed[], now: number): ExtraIndex {
+  const index: ExtraIndex = new Map();
+  for (const f of feeds) {
+    const read = Date.parse(f.fetchedAt);
+    if (!Number.isFinite(read) || read > now + 60_000) continue;
+    for (const p of f.props) {
+      const start = Date.parse(p.startsAt ?? "");
+      if (Number.isFinite(start) && start <= now) continue;
+      if (now - read > usableFor(read, Number.isFinite(start) ? start : null)) continue;
+      const k = extraKey(p.league, p.player, p.stat);
+      const list = index.get(k) ?? [];
+      list.push({ startsAt: p.startsAt, prices: p.prices.map((x) => ({ ...x, source: f.source, fetchedAt: f.fetchedAt })) });
+      index.set(k, list);
+    }
+  }
+  return index;
+}
+
+/** Reads within this of a line's start time are the same game. */
+const SAME_GAME_MS = 4 * 3600_000;
+
+/** Every usable price for one PrizePicks line's player, stat and game: one per book and number, the newest read. */
+export function findPrices(
+  index: ExtraIndex,
+  line: { league: string; player: string; stat: string; startsAt: string | null },
+): SourcedPrice[] {
+  const list = index.get(extraKey(line.league, line.player, line.stat));
+  if (!list?.length) return [];
+  const t = Date.parse(line.startsAt ?? "");
+  let hits = list;
+  if (Number.isFinite(t)) {
+    hits = list.filter((e) => {
+      const s = Date.parse(e.startsAt ?? "");
+      return Number.isFinite(s) && Math.abs(s - t) <= SAME_GAME_MS;
+    });
+  } else {
+    // No start time on the line: only safe when every read is of one game.
+    const starts = list.map((e) => Date.parse(e.startsAt ?? "")).filter(Number.isFinite);
+    if (starts.length !== list.length || Math.max(...starts) - Math.min(...starts) > SAME_GAME_MS) return [];
+  }
+  const best = new Map<string, SourcedPrice>();
+  for (const e of hits) {
+    for (const p of e.prices) {
+      const k = `${p.book}|${p.line}`;
+      const prev = best.get(k);
+      if (!prev || p.fetchedAt > prev.fetchedAt) best.set(k, p);
+    }
+  }
+  return [...best.values()];
+}
+
+/** Prices as board quotes, both sides. The time is when the book last changed the price. */
+export function toQuotes(prices: SourcedPrice[], ppLine: number): Quote[] {
+  const out: Quote[] = [];
+  for (const p of prices) {
+    for (const side of ["over", "under"] as const) {
+      const decimal = side === "over" ? p.over : p.under;
+      out.push({
+        book: p.book,
+        side,
+        line: p.line,
+        sameLine: p.line === ppLine,
+        american: decimalToAmerican(decimal),
+        decimal,
+        contract: null,
+        implied: 1 / decimal,
+        stale: false,
+        observedAt: p.changedAt ?? p.fetchedAt,
+        via: p.source,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * A board row with the extra books' prices added to its quotes. A book the API already
+ * quotes for the row (FanDuel, say) keeps the API's quotes, so none counts twice.
+ */
+export function withExtraQuotes(row: PropRow, prices: SourcedPrice[]): PropRow {
+  const have = new Set<string>(row.quotes.map((q) => q.book));
+  const add = prices.filter((p) => !have.has(p.book));
+  return add.length ? { ...row, quotes: [...row.quotes, ...toQuotes(add, row.line)] } : row;
+}
+
+/** Book weights and de-vig method: the desk's settings (synced from your devices), or the defaults. */
+export interface BlendOptions {
+  weights?: Record<string, number>;
+  method?: DevigMethod;
+}
+
+/** No-vig chance of More at exactly `line` from these prices (no interpolation), leaving out `exclude` books. */
+export function extraFair(
+  prices: SourcedPrice[],
+  line: number,
+  exclude: ReadonlySet<string> = new Set(),
+  opts: BlendOptions = {},
+): FairEstimate | null {
+  const usable = prices.filter((p) => p.line === line && !exclude.has(p.book));
+  if (usable.length === 0) return null;
+  const points = fairPoints(toQuotes(usable, line), {
+    method: opts.method ?? DEFAULT_SETTINGS.devigMethod,
+    weights: opts.weights ?? DEFAULT_SETTINGS.bookWeights,
+    includeStale: true,
+    allowInterpolation: false,
+  });
+  return fairAtLine(points, line, { allowInterpolation: false });
+}
+
+/**
+ * A cheat-sheet line priced with the extra books too. The sheet's chance and the
+ * extra books' are averaged in log-odds, each weighted by its books' weights; books
+ * the sheet already used are left out of the extra side so none counts twice. A
+ * standard line takes the side the combined price favours. A line the sheet left
+ * unpriced (or whose books all have weight 0) is priced by the extra books alone and
+ * carries their (older) read time.
+ */
+export function withExtraBooks(row: CheatRow, prices: SourcedPrice[], opts: BlendOptions = {}): CheatRow {
+  const weights: Record<string, number> = opts.weights ?? DEFAULT_SETTINGS.bookWeights;
+  const est = extraFair(prices, row.line, new Set(row.books), opts);
+  if (!est) return row;
+  const used = prices.filter((p) => p.line === row.line && est.books.includes(p.book));
+  const extraAsOf = used.map((p) => p.fetchedAt).sort()[0]!;
+  const wExtra = est.sources.reduce((s, p) => s + p.weight, 0);
+
+  let over: number;
+  let books: string[];
+  // A sheet price with no books named still counts, as one book.
+  const wSheet = row.books.length ? row.books.reduce((s, b) => s + (weights[b] ?? 1), 0) : 1;
+  const sheetCounts = row.fair != null && wSheet > 0;
+  if (sheetCounts) {
+    const sheetOver = row.side === "over" ? row.fair! : 1 - row.fair!;
+    over = invLogit((wSheet * logit(sheetOver) + wExtra * logit(est.over)) / (wSheet + wExtra));
+    books = [...row.books, ...est.books];
+  } else {
+    over = est.over;
+    books = est.books;
+  }
+
+  // Goblins and demons only take More; a standard line shows the side the market favours.
+  const side: Side = row.tier === "standard" ? (over >= 0.5 ? "over" : "under") : row.side;
+  const flipped = side !== row.side;
+  const chance = (pOver: number) => (side === "over" ? pOver : 1 - pOver);
+  return {
+    ...row,
+    side,
+    fair: chance(over),
+    books,
+    lastHits: flipped && row.lastGames != null && row.lastHits != null ? row.lastGames - row.lastHits : row.lastHits,
+    sheetFair: row.fair == null ? null : flipped ? 1 - row.fair : row.fair,
+    extra: { fair: chance(est.over), books: est.books, asOf: extraAsOf },
+    ...(sheetCounts ? {} : { pricesAsOf: extraAsOf }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Budgets: when to read again.
+
+export interface PaceInput {
+  now: number;
+  /** Last successful read, ms. */
+  fetchedAt: number | null;
+  /** Soonest game the desk has lines for in this league, ms. */
+  firstStart: number | null;
+  /** Units left this month above the reserve; null when unknown. */
+  remaining: number | null;
+  /** Units spent today (US Eastern day). */
+  spentToday: number;
+  /** When the month's allowance resets, ms. */
+  resetsAt: number;
+  /** Units one read is expected to cost. */
+  cost: number;
+}
+
+/** Never read one source more often than this. */
+export const MIN_GAP_MS = 20 * 60_000;
+
+/**
+ * When the next automatic read is due (ms), or null for none: nothing is coming up, or
+ * the month's or today's share of the allowance is spent. A read is due when the last one
+ * stops being usable for the soonest game; each day may spend what's left divided by the
+ * days left, so a quiet day leaves more for the rest of the month.
+ */
+export function nextReadAt(p: PaceInput): number | null {
+  if (p.firstStart == null || !(p.firstStart > p.now)) return null;
+  const cost = Math.max(1, p.cost);
+  if (p.remaining != null) {
+    if (p.remaining < cost) return null;
+    const daysLeft = Math.max(1, (p.resetsAt - p.now) / 86_400_000);
+    const today = (p.remaining + p.spentToday) / daysLeft;
+    if (p.spentToday + cost > today) return null;
+  }
+  if (p.fetchedAt == null) return p.now;
+  return p.fetchedAt + Math.max(MIN_GAP_MS, usableFor(p.fetchedAt, p.firstStart));
+}
+
+// ---------------------------------------------------------------------------
+// What the pages are told about the sources.
+
+/** The newest usable read across sources, for "extra books as of". */
+export function newestExtraRead(h: ExtraBooksHealth | null | undefined): string | null {
+  return (h?.sources ?? []).map((s) => s.fetchedAt).filter((t): t is string => Boolean(t)).sort().pop() ?? null;
+}

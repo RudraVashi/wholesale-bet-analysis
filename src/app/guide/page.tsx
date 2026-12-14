@@ -83,6 +83,7 @@ const PAGES: [string, string, string][] = [
   ["/slip", "Slip", "Price an entry before you play it, and see how it did after."],
   ["/pairs", "Same-game pairs", "Picks from one game that tend to hit together, and the payout that makes them worth it."],
   ["/ledger", "Ledger", "Every bet you log: profit, expected profit, and whether you beat the closing price."],
+  ["/track", "Track record", "Every line the cheat sheet priced, graded after the game: do the market's chances come true?"],
   ["/players", "Players", "Search anyone with a line up."],
   ["/esports", "Esports", "How CS2, Valorant and other esports lines move after PrizePicks posts them. No book prices these."],
   ["/calc", "Calculators", "Odds, break-even and parlay math."],
@@ -172,6 +173,15 @@ export default function GuidePage() {
             marked <span className="text-[var(--fg)]">free</span> (the cheat sheet, history, results, game lines) costs nothing.
           </p>
           <p>Book prices on the free plan run 5 to 10 minutes behind, and every price shows how old it is.</p>
+          <p>
+            Two optional free keys add more books to the same lines: six US sportsbooks and Pinnacle, the sharpest. They have their own monthly
+            allowances, which the desk paces for you; the <span className="text-[var(--fg)]">+7 books</span> marker next to the prices shows when they
+            were read, and{" "}
+            <Link className="link" href="/settings">
+              Settings
+            </Link>{" "}
+            shows what&apos;s left. More books agreeing makes a chance more trustworthy, but books copy each other, so seven aren&apos;t seven opinions.
+          </p>
         </CardBody>
       </Card>
 

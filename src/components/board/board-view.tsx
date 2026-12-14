@@ -17,6 +17,7 @@ import { StatTile } from "@/components/ui/stat-tile";
 import { BestEntry } from "@/components/board/best-entry";
 import { usePickCandidates } from "@/lib/client/candidates";
 import { StatusPill } from "@/components/ui/status";
+import { ExtraBooksPill } from "@/components/board/extra-books-pill";
 import {
   newId,
   readBoard,
@@ -297,6 +298,7 @@ export function BoardView() {
           label={`Book prices as of ${health?.pricesAsOf ? `${clock(health.pricesAsOf)} (${ago(priceAge)})` : "—"}`}
           title={health?.delaySeconds ? `${health.plan ?? ""} plan: prices run ${health.delaySeconds / 60}+ minutes behind real time` : undefined}
         />
+        <ExtraBooksPill health={payload?.books} now={now} />
         {health?.nextUpdateAt ? (
           <span className="text-[var(--fg-muted)]">
             Next price update <span className="num text-[var(--fg)]">{nextDue ? `in ${until(health.nextUpdateAt, now)}` : "available"}</span>

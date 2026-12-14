@@ -17,6 +17,10 @@ export async function readSynced(): Promise<Partial<Record<SyncKey, SyncItem>>> 
   return out;
 }
 
+export async function readSyncedItem(key: SyncKey): Promise<SyncItem | null> {
+  return readJson<SyncItem>(fileKey(key));
+}
+
 // One save at a time per item, so two quick saves can't both claim the same version.
 const queues = new Map<SyncKey, Promise<unknown>>();
 

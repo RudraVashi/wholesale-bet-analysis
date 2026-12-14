@@ -1,6 +1,6 @@
 "use client";
 
-import { BookA, Calculator, Compass, Ellipsis, Gamepad2, Ghost, LayoutList, Link2, NotebookText, Settings, Swords, Ticket, UserSearch, type LucideIcon } from "lucide-react";
+import { BookA, Calculator, Compass, Ellipsis, Gamepad2, Ghost, LayoutList, Link2, NotebookText, Settings, Swords, Target, Ticket, UserSearch, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -22,6 +22,7 @@ const NAV: NavItem[] = [
   { href: "/alts", label: "Goblins & demons", short: "Goblins", Icon: Ghost },
   { href: "/slip", label: "Slip", short: "Slip", Icon: Ticket },
   { href: "/ledger", label: "Ledger", short: "Ledger", Icon: NotebookText },
+  { href: "/track", label: "Track record", short: "Track", Icon: Target },
   { href: "/pairs", label: "Same-game pairs", short: "Pairs", Icon: Link2 },
   { href: "/players", label: "Players", short: "Players", Icon: UserSearch },
   { href: "/esports", label: "Esports", short: "Esports", Icon: Gamepad2 },
