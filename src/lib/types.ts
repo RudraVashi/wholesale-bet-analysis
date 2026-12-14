@@ -6,7 +6,18 @@
 
 export type Side = "over" | "under";
 export type Tier = "standard" | "goblin" | "demon" | "unknown";
-export type BookId = "fanduel" | "betrivers" | "novig" | "kalshi" | "polymarket";
+export type BookId =
+  | "fanduel"
+  | "betrivers"
+  | "novig"
+  | "kalshi"
+  | "polymarket"
+  | "pinnacle"
+  | "draftkings"
+  | "caesars"
+  | "betmgm"
+  | "espnbet"
+  | "bovada";
 export type VenueKind = "sportsbook" | "exchange";
 export type DevigMethod = "multiplicative" | "additive" | "power";
 
@@ -16,6 +27,13 @@ export const BOOKS: Record<BookId, { label: string; short: string; kind: VenueKi
   kalshi: { label: "Kalshi", short: "KAL", kind: "exchange" },
   polymarket: { label: "Polymarket", short: "PM", kind: "exchange" },
   betrivers: { label: "BetRivers", short: "BR", kind: "sportsbook" },
+  // Extra books: read from SportsGameOdds and OddsPapi when their keys are set.
+  pinnacle: { label: "Pinnacle", short: "PIN", kind: "sportsbook" },
+  draftkings: { label: "DraftKings", short: "DK", kind: "sportsbook" },
+  caesars: { label: "Caesars", short: "CZR", kind: "sportsbook" },
+  betmgm: { label: "BetMGM", short: "MGM", kind: "sportsbook" },
+  espnbet: { label: "ESPN BET", short: "ESPN", kind: "sportsbook" },
+  bovada: { label: "Bovada", short: "BOV", kind: "sportsbook" },
 };
 
 export function bookLabel(book: string): string {
@@ -42,6 +60,11 @@ export interface Quote {
   stale: boolean;
   /** When the API first saw this price at this value. */
   observedAt: string | null;
+  /**
+   * Set on prices from the extra books (read every 30 minutes to 3 hours, not live): they
+   * count toward fair value but aren't offered as straight bets.
+   */
+  via?: ExtraSource;
 }
 
 /** A PrizePicks projection with every matched venue price. */
@@ -117,6 +140,8 @@ export interface BoardPayload {
   fromCache: boolean;
   note?: string;
   error?: ApiErrorInfo;
+  /** Extra books added to the rows' quotes, when their keys are set. */
+  books?: ExtraBooksHealth;
 }
 
 export interface PayoutEntry {
@@ -159,6 +184,18 @@ export interface CheatRow {
   lastGames: number | null;
   /** Of those, games that beat the line on the side shown. */
   lastHits: number | null;
+  /**
+   * The first price the desk saved for this line (Track record), as the chance of `side`, and the
+   * price now on the same footing (`to`): both from the cheat sheet's own books, so extra books
+   * joining or dropping out never shows as a market move.
+   */
+  open?: { fair: number; at: string; to?: number };
+  /** The sheet's own chance of `side` before extra books joined; null when the sheet left it unpriced. Absent when no extra book priced it. */
+  sheetFair?: number | null;
+  /** What the extra books alone say, as the chance of `side`, and when the oldest of them was read. */
+  extra?: { fair: number; books: string[]; asOf: string } | null;
+  /** Set when the price is older than the sheet's: a line only the extra books priced. */
+  pricesAsOf?: string;
 }
 
 export interface CheatSheet {
@@ -175,6 +212,32 @@ export interface CheatSheetPayload {
   sheets: CheatSheet[];
   attribution: string;
   sourceUrl: string;
+  /** Extra books (SportsGameOdds, OddsPapi) folded into the prices, when their keys are set. */
+  books?: ExtraBooksHealth;
+}
+
+export type ExtraSource = "sgo" | "oddspapi";
+
+export interface ExtraSourceHealth {
+  source: ExtraSource;
+  label: string;
+  configured: boolean;
+  /** Last successful read of any league. */
+  fetchedAt: string | null;
+  leagues: { league: string; fetchedAt: string; props: number }[];
+  books: string[];
+  used: number | null;
+  limit: number | null;
+  unit: "objects" | "requests";
+  resetsAt: string | null;
+  /** Next automatic read, when one is planned. */
+  nextAt: string | null;
+  error: ApiErrorInfo | null;
+}
+
+export interface ExtraBooksHealth {
+  sources: ExtraSourceHealth[];
+  refreshing: boolean;
 }
 
 export interface LeagueCoverage {

@@ -6,6 +6,7 @@ import { EdgeBar } from "@/components/ui/edge-bar";
 import { ago, ageSeconds, american, americanFromDecimal, pct, signedPct } from "@/lib/format";
 import { dedupeQuotes } from "@/lib/pricing/fair";
 import type { PricedRow } from "@/lib/pricing/price-row";
+import { SOURCE_LABEL } from "@/lib/extra-books";
 import { bookLabel, isExchange } from "@/lib/types";
 
 /** Every price behind one projection, so a number can be checked by eye. */
@@ -36,7 +37,8 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
       />
       <div className="overflow-x-auto">
         <div className="mb-2 text-[12px] text-[var(--fg-muted)]">
-          Every matched price. EV uses a fair value built <em>without</em> that venue (leave-one-out), after fees.
+          Every matched price. EV uses a fair value built <em>without</em> that venue (leave-one-out), after fees. Prices marked SGO or
+          OddsPapi come from the extra books: they count toward fair value but get no EV, since they&apos;re read every 30 minutes to 3 hours.
         </div>
         <table className="desk-table">
           <thead>
@@ -59,6 +61,11 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
                   <td>
                     {bookLabel(q.book)}
                     {isExchange(q.book) ? <span className="ml-1 text-[10.5px] text-[var(--fg-dim)]">exch</span> : null}
+                    {q.via ? (
+                      <span className="ml-1 text-[10.5px] text-[var(--fg-dim)]" title={`Read from ${SOURCE_LABEL[q.via]}`}>
+                        {q.via === "sgo" ? "SGO" : "OddsPapi"}
+                      </span>
+                    ) : null}
                   </td>
                   <td>{q.side === "over" ? "Over" : "Under"}</td>
                   <td className="r num">
@@ -70,7 +77,13 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
                   </td>
                   <td className="r num">{o ? americanFromDecimal(o.netDecimal) : "—"}</td>
                   <td className="r num">{o ? pct(o.fair) : "—"}</td>
-                  <td className="r">{o ? <EdgeBar value={o.ev} scale={0.1} text={signedPct(o.ev)} /> : <span className="text-[var(--fg-dim)]">no fair</span>}</td>
+                  <td className="r">
+                    {o ? (
+                      <EdgeBar value={o.ev} scale={0.1} text={signedPct(o.ev)} />
+                    ) : (
+                      <span className="text-[var(--fg-dim)]">{q.via ? "fair only" : "no fair"}</span>
+                    )}
+                  </td>
                   <td className="text-[11.5px] text-[var(--fg-muted)]">
                     {q.stale ? <span className="text-[var(--fg)]">stale · </span> : null}
                     {ago(ageSeconds(q.observedAt, now))}

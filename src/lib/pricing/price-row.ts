@@ -58,6 +58,8 @@ function opportunitiesFor(
   const out: Opportunity[] = [];
   for (const q of dedupeQuotes(quotes)) {
     if (q.stale && !settings.includeStale) continue;
+    // Extra-book prices are read every 30 minutes to 3 hours: good for fair value, too old to bet into.
+    if (q.via) continue;
     const net = netDecimal(q, settings.fees);
     if (net == null) continue;
     // Leave-one-out: a venue's price is never judged against itself.

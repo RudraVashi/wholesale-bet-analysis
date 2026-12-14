@@ -43,6 +43,14 @@ export const DEFAULT_SETTINGS: DeskSettings = {
     kalshi: 1,
     polymarket: 1,
     betrivers: 0.75,
+    // Extra books. Pinnacle is the sharpest; DraftKings sets its own player-prop prices;
+    // the rest often follow the same feeds, so each counts for less.
+    pinnacle: 3,
+    draftkings: 2,
+    caesars: 1,
+    betmgm: 1,
+    espnbet: 1,
+    bovada: 0.75,
   },
   includeStale: false,
   allowInterpolation: true,

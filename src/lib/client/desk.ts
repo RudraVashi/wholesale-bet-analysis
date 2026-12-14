@@ -8,7 +8,7 @@ import type { GradeOutcome } from "@/lib/grade";
 import { withClose, withLocked, type PickRecord, type PickResult } from "@/lib/pick";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { DEFAULT_SETTINGS, mergeSettings, type DeskSettings } from "@/lib/settings";
-import type { BoardPayload, CheatSheetPayload, PayoutTable, Side, StatusPayload, Tier } from "@/lib/types";
+import type { BoardPayload, CheatSheetPayload, ExtraBooksHealth, PayoutTable, Side, StatusPayload, Tier } from "@/lib/types";
 
 const SETTINGS_KEY = "desk.settings.v1";
 const SLIP_KEY = "desk.slip.v1";
@@ -150,7 +150,65 @@ export function useCheatSheet() {
   useEffect(() => {
     void reload();
   }, [reload]);
+  // The server is reading the extra books after answering: ask again quietly once they're likely in (a few
+  // times at most). No spinner, and a failed try keeps what's shown.
+  const followUps = useRef(0);
+  useEffect(() => {
+    if (!data?.books?.refreshing) {
+      followUps.current = 0;
+      return;
+    }
+    if (followUps.current >= 6) return;
+    const t = setTimeout(async () => {
+      followUps.current += 1;
+      try {
+        const res = await fetch("/api/cheat-sheet", { cache: "no-store" });
+        if (!res.ok) return;
+        const next = (await res.json()) as CheatSheetPayload;
+        current.current = next;
+        setData(next);
+      } catch {
+        // Keep what's shown.
+      }
+    }, 15_000);
+    return () => clearTimeout(t);
+  }, [data]);
   return { data, loading, reload, lastCheck };
+}
+
+/**
+ * Extra books (SportsGameOdds, OddsPapi): how they stand (GET spends nothing) and "Read now",
+ * which spends from their free monthly allowances.
+ */
+export function useExtraBooks() {
+  const [health, setHealth] = useState<ExtraBooksHealth | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/books", { cache: "no-store" });
+      if (res.ok) setHealth((await res.json()) as ExtraBooksHealth);
+    } catch {
+      // Keep what's shown.
+    }
+  }, []);
+  const readNow = useCallback(async (): Promise<ExtraBooksHealth | null> => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/books", { method: "POST" });
+      if (!res.ok) return null;
+      const next = (await res.json()) as ExtraBooksHealth;
+      setHealth(next);
+      return next;
+    } catch {
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  return { health, busy, readNow, reload: load };
 }
 
 /** Game-winner prices for one league (Kalshi and Polymarket; free). */

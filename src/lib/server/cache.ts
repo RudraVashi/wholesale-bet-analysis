@@ -43,6 +43,32 @@ export async function writeJson<T>(key: string, data: T): Promise<void> {
   }
 }
 
+/**
+ * Runs `fn` only if no other request (in this process or another) holds `name`; returns null
+ * when one does. A lock older than `staleMs` is from a crashed run and is taken over.
+ */
+export async function withLock<T>(name: string, staleMs: number, fn: () => Promise<T>): Promise<T | null> {
+  await fs.mkdir(CACHE_DIR, { recursive: true });
+  const file = path.join(CACHE_DIR, `${name.replace(/[^a-zA-Z0-9._-]/g, "_")}.lock`);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const h = await fs.open(file, "wx");
+      await h.close();
+      try {
+        return await fn();
+      } finally {
+        await fs.rm(file, { force: true }).catch(() => undefined);
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      const st = await fs.stat(file).catch(() => null);
+      if (!st || Date.now() - st.mtimeMs <= staleMs) return null;
+      await fs.rm(file, { force: true }).catch(() => undefined);
+    }
+  }
+  return null;
+}
+
 export async function listKeys(prefix: string): Promise<string[]> {
   try {
     const files = await fs.readdir(CACHE_DIR);
@@ -56,14 +82,16 @@ export async function listKeys(prefix: string): Promise<string[]> {
 
 /**
  * Removes cached API answers. Keeps the credit ledger so the budget guard still knows what is left,
- * and the synced slip, bets and settings (sync-*), which are your data, not a cache.
+ * the synced slip, bets and settings (sync-*), the saved prices behind the Track record
+ * (track-*), which are your data, not a cache, and the extra books' reads (books-*), which
+ * come out of a monthly allowance and expire on their own.
  */
 export async function clearCache(keep: string[] = []): Promise<number> {
   let cleared = 0;
   try {
     for (const f of await fs.readdir(CACHE_DIR)) {
       if (!f.endsWith(".json")) continue;
-      if (keep.some((k) => f === `${k}.json`) || f.startsWith("sync-")) continue;
+      if (keep.some((k) => f === `${k}.json`) || f.startsWith("sync-") || f.startsWith("track-") || f.startsWith("books-")) continue;
       await fs.unlink(path.join(CACHE_DIR, f));
       cleared += 1;
     }

@@ -38,6 +38,14 @@ export interface PickCandidate {
   adjusted: boolean | null;
   lastGames: number | null;
   lastHits: number | null;
+  /**
+   * The first price the desk saved for this side (cheat sheet only) and the same footing now (`to`),
+   * both from the cheat sheet's own books, to show how the market moved.
+   */
+  open?: { fair: number; at: string; to?: number } | null;
+  /** Cheat-sheet lines: what the extra books alone say for this side, and the sheet's own chance before they joined. */
+  extra?: { fair: number; books: string[]; asOf: string } | null;
+  sheetFair?: number | null;
 }
 
 export function normName(s: string): string {
@@ -146,12 +154,16 @@ export function candidatesFromCheatSheet(sheet: CheatSheet): PickCandidate[] {
       gameKey: gameKey(r.team, r.opponent, r.startsAt, r.player),
       fair: r.fair,
       books: r.books,
-      pricesAsOf: sheet.pricesAsOf,
+      // A line only the extra books priced is as old as their read, not the sheet's.
+      pricesAsOf: r.pricesAsOf ?? sheet.pricesAsOf,
       source: "cheatsheet",
       rowId: null,
       adjusted: r.adjustedPayout,
       lastGames: r.lastGames,
       lastHits: r.lastHits,
+      open: r.open ?? null,
+      extra: r.extra ?? null,
+      sheetFair: r.sheetFair,
     });
   }
   return out;
@@ -178,6 +190,8 @@ export function mergeCandidates(lists: PickCandidate[][]): PickCandidate[] {
       adjusted: base.adjusted ?? other.adjusted,
       lastGames: base.lastGames ?? other.lastGames,
       lastHits: base.lastHits ?? other.lastHits,
+      // A board price and the cheat sheet's first price come from different methods, so only compare like with like.
+      open: base.source === "cheatsheet" ? (base.open ?? null) : null,
     });
   }
   return [...out.values()];

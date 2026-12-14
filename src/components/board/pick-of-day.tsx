@@ -2,6 +2,7 @@
 
 import { Check, ChevronDown, ChevronRight, Lock, Plus, RefreshCw, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { ExtraBooksPill } from "@/components/board/extra-books-pill";
 import { PlayerHistory } from "@/components/research/player-history";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ import {
   type PickResult,
 } from "@/lib/pick";
 import { findEntry } from "@/lib/pricing/pickem";
+import { MOVE_MIN } from "@/lib/track";
 import type { CheatSheetPayload, PayoutTable, Side } from "@/lib/types";
 import { bookLabel } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -201,6 +203,14 @@ export function PickOfDay({
   const isLean = shown ? kindOf(shown) === "lean" : false;
   const byKey = useMemo(() => new Map(candidates.map((c) => [c.key, c])), [candidates]);
   const live = shown ? byKey.get(shown.key) ?? null : null;
+  // How far the market moved on this side since the desk first saved the line, read from the cheat sheet's own books
+  // both times so extra books joining or dropping out never looks like a move.
+  const drift =
+    live?.open && live.source === "cheatsheet" ? { from: live.open.fair, to: live.open.to ?? live.fair, at: live.open.at } : null;
+  // What the extra books (SportsGameOdds, OddsPapi) added to this line's price.
+  const extra = live?.source === "cheatsheet" ? (live.extra ?? null) : null;
+  const sheetFair = extra ? (live?.sheetFair ?? null) : null;
+  const extraAge = extra && now ? ageSeconds(extra.asOf, now) : null;
   const livePartner = shown?.partner ? byKey.get(legKey(shown.partner)) ?? null : null;
   const opts = useMemo(() => ({ now, threshold, pairMultiplier: pairPayout }), [now, threshold, pairPayout]);
   const market = useMemo(() => (now ? marketSummary(candidates, opts) : null), [candidates, opts, now]);
@@ -309,6 +319,7 @@ export function PickOfDay({
             label={sheetAsOf ? `Prices ${ago(sheetAge)}` : cheatLoading ? "Loading prices" : "No prices"}
             title={sheetAsOf ? `Cheat-sheet prices as of ${clock(sheetAsOf)} (free plan: 5–10 min behind)` : undefined}
           />
+          <ExtraBooksPill health={cheat?.books} now={now} />
           <Button size="sm" variant="ghost" className="h-7 px-2 text-[11.5px]" disabled={cheatLoading} onClick={onReloadCheat}>
             <RefreshCw size={12} className={cheatLoading ? "animate-spin" : undefined} />
             Check again · free
@@ -415,6 +426,14 @@ export function PickOfDay({
                   <div className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-[var(--fg-dim)]">{isLean ? "Why this line" : "Why this pick"}</div>
                   <ul className="space-y-1 text-[12.5px] text-[var(--fg-muted)]">
                     <li>{books.length >= 2 ? `${listBooks(books)} agree on the price` : `Priced by ${listBooks(books)}`}</li>
+                    {extra && sheetFair != null && Math.abs(sheetFair - extra.fair) < 0.03 ? (
+                      <li>
+                        The extra books back the cheat sheet&apos;s:{" "}
+                        <span className="num">
+                          {pct(extra.fair)} vs {pct(sheetFair)}
+                        </span>
+                      </li>
+                    ) : null}
                     {live?.lastGames ? (
                       <li>
                         {lastName(shown.player)} went {sideWord(shown.side).toLowerCase()} {shown.line} in{" "}
@@ -425,6 +444,14 @@ export function PickOfDay({
                       </li>
                     ) : null}
                     {adjusted === false ? <li>Standard payout confirmed</li> : null}
+                    {drift && drift.to - drift.from >= MOVE_MIN ? (
+                      <li>
+                        The market moved toward this side since {timeOfDay(drift.at)}:{" "}
+                        <span className="num">
+                          {pct(drift.from)} → {pct(drift.to)}
+                        </span>
+                      </li>
+                    ) : null}
                     <li>
                       {isLean
                         ? active
@@ -451,6 +478,22 @@ export function PickOfDay({
                       <li>Starts soon: check injury and lineup news first.</li>
                     ) : null}
                     {priceAge != null && priceAge > 30 * 60 ? <li>Prices are from {ago(priceAge)}; lines move, so re-check.</li> : null}
+                    {extra && sheetFair != null && Math.abs(sheetFair - extra.fair) >= 0.05 ? (
+                      <li>
+                        The cheat sheet&apos;s books say <span className="num">{pct(sheetFair)}</span>; {extra.books.length} more say{" "}
+                        <span className="num">{pct(extra.fair)}</span>. The chance shown weighs them together.
+                      </li>
+                    ) : null}
+                    {extra && sheetFair == null ? <li>Only the extra books price this line; the free cheat sheet doesn&apos;t.</li> : null}
+                    {extraAge != null && extraAge > 60 * 60 ? <li>The extra books were read {ago(extraAge)}.</li> : null}
+                    {drift && drift.from - drift.to >= MOVE_MIN ? (
+                      <li>
+                        The market moved away from this side since {timeOfDay(drift.at)}:{" "}
+                        <span className="num">
+                          {pct(drift.from)} → {pct(drift.to)}
+                        </span>
+                      </li>
+                    ) : null}
                     {!live && !started ? <li>No longer on the board at this number (line moved or pulled).</li> : null}
                     <li>Even at {pct(fair, 0)}, it misses about {Math.round((1 - fair) * 10)} times in 10.</li>
                   </ul>
