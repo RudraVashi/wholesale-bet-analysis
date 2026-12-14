@@ -3,11 +3,13 @@
 import { Trash2, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { SlipResults } from "@/components/slip/slip-results";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EdgeBar } from "@/components/ui/edge-bar";
 import { Input } from "@/components/ui/input";
+import { ResultBadge } from "@/components/ui/result-badge";
 import { Select } from "@/components/ui/select";
 import { StatTile } from "@/components/ui/stat-tile";
 import { StatusPill } from "@/components/ui/status";
@@ -23,17 +25,94 @@ import {
   useStatus,
   type SlipLeg,
 } from "@/lib/client/desk";
+import { useLegGrades } from "@/lib/client/grade";
+import { useLimitCheck } from "@/lib/client/limits";
 import { useStored } from "@/lib/client/store";
 import { useNow } from "@/lib/client/use-now";
-import { buildEntry } from "@/lib/entry-builder";
+import { SameGameLinks } from "@/components/correlation/same-game-links";
+import { useCorrelatedHits, useLegCorrelations } from "@/lib/client/correlations";
+import { buildEntry, oneTeam } from "@/lib/entry-builder";
 import { money, pct, pts, signedPct, startTime } from "@/lib/format";
+import { entryExpectedReturn, type LegResult, type PropRef } from "@/lib/ledger";
 import { usableCandidates } from "@/lib/pick";
 import { sizeStake } from "@/lib/pricing/ev";
-import { entryKey, entryLabel, findEntry, rankEntries } from "@/lib/pricing/pickem";
+import { entryKey, entryLabel, findEntry, powerCheck, rankEntries } from "@/lib/pricing/pickem";
 import { priceRow, type PricedRow } from "@/lib/pricing/price-row";
+import { cn } from "@/lib/utils";
 
 const LEAGUE_KEY = "desk.league.v1";
 const DEFAULT_LEAGUE = "NBA";
+
+/**
+ * Odds-adjusted lines change what PrizePicks pays and the payouts aren't
+ * published, so the user types in what the app shows for a Power play and the
+ * desk says whether it's worth it.
+ */
+function PayoutCheck({
+  probs,
+  standard,
+  adjustedLegs,
+  allHit,
+}: {
+  probs: number[];
+  standard: number | null;
+  adjustedLegs: number;
+  /** Chance all legs hit, when same-game links change it. */
+  allHit?: number;
+}) {
+  const [raw, setRaw] = useState("");
+  const shown = raw.trim() === "" ? null : Number(raw.replace(/x$/i, ""));
+  const c = powerCheck(probs, shown != null && Number.isFinite(shown) ? shown : null, allHit);
+  const n = probs.length;
+  return (
+    <Card>
+      <CardHeader className="text-[13px] font-medium">Payout check · {n}-pick Power</CardHeader>
+      <CardBody className="space-y-2 text-[12.5px] text-[var(--fg-muted)]">
+        <p>
+          {adjustedLegs > 0
+            ? `${adjustedLegs} of these ${n} picks ${adjustedLegs === 1 ? "is" : "are"} odds-adjusted, so the app may pay less than the standard ${standard ?? "?"}×. `
+            : ""}
+          Build the same picks as a Power play in the PrizePicks app and type the payout it shows.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2">
+            <span>App pays</span>
+            <Input
+              className="h-8 w-[84px]"
+              inputMode="decimal"
+              placeholder={standard ? String(standard) : "3"}
+              value={raw}
+              onChange={(e) => setRaw(e.target.value)}
+              aria-label="Payout the PrizePicks app shows, as a multiplier"
+            />
+            <span>×</span>
+          </label>
+          <span>
+            All {n} hit{allHit != null ? " (with same-game links)" : ""}: <span className="num text-[var(--fg)]">{pct(c.pAll)}</span> · worth it at{" "}
+            <span className="num text-[var(--fg)]">{Number.isFinite(c.worthAt) ? c.worthAt.toFixed(2) : "—"}×</span> or more
+          </span>
+        </div>
+        {c.ev != null && shown != null ? (
+          <p role="status" className={cn("font-medium", c.ev > 0 ? "text-[var(--pos)]" : "text-[var(--neg)]")}>
+            At {shown}×: {signedPct(c.ev)} per $1.{" "}
+            {c.ev > 0 ? "Worth playing at the market's odds." : "Skip it: the payout is below what these chances need."}
+          </p>
+        ) : null}
+      </CardBody>
+    </Card>
+  );
+}
+
+/** Once every game has started, the pregame numbers fold away under the results. */
+function Pregame({ folded, children }: { folded: boolean; children: React.ReactNode }) {
+  if (!folded) return <>{children}</>;
+  return (
+    <details className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4 py-3">
+      <summary className="cursor-pointer text-[13px] text-[var(--fg-muted)]">Before the games: EV, entry types and stake</summary>
+      <div className="mt-3 space-y-4">{children}</div>
+    </details>
+  );
+}
 
 export function SlipView() {
   const { settings } = useSettings();
@@ -51,10 +130,18 @@ export function SlipView() {
   const [chosenEntry, setChosenEntry] = useState<string>("");
   const [flash, setFlash] = useState<string | null>(null);
   const now = useNow(30_000);
+  const okToLog = useLimitCheck();
   const cachedLeagues = useMemo(() => (status?.cachedLeagues ?? []).map((c) => c.league), [status]);
   // Every priced line the desk knows: saved boards plus the free cheat sheet.
   const lines = usePickCandidates({ cheat: cheat.data, settings, payouts, cachedLeagues, boardVersion: null, now });
   const byKey = useMemo(() => new Map(lines.candidates.map((c) => [c.key, c])), [lines.candidates]);
+  const byRow = useMemo(
+    () => new Map(lines.candidates.filter((c) => c.rowId).map((c) => [c.rowId as string, c])),
+    [lines.candidates],
+  );
+  /** Whether PrizePicks marks a slip leg's line odds-adjusted (unknown: null). */
+  const adjustedOf = (rowId: string) =>
+    (rowId.startsWith(SHEET_ROW) ? byKey.get(rowId.slice(SHEET_ROW.length)) : byRow.get(rowId))?.adjusted ?? null;
 
   const leaguesKey = useMemo(
     () => [...new Set([boardLeague, ...slip.legs.map((l) => l.league)])].sort().join(","),
@@ -80,6 +167,38 @@ export function SlipView() {
     };
   }, [leaguesKey, settings, payouts]);
 
+  // Once games start, each leg is graded from its box score (free).
+  const gradeReqs = useMemo(
+    () =>
+      slip.legs.map((l) => ({
+        id: l.id,
+        league: l.league,
+        player: l.player,
+        team: l.team,
+        opponent: l.opponent,
+        stat: l.stat,
+        line: l.line,
+        side: l.side,
+        startsAt: l.startsAt,
+      })),
+    [slip.legs],
+  );
+  const graded = useLegGrades(gradeReqs, now);
+  const isStarted = (l: SlipLeg) => now > 0 && Number.isFinite(Date.parse(l.startsAt ?? "")) && Date.parse(l.startsAt!) <= now;
+  const anyStarted = slip.legs.some(isStarted);
+  const allStarted = slip.legs.length > 0 && slip.legs.every(isStarted);
+  const loggedFromSlip = ledger.bets.some((b) => b.fromSlip?.some((id) => slip.legs.some((l) => l.id === id)));
+  const propOf = (l: SlipLeg): PropRef => ({
+    league: l.league,
+    player: l.player,
+    team: l.team,
+    opponent: l.opponent,
+    stat: l.stat,
+    line: l.line,
+    side: l.side,
+    startsAt: l.startsAt,
+  });
+
   const legs = slip.legs.map((leg) => {
     const pr = rowsById.get(leg.rowId);
     const sheet = leg.rowId.startsWith(SHEET_ROW) ? byKey.get(leg.rowId.slice(SHEET_ROW.length)) : undefined;
@@ -88,7 +207,10 @@ export function SlipView() {
     return { leg, pr, fair: live ?? leg.fairAtAdd, onBoard: live != null, source };
   });
   const probs = legs.map((l) => l.fair);
-  const ranked = probs.length >= 2 ? rankEntries(probs, payouts) : [];
+  // Legs that share a game (or a player) move together: price the entry with that.
+  const corr = useLegCorrelations(slip.legs);
+  const hits = useCorrelatedHits(probs, corr);
+  const ranked = probs.length >= 2 ? rankEntries(probs, payouts, hits) : [];
   const best = ranked[0] ?? null;
   const selected =
     ranked.find((r) => entryKey(r.entry) === chosenEntry) ?? best;
@@ -99,27 +221,30 @@ export function SlipView() {
 
   // Warnings that break the independence assumption or the payout table.
   const warnings: string[] = [];
-  const byFixture = new Map<string, SlipLeg[]>();
-  for (const { leg } of legs) {
-    if (leg.fixtureId) byFixture.set(leg.fixtureId, [...(byFixture.get(leg.fixtureId) ?? []), leg]);
+  for (const p of corr.pairs) {
+    if (p.est) continue;
+    warnings.push(
+      `${slip.legs[p.a]!.player} + ${slip.legs[p.b]!.player} share a game, but the desk can't measure how they move together (${p.missing?.toLowerCase()}), so the EV below treats them as unrelated and may be off.`,
+    );
   }
-  for (const group of byFixture.values()) {
-    if (group.length > 1) {
-      warnings.push(
-        `Same game: ${group.map((l) => l.player).join(" + ")}. Their outcomes are correlated, so the EV below (which assumes independence) is off in one direction or the other.`,
-      );
-    }
+  if (oneTeam(slip.legs)) {
+    warnings.push(`Every pick is on ${slip.legs[0]!.team}: PrizePicks needs picks from at least two teams, so it won't take this entry as is.`);
   }
   const players = legs.map((l) => l.leg.player);
   const dupes = players.filter((p, i) => players.indexOf(p) !== i);
-  if (dupes.length) warnings.push(`Two picks on ${[...new Set(dupes)].join(", ")}: PrizePicks normally refuses this.`);
+  if (dupes.length) {
+    warnings.push(
+      `Two picks on ${[...new Set(dupes)].join(", ")}: PrizePicks only takes this in some lineups (its Stacks allow up to three stats for one player). Their link is priced below.`,
+    );
+  }
   if (legs.some((l) => l.leg.tier !== "standard")) {
     warnings.push("Goblin/demon legs pay adjusted multipliers that PrizePicks does not publish; standard-payout EV here is not valid for them.");
   }
-  if (now && legs.some((l) => l.leg.startsAt && Date.parse(l.leg.startsAt) <= now)) {
+  const everyStarted = now > 0 && legs.length > 0 && legs.every((l) => l.leg.startsAt && Date.parse(l.leg.startsAt) <= now);
+  if (now && !everyStarted && legs.some((l) => l.leg.startsAt && Date.parse(l.leg.startsAt) <= now)) {
     warnings.push("A leg's game has started; pregame prices no longer apply.");
   }
-  if (legs.some((l) => !l.onBoard)) {
+  if (!everyStarted && legs.some((l) => !l.onBoard)) {
     warnings.push("Some legs are not on a saved board or the cheat sheet any more (pulled, moved or not refreshed); their fair value is from when you added them.");
   }
 
@@ -161,7 +286,7 @@ export function SlipView() {
   }
 
   function logEntry() {
-    if (!selected || !(stake > 0)) return;
+    if (!selected || !(stake > 0) || !okToLog()) return;
     ledger.add({
       id: newId("entry"),
       placedAt: new Date().toISOString(),
@@ -176,10 +301,40 @@ export function SlipView() {
         fair: l.fair,
         closingFair: null,
         result: "open",
+        prop: propOf(l.leg),
       })),
       result: "open",
+      fromSlip: slip.legs.map((l) => l.id),
     });
     setFlash(`Logged a ${entryLabel(selected.entry)} for ${money(stake)}. Enter it on PrizePicks yourself; nothing is placed from here.`);
+  }
+
+  /** A finished slip, logged with its results. */
+  function logResult(key: string, amount: number, results: LegResult[]) {
+    const entry = findEntry(payouts, key);
+    if (!entry) return;
+    const placed = slip.legs.map((l) => Date.parse(l.addedAt)).filter(Number.isFinite);
+    ledger.add({
+      id: newId("entry"),
+      placedAt: placed.length ? new Date(Math.max(...placed)).toISOString() : new Date().toISOString(),
+      kind: "pickem",
+      venue: "prizepicks",
+      label: `${entryLabel(entry)}: ${legs.map((l) => `${l.leg.player.split(" ").slice(-1)[0]} ${l.leg.side === "over" ? "o" : "u"}${l.leg.line}`).join(", ")}`,
+      stake: amount,
+      entryKey: key,
+      expectedReturn: entryExpectedReturn(legs.map((l) => l.leg.fairAtAdd), key, payouts) ?? undefined,
+      legs: legs.map((l, i) => ({
+        label: `${l.leg.player} ${l.leg.stat} ${l.leg.side === "over" ? "More" : "Less"} ${l.leg.line}`,
+        fair: l.leg.fairAtAdd,
+        closingFair: null,
+        result: results[i] ?? "open",
+        actual: graded.grades[l.leg.id]?.actual ?? null,
+        prop: propOf(l.leg),
+      })),
+      result: "open",
+      fromSlip: slip.legs.map((l) => l.id),
+    });
+    setFlash(`Logged the result to your ledger: ${money(amount)} on a ${entryLabel(entry)}.`);
   }
 
   const be = (key: string) => findEntry(payouts, key)?.breakEven ?? null;
@@ -190,7 +345,7 @@ export function SlipView() {
         <div>
           <h1 className="text-[18px] font-semibold">PrizePicks slip</h1>
           <p className="text-[12.5px] text-[var(--fg-muted)]">
-            Legs are re-priced from the cached board. EV is exact for independent legs under the official standard payout table.
+            Legs are re-priced from the cached board. EV uses the official standard payout table, and picks that share a game are priced with how they move together.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
@@ -261,7 +416,7 @@ export function SlipView() {
                   <th className="r">Fair at add</th>
                   <th className="r">Fair now</th>
                   <th className="r">Edge</th>
-                  <th>Status</th>
+                  <th>{anyStarted ? "Result" : "Status"}</th>
                   <th />
                 </tr>
               </thead>
@@ -279,6 +434,11 @@ export function SlipView() {
                       <td className="num whitespace-nowrap">
                         {leg.side === "over" ? "More" : "Less"} {leg.line} {leg.stat}
                         {leg.tier !== "standard" ? <Badge className="ml-1.5" tone="default">{leg.tier}</Badge> : null}
+                        {graded.grades[leg.id] ? (
+                          <div className="sm:hidden">
+                            <ResultBadge result={graded.grades[leg.id]!.result} actual={graded.grades[leg.id]!.actual} />
+                          </div>
+                        ) : null}
                       </td>
                       <td className="whitespace-nowrap text-[var(--fg-muted)]">{startTime(leg.startsAt)}</td>
                       <td className="r num">{pct(leg.fairAtAdd)}</td>
@@ -291,11 +451,17 @@ export function SlipView() {
                         )}
                       </td>
                       <td>
-                        <StatusPill
-                          state={source ? "fresh" : "warn"}
-                          label={source === "board" ? "On board" : source === "sheet" ? "Cheat sheet" : "Not found"}
-                          title={source === "sheet" ? "Priced from the free cheat sheet; enter it in the PrizePicks app by searching the player" : undefined}
-                        />
+                        {graded.grades[leg.id] ? (
+                          <ResultBadge result={graded.grades[leg.id]!.result} actual={graded.grades[leg.id]!.actual} title={graded.grades[leg.id]!.note} />
+                        ) : isStarted(leg) ? (
+                          <ResultBadge result="open" title={graded.notes[leg.id] ?? "Graded from the box score once the game is over"} />
+                        ) : (
+                          <StatusPill
+                            state={source ? "fresh" : "warn"}
+                            label={source === "board" ? "On board" : source === "sheet" ? "Cheat sheet" : "Not found"}
+                            title={source === "sheet" ? "Priced from the free cheat sheet; enter it in the PrizePicks app by searching the player" : undefined}
+                          />
+                        )}
                       </td>
                       <td>
                         <Button size="sm" variant="ghost" className="h-6 px-2" aria-label={`Remove ${leg.player}`} onClick={() => slip.remove(leg.id)}>
@@ -311,6 +477,26 @@ export function SlipView() {
         )}
       </Card>
 
+      {anyStarted ? (
+        <SlipResults
+          legs={slip.legs}
+          grades={graded.grades}
+          due={graded.due}
+          running={graded.running}
+          check={graded.check}
+          onCheck={graded.checkNow}
+          payouts={payouts}
+          now={now}
+          preferredEntry={chosenEntry || (selected ? entryKey(selected.entry) : null)}
+          logged={loggedFromSlip}
+          onLog={logResult}
+          onClearFinished={() => {
+            for (const l of slip.legs) if (graded.grades[l.id]) slip.remove(l.id);
+          }}
+          onClearAll={() => slip.clear()}
+        />
+      ) : null}
+
       {warnings.length ? (
         <ul className="space-y-1 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2 text-[12.5px]">
           {warnings.map((w) => (
@@ -323,7 +509,7 @@ export function SlipView() {
       ) : null}
 
       {ranked.length ? (
-        <>
+        <Pregame folded={allStarted}>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <StatTile hero label={`EV of ${selected ? entryLabel(selected.entry) : "entry"}`} value={signedPct(selected?.ev ?? null)} sub="Expected profit per $1 entered" />
             <StatTile label="Chance to profit" value={pct(selected?.pProfit ?? null)} sub={`All ${probs.length} hit: ${pct(selected?.pAll ?? null)}`} />
@@ -338,6 +524,19 @@ export function SlipView() {
               sub={best && best.ev <= 0 ? "No entry type is +EV with these legs" : "Highest EV for this many legs"}
             />
           </div>
+
+          <SameGameLinks
+            legs={legs.map((l) => ({ ...l.leg, fair: l.fair }))}
+            corr={corr}
+            allHit={hits ? hits[probs.length] : undefined}
+          />
+
+          <PayoutCheck
+            probs={probs}
+            standard={findEntry(payouts, `power-${probs.length}`)?.payouts.find((p) => p.hits === probs.length)?.multiplier ?? null}
+            adjustedLegs={legs.filter((l) => adjustedOf(l.leg.rowId) === true).length}
+            allHit={hits ? hits[probs.length] : undefined}
+          />
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
@@ -446,7 +645,7 @@ export function SlipView() {
               </Card>
             ) : null}
           </div>
-        </>
+        </Pregame>
       ) : slip.legs.length === 1 ? (
         <div className="text-[12.5px] text-[var(--fg-muted)]">Add at least one more leg to price an entry.</div>
       ) : null}

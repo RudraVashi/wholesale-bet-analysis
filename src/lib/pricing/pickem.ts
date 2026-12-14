@@ -68,8 +68,12 @@ export interface EntryEval {
   kelly: number;
 }
 
-export function evaluateEntry(probs: number[], entry: PayoutEntry): EntryEval {
-  const dist = hitDistribution(probs);
+/**
+ * Expected value of an entry. Pass `hits` (P(exactly k legs hit)) when the
+ * legs move together; without it the legs are treated as independent.
+ */
+export function evaluateEntry(probs: number[], entry: PayoutEntry, hits?: number[]): EntryEval {
+  const dist = hits && hits.length === probs.length + 1 ? hits : hitDistribution(probs);
   let expectedReturn = 0;
   let pProfit = 0;
   for (let k = 0; k < dist.length; k += 1) {
@@ -132,10 +136,34 @@ export function solveBreakEven(entry: PayoutEntry): number {
   return (lo + hi) / 2;
 }
 
-/** Every entry type for this many legs, best expected value first. */
-export function rankEntries(probs: number[], table: PayoutTable): EntryEval[] {
+/** Every entry type for this many legs, best expected value first (`hits` as in evaluateEntry). */
+export function rankEntries(probs: number[], table: PayoutTable, hits?: number[]): EntryEval[] {
   return table.entries
     .filter((e) => e.picks === probs.length)
-    .map((e) => evaluateEntry(probs, e))
+    .map((e) => evaluateEntry(probs, e, hits))
     .sort((a, b) => b.ev - a.ev);
+}
+
+export interface PowerCheck {
+  /** Chance every pick hits. */
+  pAll: number;
+  /** Smallest all-hit payout worth taking. */
+  worthAt: number;
+  /** Expected profit per $1 at the given payout, or null without one. */
+  ev: number | null;
+}
+
+/**
+ * A Power entry against the payout the app actually shows: odds-adjusted lines
+ * change it, and PrizePicks doesn't publish those numbers, so the user reads
+ * it off the app and the desk says whether it's worth it.
+ */
+export function powerCheck(probs: number[], shownPayout: number | null, allHit?: number): PowerCheck {
+  // Independent legs unless the caller knows better (legs that move together).
+  const pAll = allHit ?? probs.reduce((a, p) => a * p, 1);
+  return {
+    pAll,
+    worthAt: pAll > 0 ? 1 / pAll : Infinity,
+    ev: shownPayout != null && shownPayout > 0 ? pAll * shownPayout - 1 : null,
+  };
 }

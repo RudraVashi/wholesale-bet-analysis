@@ -105,3 +105,51 @@ export function playersOf(lines: AltLine[]): { name: string; team: string | null
   for (const l of lines) if (!seen.has(normName(l.player))) seen.set(normName(l.player), { name: l.player, team: l.team });
   return [...seen.values()];
 }
+
+// ---------------------------------------------------------------------------
+// Anchors: lines the books do price, for reading the market's view of an
+// alternate line nobody prices directly.
+
+export interface MarketAnchor {
+  line: number;
+  /** No-vig chance of More at that line. */
+  over: number;
+  books: string[];
+}
+
+export const anchorKey = (league: string, player: string, stat: string) => `${league}|${normName(player)}|${normName(stat)}`;
+
+/** Every priced line per league, player and stat, from saved boards (any tier) and the cheat sheet (either side). */
+export function marketAnchors(priced: PricedRow[], sheets: CheatSheet[]): Map<string, MarketAnchor[]> {
+  const out = new Map<string, MarketAnchor[]>();
+  const put = (k: string, a: MarketAnchor) => {
+    const list = out.get(k) ?? [];
+    // One anchor per line: the one more books agree on.
+    const i = list.findIndex((x) => x.line === a.line);
+    if (i < 0) list.push(a);
+    else if (a.books.length > list[i]!.books.length) list[i] = a;
+    out.set(k, list);
+  };
+  for (const p of priced) {
+    if (!p.fair || p.started) continue;
+    put(anchorKey(p.row.league, p.row.player, p.row.stat), { line: p.row.line, over: p.fair.over, books: p.fair.books });
+  }
+  for (const s of sheets) {
+    for (const r of s.rows) {
+      if (r.fair == null || !r.books.length) continue;
+      put(anchorKey(r.league, r.player, r.stat), { line: r.line, over: r.side === "over" ? r.fair : 1 - r.fair, books: r.books });
+    }
+  }
+  return out;
+}
+
+/**
+ * The anchor to read an alternate line from: two or more books if any, then
+ * the closest line (the shape assumption matters less over a short distance).
+ */
+export function bestAnchor(anchors: MarketAnchor[] | undefined, line: number): MarketAnchor | null {
+  if (!anchors?.length) return null;
+  const usable = anchors.filter((a) => a.line !== line && a.over > 0.03 && a.over < 0.97);
+  const pool = usable.some((a) => a.books.length >= 2) ? usable.filter((a) => a.books.length >= 2) : usable;
+  return [...pool].sort((a, b) => Math.abs(a.line - line) - Math.abs(b.line - line) || b.books.length - a.books.length)[0] ?? null;
+}

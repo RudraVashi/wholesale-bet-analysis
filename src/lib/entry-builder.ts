@@ -6,7 +6,9 @@ import type { PayoutEntry, PayoutTable } from "@/lib/types";
  * The best PrizePicks entry the priced lines can fill. Power and Flex payouts
  * only grow as legs get more likely, so the best N legs are the N most likely
  * ones: one per player, and by default one per game so legs don't move together.
- * Callers pass lines already checked for books, freshness and start time.
+ * PrizePicks needs picks from at least two teams, so the last pick never leaves
+ * the whole entry on one team. Callers pass lines already checked for books,
+ * freshness and start time.
  */
 
 export interface EntryLegInput {
@@ -15,6 +17,8 @@ export interface EntryLegInput {
   /** Same for every line in one game. */
   gameKey: string;
   fair: number;
+  /** The player's team, when known (an entry needs two teams). */
+  team?: string | null;
 }
 
 export interface BuiltLeg<T extends EntryLegInput> {
@@ -37,7 +41,13 @@ export interface BuildOptions {
   oneGamePerLeg: boolean;
 }
 
-/** Most likely first, one per player (and per game when asked). */
+/** Every leg on one known team. */
+export function oneTeam(legs: { team?: string | null }[]): boolean {
+  const first = legs[0]?.team?.toUpperCase();
+  return legs.length >= 2 && Boolean(first) && legs.every((l) => l.team?.toUpperCase() === first);
+}
+
+/** Most likely first, one per player (and per game when asked), from at least two teams. */
 export function rankLegs<T extends EntryLegInput>(cands: T[], opts: BuildOptions, limit = Infinity): T[] {
   const pool = [...cands].sort((a, b) => b.fair - a.fair);
   const out: T[] = [];
@@ -48,6 +58,7 @@ export function rankLegs<T extends EntryLegInput>(cands: T[], opts: BuildOptions
     const player = normName(c.player);
     if (players.has(player)) continue;
     if (opts.oneGamePerLeg && games.has(c.gameKey)) continue;
+    if (out.length === limit - 1 && oneTeam([...out, c])) continue;
     out.push(c);
     players.add(player);
     games.add(c.gameKey);

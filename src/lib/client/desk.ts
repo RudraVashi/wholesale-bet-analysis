@@ -5,7 +5,7 @@ import { useStored } from "@/lib/client/store";
 import type { GameBoardPayload, GameLeague, GameMarket, LegPick, TeamSide } from "@/lib/gamelines";
 import type { LedgerBet } from "@/lib/ledger";
 import type { GradeOutcome } from "@/lib/grade";
-import { withLocked, type PickRecord, type PickResult } from "@/lib/pick";
+import { withClose, withLocked, type PickRecord, type PickResult } from "@/lib/pick";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { DEFAULT_SETTINGS, mergeSettings, type DeskSettings } from "@/lib/settings";
 import type { BoardPayload, CheatSheetPayload, PayoutTable, Side, StatusPayload, Tier } from "@/lib/types";
@@ -300,7 +300,25 @@ export function usePickHistory() {
     },
     [setRecords],
   );
-  return { records, lock, grade, autoGrade, hydrated };
+  /** Notes the newest pre-game prices of records as their close (for "beat the market"). */
+  const noteClose = useCallback(
+    (updates: { id: string; fair: number; pricesAsOf: string | null }[], now: number) =>
+      setRecords((prev) => {
+        const byId = new Map(updates.map((u) => [u.id, u]));
+        let changed = false;
+        const next = prev.map((r) => {
+          const p = byId.get(r.id);
+          if (!p) return r;
+          const u = withClose(r, p.fair, p.pricesAsOf, now);
+          if (!u) return r;
+          changed = true;
+          return u;
+        });
+        return changed ? next : prev;
+      }),
+    [setRecords],
+  );
+  return { records, lock, grade, autoGrade, noteClose, hydrated };
 }
 
 /** Cached board for one league. Reading spends nothing. */

@@ -1,9 +1,10 @@
 "use client";
 
-import { BookA, Calculator, Ellipsis, Ghost, LayoutList, NotebookText, Settings, Swords, Ticket, type LucideIcon } from "lucide-react";
+import { BookA, Calculator, Compass, Ellipsis, Gamepad2, Ghost, LayoutList, Link2, NotebookText, Settings, Swords, Ticket, UserSearch, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { LimitBanner } from "@/components/layout/limit-banner";
 import { useSlip } from "@/lib/client/desk";
 import { useDeviceSync } from "@/lib/client/sync";
 import { cn } from "@/lib/utils";
@@ -21,7 +22,11 @@ const NAV: NavItem[] = [
   { href: "/alts", label: "Goblins & demons", short: "Goblins", Icon: Ghost },
   { href: "/slip", label: "Slip", short: "Slip", Icon: Ticket },
   { href: "/ledger", label: "Ledger", short: "Ledger", Icon: NotebookText },
+  { href: "/pairs", label: "Same-game pairs", short: "Pairs", Icon: Link2 },
+  { href: "/players", label: "Players", short: "Players", Icon: UserSearch },
+  { href: "/esports", label: "Esports", short: "Esports", Icon: Gamepad2 },
   { href: "/calc", label: "Calculators", short: "Calculators", Icon: Calculator },
+  { href: "/guide", label: "Guide", short: "Guide", Icon: Compass },
   { href: "/glossary", label: "Glossary", short: "Glossary", Icon: BookA },
   { href: "/settings", label: "Settings", short: "Settings", Icon: Settings },
 ];
@@ -85,7 +90,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
           ) : null}
         </div>
       </header>
-      <main className="mx-auto max-w-[1400px] px-3 py-4 sm:px-4 sm:py-5">{children}</main>
+      <main className="mx-auto max-w-[1400px] px-3 py-4 sm:px-4 sm:py-5">
+        <LimitBanner />
+        {children}
+      </main>
       <footer className="mx-auto max-w-[1400px] px-4 pb-8 text-[11px] leading-relaxed text-[var(--fg-dim)]">
         Research tool for your own decisions — not betting or financial advice; it places nothing. Prices come from{" "}
         <a className="link" href="https://prizepicksapi.com/?ref=attribution" target="_blank" rel="noreferrer">

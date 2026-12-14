@@ -11,11 +11,27 @@ import type { PayoutTable, Side } from "@/lib/types";
 export type BetResult = "open" | "won" | "lost" | "push" | "void";
 export type LegResult = "open" | "hit" | "miss" | "push" | "void";
 
+/** What a PrizePicks leg was, so the desk can grade it from the box score. */
+export interface PropRef {
+  league: string;
+  player: string;
+  team: string | null;
+  opponent: string | null;
+  stat: string;
+  line: number;
+  side: Side;
+  startsAt: string | null;
+}
+
 export interface LedgerLeg {
   label: string;
   fair: number;
   closingFair?: number | null;
   result: LegResult;
+  /** PrizePicks legs logged from the slip: graded automatically once the game is over. */
+  prop?: PropRef;
+  /** The player's number, once graded. */
+  actual?: number | null;
 }
 
 /** A game-line leg saved from the combo checker, so the desk can grade it from the final score. */
@@ -51,6 +67,8 @@ export interface LedgerBet {
   /** Total returned, stake included. Overrides the computed payout when set. */
   payoutOverride?: number | null;
   notes?: string;
+  /** Slip leg ids this entry was logged from, so the slip knows it's already in the ledger. */
+  fromSlip?: string[];
 }
 
 export function expectedProfit(bet: LedgerBet): number | null {
@@ -62,24 +80,64 @@ export function expectedProfit(bet: LedgerBet): number | null {
   return bet.stake * (bet.expectedReturn - 1);
 }
 
+export interface EntryPayout {
+  result: BetResult;
+  /** Total returned per $1 staked; null while a leg is open. */
+  multiplier: number | null;
+  hits: number;
+  /** Legs that count: pushed or voided legs drop out, shrinking the entry. */
+  counted: number;
+}
+
+/**
+ * What a PrizePicks entry pays from its leg results. A pushed or voided leg
+ * drops out and the entry pays as the smaller one (a 6-pick Flex with a void
+ * pays as a 5-pick Flex); under two legs left, the entry is refunded.
+ */
+export function entryPayout(results: LegResult[], entryKey: string, payouts: PayoutTable): EntryPayout {
+  const hits = results.filter((r) => r === "hit").length;
+  const counted = results.filter((r) => r === "hit" || r === "miss").length;
+  if (results.some((r) => r === "open")) return { result: "open", multiplier: null, hits, counted };
+  const [type] = entryKey.split("-");
+  if (counted < 2) return { result: "push", multiplier: 1, hits, counted };
+  const entry = findEntry(payouts, `${type}-${counted}`);
+  if (!entry) return { result: "push", multiplier: 1, hits, counted };
+  const m = entry.payouts.find((p) => p.hits === hits)?.multiplier ?? 0;
+  return { result: m > 1 ? "won" : m === 1 ? "push" : "lost", multiplier: m, hits, counted };
+}
+
 /** Pick'em result from leg results. Pushed or voided legs shrink the entry, as PrizePicks does. */
 export function pickemOutcome(
   bet: LedgerBet,
   payouts: PayoutTable,
 ): { result: BetResult; multiplier: number | null } {
-  const legs = bet.legs ?? [];
-  if (legs.some((l) => l.result === "open") || !bet.entryKey) {
-    return { result: "open", multiplier: null };
-  }
-  const live = legs.filter((l) => l.result === "hit" || l.result === "miss");
-  const hits = live.filter((l) => l.result === "hit").length;
-  const [type] = bet.entryKey.split("-");
-  if (live.length < 2) return { result: "push", multiplier: 1 };
-  const entry = findEntry(payouts, `${type}-${live.length}`);
-  if (!entry) return { result: "push", multiplier: 1 };
-  const m = entry.payouts.find((p) => p.hits === hits)?.multiplier ?? 0;
-  return { result: m > 1 ? "won" : m === 1 ? "push" : "lost", multiplier: m };
+  if (!bet.entryKey) return { result: "open", multiplier: null };
+  const { result, multiplier } = entryPayout((bet.legs ?? []).map((l) => l.result), bet.entryKey, payouts);
+  return { result, multiplier };
 }
+
+/** Open PrizePicks legs of a bet that can be graded from a box score. */
+export function gradableLegs(bet: LedgerBet): { index: number; prop: PropRef }[] {
+  if (bet.kind !== "pickem") return [];
+  return (bet.legs ?? []).flatMap((l, index) => (l.prop && l.result === "open" ? [{ index, prop: l.prop }] : []));
+}
+
+/** Leg results from grading, folded into a bet: null when nothing changed. */
+export function applyLegGrades(
+  bet: LedgerBet,
+  grades: Map<string, { result: LegResult | null; actual: number | null }>,
+): Partial<LedgerBet> | null {
+  let changed = false;
+  const legs = (bet.legs ?? []).map((l, i) => {
+    const g = grades.get(legGradeId(bet.id, i));
+    if (!g || g.result == null || l.result !== "open") return l;
+    changed = true;
+    return { ...l, result: g.result, actual: g.actual };
+  });
+  return changed ? { legs } : null;
+}
+
+export const legGradeId = (betId: string, index: number) => `${betId}#${index}`;
 
 export function settledResult(bet: LedgerBet, payouts: PayoutTable): BetResult {
   return bet.kind === "pickem" ? pickemOutcome(bet, payouts).result : bet.result;

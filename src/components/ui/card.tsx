@@ -3,12 +3,15 @@ import { cn } from "@/lib/utils";
 export function Card({
   className,
   children,
+  id,
 }: {
   className?: string;
   children: React.ReactNode;
+  id?: string;
 }) {
   return (
     <div
+      id={id}
       className={cn(
         "rounded-lg border border-[var(--border)] bg-[var(--panel)]",
         className,

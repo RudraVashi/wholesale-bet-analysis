@@ -397,6 +397,10 @@ export interface PickRecord extends PickRecordLeg {
   actual?: number | null;
   /** What the box score showed, in words. */
   gradeNote?: string;
+  /** The last market chance the desk saw before the game started (the "close"). */
+  closeFair?: number;
+  /** When that price was set (its pricesAsOf). */
+  closeAt?: string;
 }
 
 export const kindOf = (r: Pick<PickRecord, "kind">): PickKind => r.kind ?? "pick";
@@ -479,6 +483,91 @@ export function activeRecord(records: PickRecord[], now: number): PickRecord | n
       a.t - b.t,
   );
   return live[0]?.r ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Beating the market: did prices move toward the pick after it was locked?
+// Pros judge picks this way long before a win-loss record means anything.
+
+/** Price moves under this don't count as a change (rounding and feed noise). */
+const CLOSE_STEP_SEC = 30 * 60;
+
+/**
+ * The record with a newer pre-game price noted as its close, or null when
+ * nothing changes: the game has started, the record is graded, or the price is
+ * no newer (a repeat of the same price is kept only every 30 minutes).
+ */
+export function withClose(rec: PickRecord, fair: number, pricesAsOf: string | null, now: number): PickRecord | null {
+  const start = Date.parse(rec.startsAt ?? "");
+  const at = Date.parse(pricesAsOf ?? "");
+  if (!Number.isFinite(start) || !Number.isFinite(at) || now >= start || at > start || rec.result !== "open") return null;
+  const prev = Date.parse(rec.closeAt ?? "");
+  if (Number.isFinite(prev) && at <= prev) return null;
+  if (rec.closeFair === fair && Number.isFinite(prev) && at - prev < CLOSE_STEP_SEC * 1000) return null;
+  return { ...rec, closeFair: fair, closeAt: new Date(at).toISOString() };
+}
+
+export interface MarketMove {
+  /** Records whose game has started and that have a close. */
+  n: number;
+  /** Close moved toward the pick by half a point or more. */
+  toward: number;
+  against: number;
+  /** Average close minus locked chance, in probability units. */
+  avg: number;
+}
+
+export function marketMove(records: Pick<PickRecord, "fair" | "closeFair" | "startsAt">[], now: number): MarketMove {
+  const done = records.filter((r) => r.closeFair != null && Date.parse(r.startsAt ?? "") <= now);
+  const moves = done.map((r) => r.closeFair! - r.fair);
+  return {
+    n: moves.length,
+    toward: moves.filter((m) => m >= 0.005).length,
+    against: moves.filter((m) => m <= -0.005).length,
+    avg: moves.length ? moves.reduce((a, b) => a + b, 0) / moves.length : 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Partners and the day's market
+
+/**
+ * A second line from another game for a pick that has none: one that clears
+ * the bar if any does, else the most likely line two or more books agree on
+ * (flagged as below the bar).
+ */
+export function findPartner(
+  first: Pick<PickRecordLeg, "player" | "team" | "opponent" | "startsAt">,
+  candidates: PickCandidate[],
+  opts: PickOptions,
+): { partner: ScoredPick; clears: boolean } | null {
+  const game = gameKey(first.team, first.opponent, first.startsAt, first.player);
+  const pool = usableCandidates(candidates, opts).filter(
+    (c) => c.gameKey !== game && normName(c.player) !== normName(first.player),
+  );
+  const clearing = pool.find((c) => c.fair >= opts.threshold);
+  if (clearing) return { partner: clearing, clears: true };
+  return pool[0] ? { partner: pool[0], clears: false } : null;
+}
+
+export interface MarketSummary {
+  /** Lines two or more books price with recent prices, starting in the window. */
+  trusted: number;
+  /** Of those, how many PrizePicks marks odds-adjusted. */
+  adjusted: number;
+  /** Most likely standard-payout line among them. */
+  bestStandard: number | null;
+  /** Most likely odds-adjusted line among them. */
+  bestAdjusted: number | null;
+}
+
+/** Why a day has no pick, in numbers: how much of the board PrizePicks has odds-adjusted. */
+export function marketSummary(candidates: PickCandidate[], opts: PickOptions): MarketSummary {
+  const u = usableCandidates(candidates, opts);
+  const adj = u.filter((c) => c.adjusted === true);
+  const std = u.filter((c) => c.adjusted !== true);
+  const top = (list: ScoredPick[]) => (list.length ? Math.max(...list.map((c) => c.fair)) : null);
+  return { trusted: u.length, adjusted: adj.length, bestStandard: top(std), bestAdjusted: top(adj) };
 }
 
 export interface TrackRecord {

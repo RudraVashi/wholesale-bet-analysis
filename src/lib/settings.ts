@@ -22,6 +22,12 @@ export interface DeskSettings {
   fees: FeeSettings;
   /** Credits to keep in reserve; refreshes that would dip below ask first. */
   creditReserve: number;
+  /** Self-set limit on net losses over the last 7 days, in dollars. 0 = off. */
+  weeklyLossLimit: number;
+  /** Self-set limit on bets and entries logged per day. 0 = off. */
+  dailyEntryLimit: number;
+  /** A break the user chose to take, until this time (ISO). */
+  breakUntil: string | null;
 }
 
 export const DEFAULT_SETTINGS: DeskSettings = {
@@ -44,6 +50,9 @@ export const DEFAULT_SETTINGS: DeskSettings = {
   minEv: 0.02,
   fees: DEFAULT_FEES,
   creditReserve: 10,
+  weeklyLossLimit: 0,
+  dailyEntryLimit: 0,
+  breakUntil: null,
 };
 
 export function mergeSettings(saved: Partial<DeskSettings> | null | undefined): DeskSettings {

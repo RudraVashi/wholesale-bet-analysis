@@ -18,12 +18,29 @@ export async function readJson<T>(key: string): Promise<T | null> {
   }
 }
 
+let seq = 0;
+
 export async function writeJson<T>(key: string, data: T): Promise<void> {
   await fs.mkdir(CACHE_DIR, { recursive: true });
   const file = fileFor(key);
-  const tmp = `${file}.${process.pid}.tmp`;
+  // A temp name per write: two saves of the same key at once must not share one.
+  const tmp = `${file}.${process.pid}.${++seq}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(data), "utf8");
-  await fs.rename(tmp, file);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rename(tmp, file);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      // Windows won't replace a file another save is replacing at that moment; try again shortly.
+      if (attempt < 4 && (code === "EPERM" || code === "EBUSY" || code === "EACCES")) {
+        await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
+        continue;
+      }
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw err;
+    }
+  }
 }
 
 export async function listKeys(prefix: string): Promise<string[]> {

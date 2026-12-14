@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cachedBoards } from "@/lib/server/board";
 import { clearCache } from "@/lib/server/cache";
+import { ESPORTS_KEY } from "@/lib/server/esports";
 import { USAGE_KEY, apiConfigured, readUsage } from "@/lib/server/prizepicks-api";
 import { getCoverage, getPayouts } from "@/lib/server/reference";
 import { isSameOrigin } from "@/lib/server/same-origin";
@@ -33,5 +34,5 @@ export async function DELETE(req: NextRequest) {
   if (!isSameOrigin(req)) {
     return NextResponse.json({ error: { code: "forbidden", message: "Cross-site request refused" } }, { status: 403 });
   }
-  return NextResponse.json({ cleared: await clearCache([USAGE_KEY]) });
+  return NextResponse.json({ cleared: await clearCache([USAGE_KEY, ESPORTS_KEY]) });
 }

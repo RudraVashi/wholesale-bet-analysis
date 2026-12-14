@@ -5,12 +5,15 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EdgeBar } from "@/components/ui/edge-bar";
+import { SameGameLinks } from "@/components/correlation/same-game-links";
 import { candidateSlipLeg } from "@/lib/client/candidates";
+import { useLegCorrelations } from "@/lib/client/correlations";
 import type { SlipLeg } from "@/lib/client/desk";
-import { bestEntries, buildEntry } from "@/lib/entry-builder";
+import { bestEntries, buildEntry, type BuiltEntry } from "@/lib/entry-builder";
 import { pct, signedPct, startTime } from "@/lib/format";
+import { correlatedHitDistribution } from "@/lib/mvn";
 import { usableCandidates, type PickCandidate } from "@/lib/pick";
-import { entryKey, entryLabel } from "@/lib/pricing/pickem";
+import { entryKey, entryLabel, evaluateEntry, type EntryEval } from "@/lib/pricing/pickem";
 import type { PayoutTable } from "@/lib/types";
 import { bookLabel } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -59,16 +62,52 @@ export function BestEntry({
   const ranked = useMemo(() => bestEntries(pool, payouts, opts), [pool, payouts, opts]);
   // The same entry with odds-adjusted picks allowed, to show what they'd need to pay.
   const withAdj = useMemo(() => (entry && stdOnly && scoped.length > pool.length ? buildEntry(scoped, entry, opts) : null), [entry, stdOnly, scoped, pool, opts]);
+
+  // Picks that share a game move together (only possible with "One pick per game" off).
+  const linkLegs = useMemo(() => {
+    const m = new Map<string, PickCandidate>();
+    for (const b of [built, ...ranked]) for (const l of b?.legs ?? []) m.set(l.c.key, l.c);
+    return [...m.values()];
+  }, [built, ranked]);
+  const corr = useLegCorrelations(linkLegs);
+  const priced = useMemo(() => {
+    const at = new Map(linkLegs.map((c, i) => [c.key, i]));
+    return (b: BuiltEntry<PickCandidate>): { result: EntryEval | null; allHit?: number } => {
+      if (!b.result || !corr.active) return { result: b.result };
+      const ix = b.legs.map((l) => at.get(l.c.key)!);
+      const R = ix.map((i) => ix.map((j) => corr.R[i]![j]!));
+      if (!R.some((row, i) => row.some((v, j) => i !== j && v !== 0))) return { result: b.result };
+      const probs = b.legs.map((l) => l.c.fair);
+      const hits = correlatedHitDistribution(probs, R);
+      return { result: evaluateEntry(probs, b.entry, hits), allHit: hits[probs.length] };
+    };
+  }, [linkLegs, corr]);
+  const rankedLinked = useMemo(
+    () => ranked.map((b) => ({ ...b, result: priced(b).result })).sort((a, b) => (b.result?.ev ?? -Infinity) - (a.result?.ev ?? -Infinity)),
+    [ranked, priced],
+  );
+  // The links among this entry's own picks, numbered by its legs.
+  const builtCorr = useMemo(() => {
+    if (!built) return null;
+    const pos = new Map(built.legs.map((l, i) => [l.c.key, i]));
+    const pairs = corr.pairs.flatMap((p) => {
+      const a = pos.get(linkLegs[p.a]!.key);
+      const b = pos.get(linkLegs[p.b]!.key);
+      return a == null || b == null ? [] : [{ ...p, a, b }];
+    });
+    return { ...corr, pairs };
+  }, [built, corr, linkLegs]);
   if (!entry || !built) return null;
 
-  const r = built.result;
+  const linked = priced(built);
+  const r = linked.result;
   const n = entry.picks;
   const adjusted = built.legs.filter((l) => l.c.adjusted === true).length;
   const unknownPayout = built.legs.filter((l) => l.c.adjusted == null).length;
   const top = entry.payouts.find((p) => p.hits === n)?.multiplier ?? null;
   // PrizePicks shows the payout for your exact picks. If it scales every tier alike, this is the smallest top payout that still breaks even.
   const minTop = r && top ? top / r.expectedReturn : null;
-  const best = ranked[0] ?? null;
+  const best = rankedLinked[0] ?? null;
   const ids = built.legs.map((l) => candidateSlipLeg(l.c).id);
   const loaded = ids.length > 0 && ids.length === slipIds.length && ids.every((id) => slipIds.includes(id));
   const skipped = scoped.length - pool.length;
@@ -218,8 +257,10 @@ export function BestEntry({
                   </>
                 )}
               </p>
-              {sameGame ? (
-                <p className="text-[12px] text-[var(--fg-dim)]">Some picks share a game, so they tend to hit or miss together and the numbers above are off.</p>
+              {sameGame && !corr.active && !corr.loading ? (
+                <p className="text-[12px] text-[var(--fg-dim)]">
+                  Some picks share a game, and the desk can&apos;t measure how they move together, so the numbers above treat them as unrelated.
+                </p>
               ) : null}
               {r.ev > 0 ? (
                 <p className="text-[12px] text-[var(--fg-dim)]">
@@ -250,11 +291,13 @@ export function BestEntry({
             </div>
           ) : null}
 
-          {ranked.length > 0 ? (
+          {sameGame && builtCorr?.pairs.length ? <SameGameLinks legs={built.legs.map((l) => l.c)} corr={builtCorr} allHit={linked.allHit} /> : null}
+
+          {rankedLinked.length > 0 ? (
             <div>
               <div className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-[var(--fg-dim)]">Every entry type, best first</div>
               <div className="grid grid-cols-2 gap-1">
-                {ranked.map((b) => {
+                {rankedLinked.map((b) => {
                   const k = entryKey(b.entry);
                   return (
                     <button

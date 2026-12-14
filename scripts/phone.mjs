@@ -10,7 +10,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { existsSync, readFileSync, appendFileSync } from "node:fs";
+import { existsSync, readFileSync, appendFileSync, rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import path from "node:path";
 
@@ -40,6 +40,9 @@ if (!code) {
 }
 
 if (!process.argv.includes("--skip-build")) {
+  // Type files left by an old `npm run dev` can name pages that no longer
+  // exist and fail the build's type check. The dev server rewrites them.
+  rmSync(path.join(root, ".next", "dev", "types"), { recursive: true, force: true });
   console.log("Building the desk (about a minute)…");
   const built = spawnSync(process.execPath, [nextBin, "build"], { cwd: root, stdio: "inherit" });
   if (built.status !== 0) process.exit(built.status ?? 1);

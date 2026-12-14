@@ -10,6 +10,7 @@ import {
   evaluateEntry,
   findEntry,
   hitDistribution,
+  powerCheck,
   rankEntries,
   solveBreakEven,
 } from "@/lib/pricing/pickem";
@@ -229,5 +230,15 @@ describe("priceRow", () => {
     assert.equal(priced.breakEven, null);
     assert.equal(priced.legs.length, 1);
     assert.equal(priced.legs[0]!.edge, null);
+  });
+});
+
+describe("payout check", () => {
+  it("says what a Power play needs to pay and whether the app's payout is enough", () => {
+    const c = powerCheck([0.6, 0.6], 2.6);
+    assert.ok(Math.abs(c.pAll - 0.36) < 1e-12);
+    assert.ok(Math.abs(c.worthAt - 1 / 0.36) < 1e-12);
+    assert.ok(Math.abs((c.ev ?? 0) - (0.36 * 2.6 - 1)) < 1e-12);
+    assert.equal(powerCheck([0.6, 0.6], null).ev, null);
   });
 });
