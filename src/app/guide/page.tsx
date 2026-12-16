@@ -248,6 +248,11 @@ export default function GuidePage() {
           line only the free cheat sheet prices keeps about a quarter of its lean, because its chances run high.
         </p>
         <p>
+          A player can have several numbers for one stat: a goblin, the normal line and a demon. The easier number is never rated less likely than the harder one:
+          when two prices disagree about that, the desk keeps the one with more behind it. Polymarket&apos;s player props don&apos;t count at all, because almost
+          nobody trades them.
+        </p>
+        <p>
           Prices expire. One a book hasn&apos;t been seen offering for a third of the time left before the game (30 minutes at least, 3 hours at most) stops counting,
           and the line&apos;s details mark it too old.
         </p>

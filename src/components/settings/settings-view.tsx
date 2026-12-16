@@ -245,6 +245,7 @@ export function SettingsView() {
               </div>
               <div className="mt-1 text-[12px] text-[var(--fg-dim)]">
                 Exchanges use the two-sided midpoint (skipped when the spread is over 15¢). Books are de-vigged only when both sides are quoted.
+                Polymarket&apos;s weight is for game winners only: almost nobody trades player props there, so those prices never count.
                 Pinnacle, DraftKings, Caesars, BetMGM, ESPN BET and Bovada are the extra books (below). Cheat-sheet lines are priced on the server with
                 the weights, de-vig method and switch below last synced from your devices. Testing other weights on finished games gained nothing, so the
                 defaults are fine.

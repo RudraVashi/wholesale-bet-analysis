@@ -46,6 +46,15 @@ export function isExchange(book: string): boolean {
   return (BOOKS as Record<string, { kind: VenueKind }>)[book]?.kind === "exchange";
 }
 
+/**
+ * Whether anyone trades player props at a venue. Almost nobody does on Polymarket: its props sit
+ * with a 1¢ bid under an ask near the real price, so the middle of the two is no one's price (its
+ * public order books, Dec 16 2026). Its game winners trade heavily, and don't go by this.
+ */
+export function tradesProps(book: string): boolean {
+  return book !== "polymarket";
+}
+
 /** One offered price, as the venue quotes it. Missing values stay null (unknown), never zero. */
 export interface Quote {
   book: string;
@@ -230,6 +239,12 @@ export interface CheatRow {
    */
   fair: number | null;
   books: string[];
+  /**
+   * Why the sheet's own chance isn't used: "thin" when it leans on prices nobody trades at (see
+   * lib/cheat-sheet), "order" when it can't be right next to a better-backed price at another of
+   * the player's numbers (see pricing/ladder).
+   */
+  unused?: "thin" | "order";
   /** Who set `fair`: the extra books, or only the cheat sheet itself. Added by the server, as are the next two. */
   basis?: "books" | "sheet";
   /** The chance the desk counts for `side` (see pricing/trust), and the noise in `fair` (log-odds). */

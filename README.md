@@ -1,7 +1,7 @@
 # Edge Desk
 
 A personal +EV desk for player props. It prices every PrizePicks line against the
-de-vigged market (FanDuel, BetRivers, Novig, Kalshi, Polymarket), shows which
+de-vigged market (FanDuel, BetRivers, Novig, Kalshi), shows which
 PrizePicks legs clear your entry's break-even, finds mispriced straight bets at
 the books and exchanges, sizes everything with fractional Kelly, and tracks your
 results by closing-line value.
@@ -38,8 +38,8 @@ counted chance and break-even Analysis shows (`src/lib/plain.ts`), and a word's 
 1. **Fair value from the market, not from form.** For each line, every venue that
    quotes both sides is de-vigged (power method by default; exchanges use the
    bid/ask midpoint, skipped when the spread is over 15¢). The results are combined
-   with venue weights you control (Novig 3, FanDuel 2, Kalshi 1, Polymarket 1,
-   BetRivers 0.75) in log-odds. With three or more books, one whose price sits far from
+   with venue weights you control (Novig 3, FanDuel 2, Kalshi 1, BetRivers 0.75) in
+   log-odds. With three or more books, one whose price sits far from
    the rest (a book that hasn't moved, a mismatched market) keeps less of its weight the
    further out it is, and the line's detail names it. One-sided and stale prices never set
    fair value. With the optional free keys, six sportsbooks and Pinnacle price the same
@@ -49,6 +49,13 @@ counted chance and break-even Analysis shows (`src/lib/plain.ts`), and a word's 
    side, because books pad More, the side people like to bet. On 2,238 graded props like
    that, at margins of 16 to 25%, the usual method said 75.6% and they hit 65.3%; the Less
    price said 63.9%.
+   **Polymarket doesn't count on player props.** Almost nobody trades them there: its order
+   books showed a 1¢ bid under an ask near the real price, so the middle of the two reads far
+   too low, and even with the bid and ask 3 to 6¢ apart it sat 5 points below the other venues
+   (Dec 2026). The cheat sheet averages that middle in, so its own chance isn't used on a goblin
+   or demon with Polymarket among its sources, or on a standard line with nothing else. On 27
+   NBA lines with Polymarket among them the sheet sat 5.8 points from the sportsbooks; on 10
+   without it, 1.8. Polymarket's game winners do trade, and still count on Game lines.
    **Old prices don't count.** A price counts for a third of the time left before the game
    when its book was last seen offering it, between 30 minutes and 3 hours. A paid-page
    price is last seen when the page was fetched; an extra-book price, when it was read. Prices past that are listed in the line's detail as
@@ -78,6 +85,11 @@ counted chance and break-even Analysis shows (`src/lib/plain.ts`), and a word's 
    58% counts as about 52%, so it can't clear a break-even on its own. The sheet lists the
    day's best-looking props, and across 172 NBA and NFL lines the books' closing prices kept
    23% of its lean. Goblins and demons aren't set near 50%, so their chance isn't discounted.
+   **An easier number is never rated less likely than a harder one.** When a player has several
+   numbers for one stat (goblins, the standard line, demons) and two of their prices are the
+   wrong way round, or under half as far apart as the stat's spread says they should be, the desk
+   keeps the one it trusts more: the standard line's, then sportsbooks' over the sheet's alone,
+   then the one with more books behind it.
    The Board's edge, Pick of the Day, Best entry, same-game pairs, the slip's EV, the AI
    analyst and the Track record all go by the counted chance and show it next to the
    market's; closing-line value stays on the market's.
@@ -116,7 +128,7 @@ counted chance and break-even Analysis shows (`src/lib/plain.ts`), and a word's 
 | **AI analyst** (under Pick of the Day) | Optional. Gemini (free tier) or Claude reads the desk's numbers for today's 30 best-priced lines, plus each player's injury report, notes and venue, and gives a second opinion: ranked picks with reasons and risks, a 2-pick idea, traps, or a pass. Every pick it makes is kept and graded from box scores, so the card shows its track record against what the market expected. Off until you add a key (see below). |
 | **Game lines** | Winners, spreads and totals for NBA, NFL, NHL and college games. Winners are priced by Kalshi and Polymarket (vig removed, both venues shown); spreads and totals come from Kalshi's ladders ("wins by over 8.5", "over 226.5"), read at any line between two quoted strikes (never extrapolated), with pushes on whole-number lines. Tap picks to build a combo, type your app's line and payout (1.96x, +150, 51¢), and see the chance it all hits, the break-even payout, EV per $1, any combo boost, the weakest leg, how each price has moved since you added it, and a warning when legs share a game. **I placed this** saves it to the Ledger, where it grades itself from Kalshi's final scores. |
 | **Board** | Per league: source health (line age, price as-of time, credits), PrizePicks legs vs break-even, and +EV straight bets. **Grouped by game**, with a chip per game to show just that one: every game on the free cheat sheet is listed (top props, no credits), merged with the paid page and any game times you load into one line per prop (the newest number wins; a moved line says what it was). **Load every standard line · 1 cr** on a game reads up to 100 standard lines starting at its time, priced by the extra books (see API credits). Lines without a fair price are hidden unless you tick them in. Players who may not play are marked with their listing. Click a row for the player's two-season history against that line (for the side worth playing) and every price behind it. **PrizePicks behind the books** counts the lines it hasn't moved yet, with a filter to show only those. **Best entry** builds the strongest entry of your chosen type (e.g. 6-pick Flex) from every priced line (saved boards plus the free cheat sheet) with two or more books, recent prices and nobody who may sit out. Lines at the standard payout in different games come first; spots those can't fill go to odds-adjusted lines from other games, then to a second pick from a game already used, and it says so. It shows the EV, the chance of profit, who it left out and why, the minimum payout that still makes it worth it when legs are odds-adjusted, and every entry type ranked. Picks from the same game are priced with how they move together, and it never builds an entry with every pick on one team (PrizePicks needs two). The "legs clearing" tile filters the table to those legs. |
-| **Goblins & demons** | Every goblin (easier, pays less) and demon (harder, pays more) line from your saved boards and the cheat sheet, priced by the books and researched from two seasons of the player's game logs (ESPN, free): the desk's history chance (see below), last 10, this season, last season, head-to-head vs tonight's opponent, home and away, minutes or ice-time trend, rest, the same game context as Pick of the Day, plain-English reasons for and against, and a streak check against the streak study. The desk chance is the books' no-vig price for that number, or for the number they hang moved to it. When none of them is on the line, the desk reads it off another line priced for the same player and stat (marked ≈). History is shown beside it and counts only when there's no price at all (marked "history only" and listed last): on finished games, adding it to a book's price didn't make the price any better. Pick up to six and it shows the chance all hit and the smallest Power payout worth taking, since PrizePicks doesn't publish goblin and demon payouts. |
+| **Goblins & demons** | Every goblin (easier, pays less) and demon (harder, pays more) line from your saved boards and the cheat sheet, priced by the books and researched from two seasons of the player's game logs (ESPN, free): the desk's history chance (see below), last 10, this season, last season, head-to-head vs tonight's opponent, home and away, minutes or ice-time trend, rest, the same game context as Pick of the Day, plain-English reasons for and against, and a streak check against the streak study. The desk chance is the books' no-vig price for that number, or for the number they hang moved to it. When none of them is on the line, or the price there can't be used (see How it prices), the desk reads it off another line priced for the same player and stat (marked ≈), so the easier number always comes out at least as likely as the harder one. History is shown beside it and counts only when there's no price at all (marked "history only" and listed last): on finished games, adding it to a book's price didn't make the price any better. Pick up to six and it shows the chance all hit and the smallest Power payout worth taking, since PrizePicks doesn't publish goblin and demon payouts. |
 | **Esports** | CS2, Valorant and other esports lines. No book prices esports props, so this doesn't price them: it tracks PrizePicks itself. For each line, where it opened, where it is now, how many times it moved, and the pick count PrizePicks reports (and its change over the last hour), with a summary of how many lines moved and whether the moved ones drew more picks. "Watch" flags lines drawing as many picks as the ones already moved, still at their opening number (the count doesn't say which side). Every check is kept for two weeks, so you can see how lines closed. Checks are manual: 1 credit per game with lines, nothing when there are none. |
 | **Slip** | Re-prices your legs (from saved boards or the cheat sheet), compares every entry type, shows the hit distribution and a Kelly stake. **Results:** once games start, each leg grades itself from ESPN box scores (NBA, NFL, NHL; free) with the player's number, and a Results card shows hits so far, what the entry pays as Flex or Power (voided legs shrink it the way PrizePicks does: any 3-pick with one void pays as a 2-pick Power), whether it's still alive, and buttons to log the result to the ledger or clear the slip. Pregame numbers fold away once every game has started. **Payout check:** type the payout the PrizePicks app shows for the same picks as a Power play and it says whether that's worth it (and the smallest payout that is), since PrizePicks doesn't publish what odds-adjusted lines pay. **Build best N** fills it with the N likeliest picks for any sport, by the same rules as Best entry: standard payouts and different games first, then whatever it takes to fill the rest, and it says which picks went against a preference and who was left out because they may not play. **Before you play** checks the slip before you enter it: who may sit, which numbers PrizePicks moved and which chances dropped, with a swap for each (see below). Swaps, removals, Clear and Build best can be undone for 10 seconds. **Same-game links:** picks that share a game are priced with how they move together, and a card shows each linked pair's both-hit chance next to the unrelated one. A warning shows if every pick is on one team, which PrizePicks doesn't allow. |
 | **Ledger** | Logs bets with the fair value at placement; tracks EV, CLV, actual vs expected profit, CSV export. Game-line combos saved from Game lines grade themselves (leg by leg) from Kalshi's final scores; a pushed leg is flagged so you can enter what the app actually paid. PrizePicks entries logged from the slip grade themselves too, leg by leg, from ESPN box scores. Deleting a bet can be undone for 10 seconds. Synced between your devices. |
@@ -390,7 +402,8 @@ Opening the page grades what's waiting: once a game should be over (NBA 3 hours 
 NFL 4), one ESPN lookup per player, 60 lines per request, until none are left. A player with no box score
 30 hours on is void. A player ESPN can't find is left out, and so is a line still ungraded 3 days on (ESPN
 down, say). Lines are graded as More, so a hit means the over won, and a line on the number is a push (left
-out of hit rates).
+out of hit rates). A line last priced by a sheet chance the desk has stopped using (Polymarket among its
+sources, see How it prices) isn't scored.
 
 What it shows, always from the side the desk favoured and by its counted chance:
 

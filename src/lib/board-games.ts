@@ -1,7 +1,9 @@
 import { behindOf, type Behind } from "@/lib/behind";
+import { withoutPrice } from "@/lib/cheat-sheet";
 import { normName, propKey } from "@/lib/pick";
 import type { Confidence, FairEstimate } from "@/lib/pricing/fair";
-import { fairAsOf, type PickemLeg, type PricedRow } from "@/lib/pricing/price-row";
+import { crossedLines, type Rung } from "@/lib/pricing/ladder";
+import { fairAsOf, rowSpread, type PickemLeg, type PricedRow } from "@/lib/pricing/price-row";
 import { SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
 import type { CheatRow, CheatSheet, PropRow, SlotRead } from "@/lib/types";
 
@@ -26,6 +28,8 @@ export interface BoardLine extends PricedRow {
   sheet?: SheetInfo;
   /** The older number this line replaced, when PrizePicks moved it since another source saw it. */
   moved?: { from: number; source: LineSource; at: string | null };
+  /** Its price was taken off: it couldn't be right next to a better-backed one at another of the player's numbers. */
+  crossed?: boolean;
 }
 
 const MIN = 60_000;
@@ -155,7 +159,8 @@ const RANK: Record<LineSource, number> = { compare: 3, slot: 2, sheet: 1 };
  * One line per prop across the sources. The newest sighting sets the number (an older
  * source may hold a line PrizePicks has since moved). Among sources at that number one
  * with a fair price wins, then the one with the most prices behind it; it takes the
- * newest sighting's time, since a later source seeing the same number confirms it.
+ * newest sighting's time, since a later source seeing the same number confirms it. Each
+ * player's numbers are then checked against one another.
  */
 export function mergeLines(lists: BoardLine[][]): BoardLine[] {
   const groups = new Map<string, BoardLine[]>();
@@ -178,7 +183,26 @@ export function mergeLines(lists: BoardLine[][]): BoardLine[] {
       .reduce<BoardLine | null>((a, b) => (!a || (ms(b.row.observedAt) ?? 0) > (ms(a.row.observedAt) ?? 0) ? b : a), null);
     out.push(older ? { ...best, moved: { from: older.row.line, source: older.source, at: older.row.observedAt } } : best);
   }
-  return out;
+  return settleLines(out);
+}
+
+/** The line's price on its player's ladder: the counted chance of More. */
+function rungOf(l: BoardLine): Rung | null {
+  if (!l.fair) return null;
+  const leg = l.legs[0];
+  const over = !leg ? l.fair.over : leg.side === "over" ? leg.counted : 1 - leg.counted;
+  return { line: l.row.line, over, books: l.fair.books, basis: l.sheet ? (l.sheet.row.basis ?? "sheet") : "books", standard: l.row.tier === "standard" };
+}
+
+/** Takes the price off any line that can't be right next to a better-backed one, so no easier number is rated less likely than a harder one (see pricing/ladder). */
+function settleLines(lines: BoardLine[]): BoardLine[] {
+  const crossed = crossedLines(lines, { at: (l) => l.row, rung: rungOf, spread: (l) => rowSpread(l.row) });
+  if (!crossed.size) return lines;
+  return lines.map((l) =>
+    crossed.has(l)
+      ? { ...l, fair: null, legs: [], bestLeg: null, crossed: true, ...(l.sheet ? { sheet: { ...l.sheet, row: withoutPrice(l.sheet.row) } } : {}) }
+      : l,
+  );
 }
 
 export interface Game {

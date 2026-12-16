@@ -187,6 +187,19 @@ describe("board: merging sources", () => {
     assert.equal(mergeLines([[paid], [free]])[0]!.source, "sheet");
   });
 
+  it("takes the price off a line that can't be right next to the player's better-backed one", () => {
+    const page = line("compare");
+    const odd = sheetRow({ tier: "demon", line: 31.5, fair: 0.6, books: ["novig"], basis: "sheet", counted: 0.6 });
+    const free = sheetLine(odd, sheet([odd]), BE, NOW);
+    const fine = sheetRow({ tier: "goblin", line: 19.5, fair: 0.85, books: ["novig"], basis: "sheet", counted: 0.85 });
+    const merged = mergeLines([[page], [free, sheetLine(fine, sheet([fine]), BE, NOW)]]);
+    const at = (n: number) => merged.find((l) => l.row.line === n)!;
+    assert.deepEqual([at(31.5).fair, at(31.5).bestLeg, at(31.5).legs, at(31.5).crossed], [null, null, [], true]);
+    assert.deepEqual([at(31.5).sheet!.row.fair, at(31.5).sheet!.row.unused], [null, "order"]);
+    assert.deepEqual([at(26.5).fair, at(26.5).crossed], [page.fair, undefined]);
+    assert.equal(at(19.5).fair!.over, 0.85);
+  });
+
   it("keeps every goblin and demon number apart", () => {
     const a = line("compare", { id: "pp_2", tier: "goblin", line: 22.5 });
     const b = line("compare", { id: "pp_3", tier: "goblin", line: 20.5 });

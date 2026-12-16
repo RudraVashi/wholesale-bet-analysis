@@ -2,15 +2,16 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  altChance,
+  altChances,
   altLinesFromBoard,
   altLinesFromCheatSheet,
-  anchorKey,
   marketAnchors,
   mergeAltLines,
   playersOf,
   type AltChance,
   type AltLine,
+  type AltLogs,
+  type MarketAnchor,
 } from "@/lib/alt-lines";
 import { useAvailability } from "@/lib/client/availability";
 import { readBoard, useCheatSheet, useSettings, useStatus } from "@/lib/client/desk";
@@ -28,14 +29,14 @@ export interface AltRow {
   l: AltLine;
   r: LineResearch | null;
   error: string | null;
-  /** The chance the desk goes by, and what it rests on. Null when there's neither a price nor any history. */
+  /** The chance the desk goes by, and what it rests on. Null when there's nothing to go by, or nothing that fits the player's other numbers. */
   desk: AltChance | null;
 }
 
 /** The market's chance for a row: the books' price, else one read off another line (marked ≈). */
 export const marketOf = (x: Pick<AltRow, "desk">) => (x.desk && x.desk.from !== "history" ? x.desk.chance : null);
 
-/** Saved PrizePicks boards plus the free cheat sheet: every goblin and demon line the desk can see. */
+/** Saved PrizePicks boards plus the free cheat sheet: every goblin and demon line the desk can see, and its chance without the player's games. */
 export function useAltLines(now: number) {
   const { settings } = useSettings();
   const { status, payouts } = useStatus();
@@ -67,8 +68,9 @@ export function useAltLines(now: number) {
   }, [priced, cheat.data, now]);
   // Every line the books do price, to read unpriced goblins and demons off.
   const anchors = useMemo(() => marketAnchors(priced.flatMap((p) => p.rows), cheat.data?.sheets ?? []), [priced, cheat.data]);
+  const chances = useMemo(() => altChances(lines, anchors), [lines, anchors]);
   const sheetAsOf = (cheat.data?.sheets ?? []).map((s) => s.pricesAsOf).filter(Boolean).sort().pop() ?? null;
-  return { lines, anchors, ready: !cheat.loading && boards?.key === leaguesKey && status != null, sheetAsOf, reloadCheat: cheat.reload, cheatLoading: cheat.loading };
+  return { lines, anchors, chances, ready: !cheat.loading && boards?.key === leaguesKey && status != null, sheetAsOf, reloadCheat: cheat.reload, cheatLoading: cheat.loading };
 }
 
 /** Two seasons of logs for every player on the chosen league's board (ESPN, free, cached on the server). */
@@ -132,26 +134,19 @@ export function useAltRows() {
   const rl = researchLeague(league);
   const logs = useLogs(league, players, ready);
 
-  const rows: AltRow[] = useMemo(
-    () =>
-      inLeague.map((l) => {
-        const res = logs.data?.byName.get(normName(l.player));
-        const near = anchors.get(anchorKey(l.league, l.player, l.stat));
-        if (!rl || !res) return { l, r: null, error: rl ? null : "No game logs for this sport yet", desk: altChance(l, near) };
-        if ("error" in res) return { l, r: null, error: res.error, desk: altChance(l, near) };
-        const r = researchLine(rl, l.stat, l.line, res.logs, l.opponent, l.startsAt);
-        return {
-          l,
-          r,
-          error: r.supported ? null : "No logs for this stat",
-          desk: altChance(l, near, {
-            byLogs: r.supported ? (a) => impliedMarket(rl, l.stat, res.logs, a, l.line) : undefined,
-            history: r.history,
-          }),
-        };
-      }),
-    [inLeague, logs.data, rl, anchors],
-  );
+  const rows: AltRow[] = useMemo(() => {
+    const read = inLeague.map((l) => {
+      const res = logs.data?.byName.get(normName(l.player));
+      if (!rl || !res) return { l, r: null, error: rl ? null : "No game logs for this sport yet", logs: {} };
+      if ("error" in res) return { l, r: null, error: res.error, logs: {} };
+      const r = researchLine(rl, l.stat, l.line, res.logs, l.opponent, l.startsAt);
+      const byLogs = (a: MarketAnchor) => impliedMarket(rl, l.stat, res.logs, a, l.line);
+      return { l, r, error: r.supported ? null : "No logs for this stat", logs: { history: r.history, ...(r.supported ? { byLogs } : {}) } };
+    });
+    const logsOf = new Map<string, AltLogs>(read.map((x) => [x.l.key, x.logs]));
+    const chances = altChances(inLeague, anchors, (l) => logsOf.get(l.key) ?? {});
+    return read.map(({ l, r, error }) => ({ l, r, error, desk: chances.get(l.key) ?? null }));
+  }, [inLeague, logs.data, rl, anchors]);
 
   return {
     /** Every sport's lines. */

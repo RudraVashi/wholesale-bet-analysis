@@ -14,6 +14,7 @@ import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
 import { Term } from "@/components/ui/term";
 import type { AltTier } from "@/lib/alt-lines";
+import { UNUSED_WHY } from "@/lib/cheat-sheet";
 import { marketOf, useAltRows, type AltRow as Row } from "@/lib/client/alt-rows";
 import { useStreakStudy } from "@/lib/client/streaks";
 import { ago, ageSeconds, lineFreshness, pct, startTime } from "@/lib/format";
@@ -39,10 +40,12 @@ function priceSource({ l, desk }: Pick<Row, "l" | "desk">): string {
     if (l.basis === "sheet") return `Only the free cheat sheet prices it (${labels(l.books) || "books not named"}).`;
     return l.moved && l.number != null ? `Moved here from the books' ${l.number}: ${labels(l.books)}.` : `Priced by ${labels(l.books)}.`;
   }
+  // A price the line does have can still be turned down: here, or by the server.
+  const why = l.market != null ? UNUSED_WHY.order : l.unused ? UNUSED_WHY[l.unused] : "No book prices this line.";
   if (desk?.from === "implied" && desk.anchor) {
-    return `No book prices this line: read off their ${desk.anchor.line} line (${pct(desk.anchor.over, 0)} More, ${labels(desk.anchor.books)}).`;
+    return `${why} It's read off the ${desk.anchor.line} line instead (${pct(desk.anchor.over, 0)} More, ${labels(desk.anchor.books)}).`;
   }
-  return "No book prices this line or any other for this stat.";
+  return `${why} There's no other line to read it off.`;
 }
 
 /** The research behind one line: reasons for and against, averages, and how the chance is built. */
@@ -113,7 +116,9 @@ function AltDetail({ row: { l, r, error, desk }, notes, minutesLabel }: { row: R
       </div>
       <div className="space-y-1 text-[var(--fg-muted)]">
         <div className="font-medium text-[var(--fg)]">Where the chance comes from</div>
-        {desk && desk.from !== "history" ? (
+        {!desk ? (
+          <div>No chance to show. {priceSource({ l, desk })}</div>
+        ) : desk.from !== "history" ? (
           <>
             <div>
               Desk{" "}
@@ -135,7 +140,7 @@ function AltDetail({ row: { l, r, error, desk }, notes, minutesLabel }: { row: R
           </>
         ) : (
           <div>
-            Desk <span className="num text-[var(--fg)]">{pct(desk?.chance, 1)}</span>, from history alone. {priceSource({ l, desk })} That&apos;s weaker evidence:
+            Desk <span className="num text-[var(--fg)]">{pct(desk.chance, 1)}</span>, from history alone. {priceSource({ l, desk })} That&apos;s weaker evidence:
             logs can&apos;t see injuries, a new role or tonight&apos;s matchup.
           </div>
         )}
@@ -385,7 +390,7 @@ export function AltsView() {
                           </td>
                           <td className="r num" title={priceSource({ l, desk })}>
                             {marketCell({ l, desk })}
-                            {l.books.length ? <span className="text-[12px] text-[var(--fg-dim)]"> ·{l.books.length}</span> : null}
+                            {desk?.from === "market" && l.books.length ? <span className="text-[12px] text-[var(--fg-dim)]"> ·{l.books.length}</span> : null}
                           </td>
                           <td className="r num">{error ? <span className="text-[12px] text-[var(--fg-dim)]">{error}</span> : pct(r?.history, 0)}</td>
                           <td className="whitespace-nowrap">
@@ -521,7 +526,8 @@ export function AltsView() {
         <p>
           <span className="text-[var(--fg)]">Desk chance</span> is the books&apos;, with their cut taken out: their price for that number, or for the
           number they hang moved to it. When none of them is on the line the desk reads it off another line priced for the same player and stat (shown with
-          ≈). With no price at all it&apos;s history alone, marked &ldquo;history only&rdquo; and listed last.
+          ≈). With no price at all it&apos;s history alone, marked &ldquo;history only&rdquo; and listed last. Polymarket&apos;s prices don&apos;t count, since
+          almost nobody trades player props there, and neither does one that would make an easier number less likely than a harder one.
         </p>
         <p>
           <span className="text-[var(--fg)]">History</span> uses every regular-season and playoff game from this season and last (ESPN, free). It isn&apos;t

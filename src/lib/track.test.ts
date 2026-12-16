@@ -331,4 +331,18 @@ describe("track: the report", () => {
     assert.deepEqual(filterLines(lines, { minBooks: 2 }).map((l) => l.key), ["k1", "k2", "k4"]);
     assert.deepEqual(filterLines(lines, { standardOnly: true }).map((l) => l.key), ["k1", "k2", "k3"]);
   });
+
+  it("leaves out lines last priced by a chance the desk no longer uses", () => {
+    const sheetOnly = { at: "2026-12-14T20:00:00.000Z", fair: 0.45, side: "over" as Side, books: 2 };
+    const lines = [
+      graded(1, 0.45, "over", { tier: "demon", books: ["novig", "polymarket"], last: sheetOnly }),
+      graded(2, 0.45, "over", { tier: "demon", books: ["novig", "kalshi"], last: sheetOnly }),
+      // Sportsbooks set this one, so what the sheet leaned on doesn't matter.
+      graded(3, 0.45, "over", { tier: "demon", books: ["novig", "polymarket"] }),
+      // A standard line keeps a quarter of the sheet's lean, so Polymarket in the mix is fine there, and Polymarket alone isn't.
+      graded(4, 0.55, "over", { books: ["novig", "polymarket"], last: sheetOnly }),
+      graded(5, 0.55, "over", { books: ["polymarket"], last: { ...sheetOnly, books: 1 } }),
+    ];
+    assert.deepEqual(filterLines(lines, {}).map((l) => l.key), ["k2", "k3", "k4"]);
+  });
 });

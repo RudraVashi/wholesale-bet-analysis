@@ -4,14 +4,17 @@ import { distance, MAX_DISTANCE, moveChance, moveNoise, type Spread } from "@/li
 import { invLogit, logit } from "@/lib/pricing/odds";
 import { INTERP_SD, noiseOf } from "@/lib/pricing/trust";
 import type { DevigMethod, Quote } from "@/lib/types";
-import { isExchange } from "@/lib/types";
+import { isExchange, tradesProps } from "@/lib/types";
 
 /**
  * Fair value from the market: de-vig every venue that prices BOTH sides of a
  * line, move prices at other numbers to this one (see pricing/move), then take a
  * weighted consensus. Sharper venues get more weight; a moved price, a wide
  * exchange market and a price far from the rest get less; prices too old for the
- * game are left out. One-sided prices never set fair value on their own.
+ * game are left out. One-sided prices never set fair value on their own. Polymarket's
+ * don't count at all: almost nobody trades props there, and the middle of its bid and ask
+ * sat 5 points below the other venues' even with the two only 3 to 6¢ apart, and further
+ * the wider they were (72 prices, Dec 14 2026; Kalshi's sat within 2 points, either way).
  */
 
 export interface FairPoint {
@@ -98,7 +101,7 @@ export function fairPoints(quotes: Quote[], opts: FairOptions): FairPoint[] {
     if (!g.over || !g.under) continue;
     const [book, lineRaw] = k.split("|");
     const weight = opts.weights[book!] ?? 1;
-    if (!(weight > 0)) continue;
+    if (!(weight > 0) || !tradesProps(book!)) continue;
     const line = Number(lineRaw);
 
     if (isExchange(book!) && g.over.contract != null && g.under.contract != null) {
@@ -158,7 +161,7 @@ const BOOK_SCATTER = 0.05;
 const TIGHT_SPREAD = 0.03;
 /**
  * Error a wider exchange market adds, per point of spread past TIGHT_SPREAD. Against the books' close (Dec 14 2026),
- * Kalshi midpoints 1 to 4 cents wide were 0.06 off in log-odds; Polymarket's, 10 to 15 wide, 0.5.
+ * Kalshi midpoints 1 to 4 cents wide were 0.06 off in log-odds; Polymarket's (no longer counted), 10 to 15 wide, 0.5.
  */
 const WIDE_SPREAD_ERROR = 0.8;
 

@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronDown, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
+import type { AltChance } from "@/lib/alt-lines";
 import { useAltLines } from "@/lib/client/alt-rows";
 import { Heading, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts";
 import { PickRow } from "@/components/simple/pick-row";
@@ -100,7 +101,7 @@ export function SimpleLookup() {
                 Each shows the likelier side. The other side hits the rest of the time: if Less is 52 in 100, More is about 48.
               </p>
             ) : null}
-            {selected.alts.length ? <AltList alts={selected.alts} /> : null}
+            {selected.alts.length ? <AltList alts={selected.alts} chances={alts.chances} /> : null}
           </section>
         ) : selectedId ? (
           <p className="text-[15px] text-[var(--fg-muted)]" role="status">
@@ -147,7 +148,11 @@ export function SimpleLookup() {
 }
 
 /** Goblins and demons: easier or harder numbers with payouts of their own. */
-function AltList({ alts }: { alts: PlayerEntry["alts"] }) {
+function AltList({ alts, chances }: { alts: PlayerEntry["alts"]; chances: Map<string, AltChance | null> }) {
+  const hits = (a: PlayerEntry["alts"][number]) => {
+    const c = chances.get(a.key);
+    return c ? `hits about ${inHundred(c.chance)} in 100` : "no price";
+  };
   return (
     <details className="group/alts rounded-xl bg-[var(--panel)] px-4 py-3.5">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium text-[var(--fg)] [&::-webkit-details-marker]:hidden">
@@ -166,7 +171,7 @@ function AltList({ alts }: { alts: PlayerEntry["alts"] }) {
             <span className="text-[var(--fg-muted)]">
               <span className="font-semibold text-[var(--fg)]">More</span> than {a.line} {plainStat(a.stat)}, {a.tier}
             </span>
-            <span className="tabular-nums text-[var(--fg-muted)]">{a.market != null ? `hits about ${inHundred(a.market)} in 100` : "no price"}</span>
+            <span className="tabular-nums text-[var(--fg-muted)]">{hits(a)}</span>
           </li>
         ))}
       </ul>

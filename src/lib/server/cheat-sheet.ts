@@ -1,5 +1,5 @@
 import "server-only";
-import { CHEAT_ATTRIBUTION, CHEAT_SOURCE_URL, CHEAT_SPORTS, normalizeCheatRow } from "@/lib/cheat-sheet";
+import { CHEAT_ATTRIBUTION, CHEAT_SOURCE_URL, CHEAT_SPORTS, normalizeCheatRow, settleSheet } from "@/lib/cheat-sheet";
 import { findPrices, priceSheetRow } from "@/lib/extra-books";
 import { readJson, writeJson } from "@/lib/server/cache";
 import { extraBooksHealth, extraIndex, wantedLeagues } from "@/lib/server/extra-books";
@@ -65,8 +65,8 @@ async function readSport(sport: string, fresh: boolean): Promise<{ sheet: CheatS
 
 /**
  * Every sport's sheet, priced by the extra books where they price the player's stat (see
- * priceSheetRow). Reading this never reads the extra books themselves: /api/cheat-sheet does
- * that after answering.
+ * priceSheetRow), each player's numbers checked against one another (see settleSheet). Reading
+ * this never reads the extra books themselves: /api/cheat-sheet does that after answering.
  */
 export async function getCheatSheets(fresh = false): Promise<CheatSheetPayload> {
   const read = await Promise.all(CHEAT_SPORTS.map((s) => readSport(s, fresh)));
@@ -74,7 +74,10 @@ export async function getCheatSheets(fresh = false): Promise<CheatSheetPayload> 
   const [index, opts] = await Promise.all([extraIndex(now).catch(() => null), priceOptions()]);
   const priced = read.map(({ sheet }) => ({
     ...sheet,
-    rows: sheet.rows.map((r) => priceSheetRow(r, index ? findPrices(index, r) : [], opts)),
+    rows: settleSheet(
+      sheet.rows.map((r) => priceSheetRow(r, index ? findPrices(index, r) : [], opts)),
+      opts.spreads,
+    ),
   }));
   // Fresh readings are saved for the Track record; a failed save never costs the board its prices.
   const justRead = priced.filter((_, i) => read[i]!.fresh);

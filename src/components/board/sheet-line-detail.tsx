@@ -3,6 +3,7 @@
 import { PlayerHistory } from "@/components/research/player-history";
 import { behindStory } from "@/lib/behind";
 import { lineBehind, type BoardLine } from "@/lib/board-games";
+import { UNUSED_WHY } from "@/lib/cheat-sheet";
 import { ago, ageSeconds, clock, pct } from "@/lib/format";
 import { noisePoints } from "@/lib/pricing/trust";
 import { bookLabel } from "@/lib/types";
@@ -42,7 +43,7 @@ export function SheetLineDetail({ line, now, canLoad }: { line: BoardLine; now: 
             <span className="ml-2 text-[13px] text-[var(--fg-muted)]">from {r.books.map(bookLabel).join(", ")}</span>
           </div>
         ) : (
-          <div className="text-[var(--fg-dim)]">No book prices this line, so there&apos;s no fair price.</div>
+          <div className="text-[var(--fg-dim)]">{r.unused ? UNUSED_WHY[r.unused] : "No book prices this line, so there's no fair price."}</div>
         )}
         {books ? (
           <>
@@ -66,6 +67,8 @@ export function SheetLineDetail({ line, now, canLoad }: { line: BoardLine; now: 
                 <>
                   The sheet&apos;s own chance is <span className="num">{pct(r.sheetFair)}</span>; it isn&apos;t used when sportsbooks price the line.
                 </>
+              ) : r.unused ? (
+                UNUSED_WHY[r.unused]
               ) : (
                 "The sheet itself doesn't price this line."
               )}

@@ -5,6 +5,7 @@
  * the desk counts, the number everything here is judged by. Pure: storage and grading live
  * in lib/server/track.ts.
  */
+import { leansOnUntraded } from "@/lib/cheat-sheet";
 import type { Check, CloseAt, LearnedSummary } from "@/lib/learn";
 import { normName } from "@/lib/pick";
 import { invLogit, logit } from "@/lib/pricing/odds";
@@ -207,9 +208,14 @@ export interface TrackFilter {
   standardOnly?: boolean;
 }
 
+/**
+ * The lines to score. Ones last priced by a chance the desk has since stopped using (see
+ * leansOnUntraded; saved until Dec 16 2026) say nothing about the chances it gives now.
+ */
 export function filterLines(lines: TrackLine[], f: TrackFilter): TrackLine[] {
   return lines.filter(
     (l) =>
+      !(basisOf(l.last) === "sheet" && leansOnUntraded(l.tier, l.books)) &&
       (!f.league || l.league === f.league) &&
       l.last.books >= (f.minBooks ?? 1) &&
       (!f.standardOnly || l.adjusted !== true),

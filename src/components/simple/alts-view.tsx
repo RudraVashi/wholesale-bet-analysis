@@ -123,7 +123,7 @@ export function SimpleAlts() {
         )}
         {ready && unpriced && priced.length ? (
           <p className="text-[14px] leading-relaxed text-[var(--fg-dim)]">
-            {unpriced} more {unpriced === 1 ? "isn't" : "aren't"} listed: no one has a price on {unpriced === 1 ? "it" : "them"}, so there&apos;s no telling how often {unpriced === 1 ? "it hits" : "they hit"}.
+            {unpriced} more {unpriced === 1 ? "isn't" : "aren't"} listed: there&apos;s no price to go by, so there&apos;s no telling how often {unpriced === 1 ? "it hits" : "they hit"}.
           </p>
         ) : null}
       </div>

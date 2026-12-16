@@ -70,7 +70,7 @@ import { sizeStake } from "@/lib/pricing/ev";
 import { entryKey, entryLabel } from "@/lib/pricing/pickem";
 import { priceRow, uniqueOpportunities, type Opportunity, type PricedRow } from "@/lib/pricing/price-row";
 import type { BoardPayload, Side } from "@/lib/types";
-import { bookLabel } from "@/lib/types";
+import { bookLabel, tradesProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const LEAGUE_KEY = "desk.league.v1";
@@ -531,7 +531,7 @@ export function BoardView() {
                 );
               })
             ) : (
-              <span className="flex-1 text-[13px] text-[var(--fg-dim)]">No two-sided price, so nothing to add.</span>
+              <span className="flex-1 text-[13px] text-[var(--fg-dim)]">No fair price, so nothing to add.</span>
             )}
             <button
               type="button"
@@ -909,8 +909,9 @@ export function BoardView() {
           <Term
             title="How the fair chance is set"
             text={`Each book's cut comes out (${settings.devigMethod} method), then the prices are averaged. Weights: ${Object.entries(settings.bookWeights)
+              .filter(([b]) => tradesProps(b))
               .map(([b, w]) => `${bookLabel(b)} ${w}`)
-              .join(", ")}.`}
+              .join(", ")}. Polymarket's don't count: almost nobody trades player props there.`}
           >
             Book weights
           </Term>{" "}

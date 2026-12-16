@@ -2,19 +2,21 @@
 
 import { PlayerHistory } from "@/components/research/player-history";
 import { behindOf, behindStory } from "@/lib/behind";
+import type { BoardLine } from "@/lib/board-games";
+import { UNUSED_WHY } from "@/lib/cheat-sheet";
 import { Badge } from "@/components/ui/badge";
 import { EdgeBar } from "@/components/ui/edge-bar";
 import { Term } from "@/components/ui/term";
 import { ago, ageSeconds, american, americanFromDecimal, clock, pct, signedPct } from "@/lib/format";
 import { dedupeQuotes } from "@/lib/pricing/fair";
 import { isCurrent } from "@/lib/pricing/fresh";
-import { fairAsOf, type PricedRow } from "@/lib/pricing/price-row";
+import { fairAsOf } from "@/lib/pricing/price-row";
 import { noisePoints } from "@/lib/pricing/trust";
 import { SOURCE_LABEL } from "@/lib/extra-books";
 import { bookLabel, isExchange } from "@/lib/types";
 
 /** Every price behind one projection, so a number can be checked by eye. */
-export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow; now: number; loaded?: boolean }) {
+export function PropDetail({ priced, now, loaded = false }: { priced: BoardLine; now: number; loaded?: boolean }) {
   const { row, fair } = priced;
   const oppByKey = new Map(
     priced.opportunities.map((o) => [`${o.quote.book}|${o.quote.side}|${o.quote.line}`, o]),
@@ -53,6 +55,7 @@ export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow;
         <div className="mb-2 text-[13px] text-[var(--fg-muted)]">
           Every matched price. EV uses a fair value built <em>without</em> that venue (leave-one-out), after fees. Prices marked SGO or
           OddsPapi come from the extra books: they count toward fair value but get no EV, since they&apos;re read every 30 minutes to 3 hours.
+          Polymarket&apos;s never count toward it, since almost nobody trades player props there.
           A price its book was last seen offering too long ago for this game (a third of the time left, between 30 minutes and 3 hours) doesn&apos;t
           count at all{old ? <>: <span className="text-[var(--fg)]">{old}</span> here {old === 1 ? "is" : "are"} marked too old</> : null}.
         </div>
@@ -186,8 +189,9 @@ export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow;
             </>
           ) : (
             <div className="text-[var(--fg-dim)]">
-              No two-sided market for this stat close enough to price it, so no fair value. One-sided prices are not trusted on
-              their own.
+              {priced.crossed
+                ? UNUSED_WHY.order
+                : "No two-sided market for this stat close enough to price it, so no fair value. One-sided prices are not trusted on their own."}
             </div>
           )}
         </div>

@@ -71,12 +71,28 @@ describe("pick of the day", () => {
 
   it("doesn't take an untraded exchange's 50/50 for a price", () => {
     const row = (fair: number, books: string) =>
-      normalizeCheatRow({ player: "Daniss Jenkins", stat: "Steals", line: 2.5, side: "more", league: "NBA", tier: "demon", fair_probability: fair, books })!.fair;
-    assert.equal(row(0.5, "polymarket"), null);
-    assert.equal(row(0.5, "polymarket|kalshi"), null);
-    assert.equal(row(0.501, "polymarket"), 0.501);
-    assert.equal(row(0.5, "polymarket|fanduel"), 0.5);
-    assert.equal(row(0.5, ""), 0.5);
+      normalizeCheatRow({ player: "Daniss Jenkins", stat: "Steals", line: 2.5, side: "more", league: "NBA", tier: "demon", fair_probability: fair, books })!;
+    assert.deepEqual([row(0.5, "novig").fair, row(0.5, "novig").unused], [null, "thin"]);
+    assert.equal(row(0.5, "novig|kalshi").fair, null);
+    assert.deepEqual([row(0.501, "novig").fair, row(0.501, "novig").unused], [0.501, undefined]);
+    assert.equal(row(0.5, "novig|fanduel").fair, 0.5);
+    assert.equal(row(0.5, "").fair, 0.5);
+  });
+
+  it("doesn't use a chance that leans on Polymarket, where almost nobody trades player props", () => {
+    const row = (tier: string, fair: number | null, books: string) =>
+      normalizeCheatRow({ player: "Paul George", stat: "Steals", line: 0.5, side: "more", league: "NBA", tier, fair_probability: fair, books })!;
+    // Both of these came up at about 45 in 100, at 0.5 steals and at 2.5.
+    assert.deepEqual([row("goblin", 0.452, "polymarket").fair, row("goblin", 0.452, "polymarket").unused], [null, "thin"]);
+    assert.equal(row("demon", 0.449, "polymarket").fair, null);
+    // The sheet averages its sources, so Polymarket drags down a price other books have too.
+    assert.deepEqual([row("goblin", 0.671, "fanduel|novig|polymarket").fair, row("goblin", 0.671, "fanduel|novig|polymarket").books.length], [null, 3]);
+    assert.equal(row("goblin", 0.838, "fanduel|novig").fair, 0.838);
+    // A standard line counts for a quarter of its lean, so it takes nothing else behind it.
+    assert.equal(row("standard", 0.55, "polymarket").fair, null);
+    assert.equal(row("standard", 0.55, "novig|polymarket").fair, 0.55);
+    // Nothing given isn't the same as something not used.
+    assert.deepEqual([row("goblin", null, "polymarket").fair, row("goblin", null, "polymarket").unused], [null, undefined]);
   });
 
   it("reads cheat-sheet rows and maps more/less to over/under", () => {

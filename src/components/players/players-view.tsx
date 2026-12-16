@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useEsports } from "@/components/esports/esports-view";
 import { PlayerHistory } from "@/components/research/player-history";
+import type { AltChance } from "@/lib/alt-lines";
 import { useAltLines } from "@/lib/client/alt-rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -93,7 +94,18 @@ function SideCell({
   );
 }
 
-function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack: () => void }) {
+/** A goblin's or demon's chance, marked ≈ when it's read off another of the player's numbers. */
+function AltCell({ c }: { c: AltChance | null | undefined }) {
+  if (!c) return <td className="r text-[var(--fg-dim)]">Not priced</td>;
+  return (
+    <td className="r num" title={c.anchor ? `No usable price at this number, so it's read off their ${fmt(c.anchor.line)} line` : undefined}>
+      {c.anchor ? "≈" : ""}
+      {pct(c.chance, 0)}
+    </td>
+  );
+}
+
+function PlayerDetail({ e, chances, now, onBack }: { e: PlayerEntry; chances: Map<string, AltChance | null>; now: number; onBack: () => void }) {
   const slip = useSlip();
   const [chosen, setChosen] = useState<{ prop: number; side: "over" | "under" | null }>({ prop: 0, side: null });
   const prop: PlayerProp | undefined = e.props[chosen.prop];
@@ -240,12 +252,17 @@ function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack:
                     <td>{a.stat}</td>
                     <td className="r num">{fmt(a.line)}</td>
                     <td className="capitalize text-[var(--fg-muted)]">{a.tier === "goblin" ? "Goblin (easier, pays less)" : "Demon (harder, pays more)"}</td>
-                    <td className="r num">{a.market != null ? pct(a.market, 0) : <span className="text-[var(--fg-dim)]">Not priced</span>}</td>
+                    <AltCell c={chances.get(a.key)} />
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {e.alts.some((a) => chances.get(a.key)?.anchor) ? (
+            <CardBody className="border-t border-[var(--border)] text-[12px] text-[var(--fg-dim)]">
+              ≈ means there&apos;s no usable price at that number, so the chance is read off another of this player&apos;s lines.
+            </CardBody>
+          ) : null}
         </Card>
       ) : null}
 
@@ -324,7 +341,7 @@ export function PlayersView() {
   };
 
   if (selectedId) {
-    if (selected) return <PlayerDetail key={selected.id} e={selected} now={now} onBack={() => go({ q: query || null })} />;
+    if (selected) return <PlayerDetail key={selected.id} e={selected} chances={alts.chances} now={now} onBack={() => go({ q: query || null })} />;
     return (
       <div className="space-y-3 text-[14px]">
         <button type="button" onClick={() => go({ q: query || null })} className="inline-flex items-center gap-1 text-[13px] text-[var(--fg-muted)] hover:text-[var(--fg)]">
