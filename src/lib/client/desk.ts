@@ -128,8 +128,10 @@ export function useCheatSheet() {
   const [loading, setLoading] = useState(true);
   const [lastCheck, setLastCheck] = useState<SheetCheck | null>(null);
   const current = useRef<CheatSheetPayload | null>(null);
+  const lastAsked = useRef(0);
   const reload = useCallback(async (fresh = false) => {
     setLoading(true);
+    lastAsked.current = Date.now();
     const before = newestSheetPrices(current.current);
     try {
       const res = await fetch(fresh ? "/api/cheat-sheet?fresh=1" : "/api/cheat-sheet", { cache: "no-store" });
@@ -173,8 +175,34 @@ export function useCheatSheet() {
     }, 15_000);
     return () => clearTimeout(t);
   }, [data]);
+  // The sheet is free and rebuilt every few minutes: while the page is in view, ask again quietly
+  // once the server's 10-minute copy has run out, and on coming back to the tab after that.
+  useEffect(() => {
+    const quiet = async () => {
+      if (document.visibilityState !== "visible" || Date.now() - lastAsked.current < SHEET_EVERY_MS) return;
+      lastAsked.current = Date.now();
+      try {
+        const res = await fetch("/api/cheat-sheet", { cache: "no-store" });
+        if (!res.ok) return;
+        const next = (await res.json()) as CheatSheetPayload;
+        current.current = next;
+        setData(next);
+      } catch {
+        // Keep what's shown.
+      }
+    };
+    const t = setInterval(quiet, 60_000);
+    document.addEventListener("visibilitychange", quiet);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", quiet);
+    };
+  }, []);
   return { data, loading, reload, lastCheck };
 }
+
+/** How often an open page asks for the free sheet again: the server keeps its copy this long. */
+const SHEET_EVERY_MS = 10 * 60_000;
 
 /**
  * Extra books (SportsGameOdds, OddsPapi): how they stand (GET spends nothing) and "Read now",
@@ -395,6 +423,22 @@ export async function refreshBoard(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ league, action, reserve, force }),
+  });
+  return (await res.json()) as BoardPayload;
+}
+
+/** Reads one game time's standard lines (slot) or its next 100 (slot-more). Spends credits. */
+export async function loadSlot(
+  league: string,
+  startsAt: string,
+  more: boolean,
+  reserve: number,
+  force: boolean,
+): Promise<BoardPayload> {
+  const res = await fetch("/api/board", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ league, action: more ? "slot-more" : "slot", startsAt, reserve, force }),
   });
   return (await res.json()) as BoardPayload;
 }

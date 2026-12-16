@@ -33,6 +33,10 @@ describe("same-game pairs", () => {
     const opp = priceIdea(qb, leg("D", "BUF", "KC", "Receiving Yards", 0.55), "opponents", 0.1, null, FALLBACK_PAYOUTS)!;
     assert.equal(opp.entry.picks, 2);
     assert.ok(Math.abs(opp.worthAt - 1 / opp.pAll) < 1e-12);
+    // Legs with a counted chance are priced with it.
+    const counted = priceIdea({ ...qb, counted: 0.55 }, { ...wr, counted: 0.54 }, "teammates", 0.2, { ...other, counted: 0.59 }, FALLBACK_PAYOUTS)!;
+    assert.ok(Math.abs(counted.pAll - bothHit(0.55, 0.54, 0.2) * 0.59) < 1e-12);
+    assert.ok(Math.abs(counted.unrelated - 0.55 * 0.54) < 1e-12);
   });
 
   it("finds a quarterback with his receiver, both More, and skips pairs that pull apart", () => {

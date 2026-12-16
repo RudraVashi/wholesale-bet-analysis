@@ -7,6 +7,7 @@ import type { LegCorrelations } from "@/lib/client/correlations";
 import { describeRho, type CorrLeg, type LegPair, type Relation } from "@/lib/correlation";
 import { pct } from "@/lib/format";
 import { bothHit } from "@/lib/mvn";
+import { countedOf } from "@/lib/pick";
 import { cn } from "@/lib/utils";
 
 export const RELATION_LABEL: Record<Relation, string> = { same: "Same player", teammates: "Teammates", opponents: "Opponents" };
@@ -14,8 +15,10 @@ export const RELATION_LABEL: Record<Relation, string> = { same: "Same player", t
 /** A leg the links card can describe. */
 export interface LinkLeg extends CorrLeg {
   line: number;
-  /** Chance this pick hits. */
+  /** Chance this pick hits, by the market. */
   fair: number;
+  /** The chance it's judged by (the market's less price noise); the market's when missing. */
+  counted?: number;
 }
 
 export const pickLabel = (l: { player: string; side: string; line: number; stat: string }) =>
@@ -36,8 +39,8 @@ export function pairSource(p: LegPair, league: string): string {
 
 /** One linked pair: who, how they move, and what it does to both hitting. */
 export function PairRow({ a, b, pair }: { a: LinkLeg; b: LinkLeg; pair: LegPair }) {
-  const linked = bothHit(a.fair, b.fair, pair.rho);
-  const indep = a.fair * b.fair;
+  const linked = bothHit(countedOf(a), countedOf(b), pair.rho);
+  const indep = countedOf(a) * countedOf(b);
   return (
     <li className="space-y-0.5 border-t border-[var(--border)] pt-2 first:border-t-0 first:pt-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -77,7 +80,7 @@ export function SameGameLinks({
   className?: string;
 }) {
   if (!corr.pairs.length) return null;
-  const indep = legs.reduce((s, l) => s * l.fair, 1);
+  const indep = legs.reduce((s, l) => s * countedOf(l), 1);
   return (
     <div className={cn("rounded-lg border border-[var(--border)] bg-[var(--panel)]", className)}>
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-2.5 text-[13px] font-medium">

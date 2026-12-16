@@ -114,6 +114,14 @@ export default function GuidePage() {
             <span className="text-[var(--fg)]">Edge</span> is the chance minus what&apos;s needed. A pick at 59.7% on a 2-pick Power has a +2 point
             edge. That&apos;s a good one; most lines sit near 50% and have none.
           </p>
+          <p>
+            Because most lines sit near 50%, a line that looks well above it is often a price that&apos;s a little off, especially when one or
+            two books set it. So the desk shows a second number, the <span className="text-[var(--fg)]">counted</span> chance: the books&apos;
+            chance less the noise in their prices. Six books that agree barely move it (about half a point); one book on its own loses two or
+            so. Edges, Pick of the Day and Best entry all use the counted chance, and a line&apos;s details show both, plus how far apart the
+            books are. Prices also expire: one a book hasn&apos;t been seen offering for a while (a third of the time left before the game,
+            between 30 minutes and 3 hours) stops counting, and the line&apos;s details mark it too old.
+          </p>
         </CardBody>
       </Card>
 
@@ -169,8 +177,17 @@ export default function GuidePage() {
         <CardBody className="space-y-2 text-[13px] leading-relaxed text-[var(--fg-muted)]">
           <p>
             Fresh PrizePicks lines come from the PrizePicks API, which allows 100 credits a month on the free plan. Buttons that spend them say so,
-            like <span className="num text-[var(--fg)]">Fetch · 5 cr</span>, and the desk asks before dipping into the reserve you set. Everything
+            like <span className="num text-[var(--fg)]">Paid page · 5 cr</span>, and the desk asks before dipping into the reserve you set. Everything
             marked <span className="text-[var(--fg)]">free</span> (the cheat sheet, history, results, game lines) costs nothing.
+          </p>
+          <p>
+            Credits buy rows, not games. The Board already lists every game on the free cheat sheet, with its top props, before you spend
+            anything. The paid page is 100 rows the API picks, for 5 credits, and they tend to come one game at a time, mostly goblins and demons.
+            To see more of a game you care about, pick it on the Board and use{" "}
+            <span className="num text-[var(--fg)]">Load every standard line · 1 cr</span>: it reads up to 100 standard lines starting at that
+            game&apos;s time (games that start together share one read), and the extra books below price them at the exact number.
+            PrizePicks sends those lines in its own order, not game by game, so one read can be nearly all one game&apos;s; each game&apos;s
+            header says how many it got, and <span className="num text-[var(--fg)]">Next 100 · 1 cr</span> reads further.
           </p>
           <p>Book prices on the free plan run 5 to 10 minutes behind, and every price shows how old it is.</p>
           <p>

@@ -11,11 +11,11 @@ import {
 } from "@/lib/pick";
 import { priceRow } from "@/lib/pricing/price-row";
 import type { DeskSettings } from "@/lib/settings";
-import type { BoardPayload, CheatSheetPayload, PayoutTable } from "@/lib/types";
+import type { BoardPayload, CheatSheetPayload, PayoutTable, PropRow } from "@/lib/types";
 
 /**
  * Every priced PrizePicks line the desk knows about, across sports: each saved
- * board plus the free cheat sheet, one entry per prop and side (newer prices win).
+ * board page and loaded game time plus the free cheat sheet, one entry per prop and side (see mergeCandidates).
  * Reading saved boards spends nothing.
  */
 export function usePickCandidates({
@@ -56,14 +56,13 @@ export function usePickCandidates({
     if (!now) return [];
     const sheets = cheat?.sheets ?? [];
     const index = cheatIndex(sheets);
-    const fromBoards = boards.map((b) =>
-      candidatesFromBoard(
-        b.rows.map((r) => priceRow(r, settings, payouts, now)),
-        b.health?.pricesAsOf ?? null,
-        index,
-      ),
-    );
-    return mergeCandidates([...fromBoards, ...sheets.map((s) => candidatesFromCheatSheet(s))]);
+    const price = (rows: PropRow[]) => rows.map((r) => priceRow(r, settings, payouts, now));
+    const fromBoards = boards.flatMap((b) => [
+      candidatesFromBoard(price(b.rows), b.health?.pricesAsOf ?? null, index),
+      // Game times loaded by start time: priced only by the extra books.
+      candidatesFromBoard(price((b.slots ?? []).flatMap((s) => s.rows)), null, index),
+    ]);
+    return mergeCandidates([...fromBoards, ...sheets.map(candidatesFromCheatSheet)]);
   }, [boards, cheat, settings, payouts, now]);
 
   return { candidates, boardsReady };

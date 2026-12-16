@@ -17,7 +17,7 @@ import {
 import { candidateSlipLeg } from "@/lib/client/candidates";
 import type { SlipLeg } from "@/lib/client/desk";
 import { ago, ageSeconds, dayLabel, pct, stamp, startTime } from "@/lib/format";
-import { usableCandidates, type PickCandidate, type TrackRecord } from "@/lib/pick";
+import { countedOf, usableCandidates, type PickCandidate, type TrackRecord } from "@/lib/pick";
 import { findEntry } from "@/lib/pricing/pickem";
 import type { PayoutTable } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -36,7 +36,7 @@ type Status = {
   track?: { all: TrackRecord; high: TrackRecord; recent: AiPickRecord[] };
 };
 
-/** Every pick the AI made, graded from box scores, against what the market expected. */
+/** Every pick the AI made, graded from box scores, against what the desk expected. */
 function AiTrackRecord({ track }: { track: NonNullable<Status["track"]> }) {
   const [open, setOpen] = useState(false);
   const { all, high, recent } = track;
@@ -47,7 +47,7 @@ function AiTrackRecord({ track }: { track: NonNullable<Status["track"]> }) {
       <span className="num text-[var(--fg)]">
         {t.hits} of {t.graded}
       </span>{" "}
-      hit ({pct(t.hits / t.graded, 0)}), market expected <span className="num text-[var(--fg)]">{t.expectedHits.toFixed(1)}</span>
+      hit ({pct(t.hits / t.graded, 0)}), expected <span className="num text-[var(--fg)]">{t.expectedHits.toFixed(1)}</span>
     </span>
   );
   return (
@@ -261,7 +261,8 @@ export function AiAnalyst({
                           <LineName c={p.candidate} />
                           <div className="text-[11.5px] text-[var(--fg-dim)]">
                             {p.candidate.league} · {p.candidate.team ?? "?"} vs {p.candidate.opponent ?? "?"} · {startTime(p.candidate.startsAt)} ·
-                            market <span className="num text-[var(--fg-muted)]">{pct(p.candidate.fair, 0)}</span> ({p.candidate.books.length} books)
+                            market <span className="num text-[var(--fg-muted)]">{pct(p.candidate.fair, 0)}</span> · counted{" "}
+                            <span className="num text-[var(--fg-muted)]">{pct(countedOf(p.candidate), 0)}</span> ({p.candidate.books.length} books)
                             {p.candidate.adjusted ? " · odds-adjusted" : ""}
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -293,7 +294,7 @@ export function AiAnalyst({
               <div className="rounded-md border border-[var(--border)] p-3">
                 <div className="mb-1 text-[12px] text-[var(--fg-muted)]">
                   2-pick idea · both hit about{" "}
-                  <span className="num text-[var(--fg)]">{pct(last.pair.candidates[0].fair * last.pair.candidates[1].fair, 0)}</span> by the market
+                  <span className="num text-[var(--fg)]">{pct(countedOf(last.pair.candidates[0]) * countedOf(last.pair.candidates[1]), 0)}</span> by the desk&apos;s count
                 </div>
                 <div className="space-y-0.5">
                   {last.pair.candidates.map((c) => (

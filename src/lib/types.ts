@@ -4,6 +4,8 @@
  * apply instantly without spending API credits.
  */
 
+import type { Spread } from "@/lib/pricing/move";
+
 export type Side = "over" | "under";
 export type Tier = "standard" | "goblin" | "demon" | "unknown";
 export type BookId =
@@ -61,10 +63,29 @@ export interface Quote {
   /** When the API first saw this price at this value. */
   observedAt: string | null;
   /**
+   * When the book was last seen offering this price: how current it is. A price can sit at one
+   * value for hours and still be live. Unknown on prices saved before the desk kept it.
+   */
+  confirmedAt?: string | null;
+  /**
    * Set on prices from the extra books (read every 30 minutes to 3 hours, not live): they
    * count toward fair value but aren't offered as straight bets.
    */
   via?: ExtraSource;
+}
+
+/**
+ * Where the extra books opened, next to where the same books are now, both judged at this
+ * line's own number. Each book is set against its own opening price, so one joining never
+ * looks like a move.
+ */
+export interface OpenedPrice {
+  /** The number they opened at, and the one they hang now. */
+  from: number;
+  to: number;
+  /** Their chance of More at this line's number at the open, and now. */
+  over: number;
+  now: number;
 }
 
 /** A PrizePicks projection with every matched venue price. */
@@ -88,6 +109,10 @@ export interface PropRow {
   matched: boolean;
   unmatchedReason: string | null;
   quotes: Quote[];
+  /** The stat's spread, with what the desk has learned, for moving prices to this number (see pricing/move). Added by the server. */
+  spread?: Spread | null;
+  /** Where the extra books opened, when they say. Added by the server. */
+  opened?: OpenedPrice | null;
   /** The API's own derived fair values, kept for cross-checking ours. */
   api: {
     noVig: { over: number; under: number; books: number | null } | null;
@@ -131,8 +156,28 @@ export interface ApiErrorInfo {
   retryAfterSeconds?: number | null;
 }
 
+/**
+ * One game time's standard PrizePicks lines, read from /projections (lines only, no book
+ * prices, 1 credit per 100). The extra books price them when the board is read.
+ */
+export interface SlotRead {
+  /** The start time asked for: the first game of the games starting together. */
+  startsAt: string;
+  /** The window sent to the API: lines starting at or after `from` and before `to`. */
+  from: string;
+  to: string;
+  /** When this desk read it. */
+  fetchedAt: string;
+  /** PrizePicks' board as of, per the API. */
+  asOf: string | null;
+  pages: number;
+  nextCursor: string | null;
+  rows: PropRow[];
+}
+
 export interface BoardPayload {
   league: string;
+  /** The paid board page (/compare): PrizePicks lines with live book prices. */
   rows: PropRow[];
   health: BoardHealth | null;
   usage: ApiUsage;
@@ -142,6 +187,8 @@ export interface BoardPayload {
   error?: ApiErrorInfo;
   /** Extra books added to the rows' quotes, when their keys are set. */
   books?: ExtraBooksHealth;
+  /** Game times loaded by start time (standard lines only), still to start or under way. */
+  slots?: SlotRead[];
 }
 
 export interface PayoutEntry {
@@ -177,9 +224,17 @@ export interface CheatRow {
   tier: Tier;
   /** The side the books favour. */
   side: Side;
-  /** No-vig probability of that side from books at the same number. Null when unpriced. */
+  /**
+   * No-vig chance of that side: the extra books' when they price the player's stat (at this
+   * number or moved to it), else the sheet's own. Null when unpriced.
+   */
   fair: number | null;
   books: string[];
+  /** Who set `fair`: the extra books, or only the cheat sheet itself. Added by the server, as are the next two. */
+  basis?: "books" | "sheet";
+  /** The chance the desk counts for `side` (see pricing/trust), and the noise in `fair` (log-odds). */
+  counted?: number;
+  se?: number;
   /** Recent games with a result against this line, pushes excluded. */
   lastGames: number | null;
   /** Of those, games that beat the line on the side shown. */
@@ -190,11 +245,19 @@ export interface CheatRow {
    * joining or dropping out never shows as a market move.
    */
   open?: { fair: number; at: string; to?: number };
-  /** The sheet's own chance of `side` before extra books joined; null when the sheet left it unpriced. Absent when no extra book priced it. */
+  /** The sheet's own chance of `side`, kept for comparison; null when the sheet left it unpriced. Absent when no extra book priced it. */
   sheetFair?: number | null;
-  /** What the extra books alone say, as the chance of `side`, and when the oldest of them was read. */
-  extra?: { fair: number; books: string[]; asOf: string } | null;
-  /** Set when the price is older than the sheet's: a line only the extra books priced. */
+  /** The extra books' price: the chance of `side`, when the oldest of them was read, and where it came from. */
+  extra?: {
+    fair: number;
+    books: string[];
+    asOf: string;
+    /** The number the books hang, and whether any of them hangs this line's. */
+    number?: number | null;
+    moved?: boolean;
+    opened?: OpenedPrice | null;
+  } | null;
+  /** When the prices behind `fair` were read, when that isn't the sheet's own time. */
   pricesAsOf?: string;
 }
 

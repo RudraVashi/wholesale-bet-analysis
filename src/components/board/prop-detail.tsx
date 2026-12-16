@@ -1,16 +1,19 @@
 "use client";
 
 import { PlayerHistory } from "@/components/research/player-history";
+import { behindOf, behindStory } from "@/lib/behind";
 import { Badge } from "@/components/ui/badge";
 import { EdgeBar } from "@/components/ui/edge-bar";
-import { ago, ageSeconds, american, americanFromDecimal, pct, signedPct } from "@/lib/format";
+import { ago, ageSeconds, american, americanFromDecimal, clock, pct, signedPct } from "@/lib/format";
 import { dedupeQuotes } from "@/lib/pricing/fair";
-import type { PricedRow } from "@/lib/pricing/price-row";
+import { isCurrent } from "@/lib/pricing/fresh";
+import { fairAsOf, type PricedRow } from "@/lib/pricing/price-row";
+import { noisePoints } from "@/lib/pricing/trust";
 import { SOURCE_LABEL } from "@/lib/extra-books";
 import { bookLabel, isExchange } from "@/lib/types";
 
 /** Every price behind one projection, so a number can be checked by eye. */
-export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) {
+export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow; now: number; loaded?: boolean }) {
   const { row, fair } = priced;
   const oppByKey = new Map(
     priced.opportunities.map((o) => [`${o.quote.book}|${o.quote.side}|${o.quote.line}`, o]),
@@ -20,6 +23,16 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
   const quotes = dedupeQuotes(row.quotes).sort(
     (a, b) => a.line - b.line || a.book.localeCompare(b.book) || a.side.localeCompare(b.side),
   );
+  const fresh = { now, startsAt: row.startsAt };
+  const old = quotes.filter((q) => !isCurrent(q.confirmedAt, fresh)).length;
+  const more = priced.legs.find((l) => l.side === "over");
+  const less = priced.legs.find((l) => l.side === "under");
+  const best = priced.bestLeg;
+  const behind =
+    fair && best && row.tier === "standard" && !priced.started
+      ? behindOf({ side: best.side, chance: best.fair, line: row.line, number: fair.typical, opened: row.opened })
+      : null;
+  const story = behind ? behindStory(behind, { line: row.line, lineAsOf: row.observedAt, pricesAsOf: fairAsOf(priced), now }) : null;
 
   return (
     <div className="grid gap-4 bg-[var(--panel)] px-3 py-4 sm:px-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -39,6 +52,8 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
         <div className="mb-2 text-[12px] text-[var(--fg-muted)]">
           Every matched price. EV uses a fair value built <em>without</em> that venue (leave-one-out), after fees. Prices marked SGO or
           OddsPapi come from the extra books: they count toward fair value but get no EV, since they&apos;re read every 30 minutes to 3 hours.
+          A price its book was last seen offering too long ago for this game (a third of the time left, between 30 minutes and 3 hours) doesn&apos;t
+          count at all{old ? <>: <span className="text-[var(--fg)]">{old}</span> here {old === 1 ? "is" : "are"} marked too old</> : null}.
         </div>
         <table className="desk-table">
           <thead>
@@ -84,8 +99,12 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
                       <span className="text-[var(--fg-dim)]">{q.via ? "fair only" : "no fair"}</span>
                     )}
                   </td>
-                  <td className="text-[11.5px] text-[var(--fg-muted)]">
+                  <td
+                    className="text-[11.5px] text-[var(--fg-muted)]"
+                    title={q.confirmedAt ? `Set ${clock(q.observedAt)} · last seen ${clock(q.confirmedAt)}` : `Set ${clock(q.observedAt)}`}
+                  >
                     {q.stale ? <span className="text-[var(--fg)]">stale · </span> : null}
+                    {!isCurrent(q.confirmedAt, fresh) ? <span className="text-[var(--fg)]">too old to count · </span> : null}
                     {ago(ageSeconds(q.observedAt, now))}
                   </td>
                 </tr>
@@ -111,13 +130,46 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
                 Over {pct(fair.over)} · Under {pct(fair.under)}
               </div>
               <div className="mt-1 flex flex-wrap gap-1">
-                <Badge tone="outline">{fair.method}</Badge>
+                <Badge
+                  tone="outline"
+                  title={
+                    fair.method === "exact"
+                      ? "At least one venue hangs this number; prices at other numbers are moved to it and count for less"
+                      : fair.method === "moved"
+                        ? "No venue hangs this number, so their prices are moved to it using how far players usually land from their average in this stat"
+                        : "Read between the two nearest numbers the venues hang"
+                  }
+                >
+                  {fair.method === "moved" && fair.typical != null ? `moved from ${fair.typical}` : fair.method}
+                </Badge>
                 <Badge tone="outline">{fair.confidence} confidence</Badge>
+                <Badge tone="outline" title="How far the true chance could sit from this, given how many books price it, how far apart they are and how far their prices were moved">
+                  noise ±{(noisePoints(fair.over, fair.se) * 100).toFixed(1)} pts
+                </Badge>
               </div>
+              {row.tier === "standard" && (more || less) ? (
+                <div className="mt-1.5 text-[var(--fg-muted)]">
+                  Counted after price noise:{" "}
+                  <span className="num text-[var(--fg)]">
+                    {[more ? `More ${pct(more.counted)}` : null, less ? `Less ${pct(less.counted)}` : null].filter(Boolean).join(" · ")}
+                  </span>
+                  . The edge uses it: PrizePicks sets lines near 50%, so a price far from that with few books behind it is more often
+                  noise than a real edge.
+                </div>
+              ) : null}
+              {story ? <div className="mt-1.5 text-[var(--fg-muted)]">{story.text}</div> : null}
+              {story?.check ? <div className="mt-1.5 text-[var(--warn)]">{story.check}</div> : null}
+              {fair.outliers.length ? (
+                <div className="mt-1.5 text-[var(--fg-muted)]">
+                  {fair.outliers.map(bookLabel).join(", ")} sat far from the other books, so {fair.outliers.length === 1 ? "it counts" : "they count"} for
+                  less.
+                </div>
+              ) : null}
               <ul className="mt-2 space-y-0.5 text-[var(--fg-muted)]">
                 {fair.sources.map((s) => (
                   <li key={`${s.book}-${s.line}`} className="num">
-                    {bookLabel(s.book)} @ {s.line}: {pct(s.over)} over · w{s.weight}
+                    {bookLabel(s.book)} @ {s.line}: {pct(s.over)} over
+                    {s.moved != null ? ` → ${pct(s.moved)} at ${row.line}` : ""} · w{s.weight}
                     {s.kind === "exchange_mid" ? ` · spread ${(s.margin * 100).toFixed(1)}¢` : ` · hold ${(s.margin * 100).toFixed(1)}%`}
                   </li>
                 ))}
@@ -125,11 +177,23 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
             </>
           ) : (
             <div className="text-[var(--fg-dim)]">
-              No two-sided market at or around this line, so no fair value. One-sided prices are not trusted on their
-              own.
+              No two-sided market for this stat close enough to price it, so no fair value. One-sided prices are not trusted on
+              their own.
             </div>
           )}
         </div>
+        {loaded ? (
+          <div className="rounded-md border border-[var(--border)] p-3 text-[var(--fg-muted)]">
+            <div className="mb-1 text-[12px]">Loaded by game time</div>
+            <div>
+              PrizePicks&apos; line came without book prices (1 credit per 100 lines); every price here is an extra
+              book&apos;s, read every 30 minutes to 3 hours.
+            </div>
+            <div className="mt-2 text-[11.5px]">
+              Line observed {ago(ageSeconds(row.observedAt, now))} · {row.id}
+            </div>
+          </div>
+        ) : (
         <div className="rounded-md border border-[var(--border)] p-3 text-[var(--fg-muted)]">
           <div className="mb-1 text-[12px]">API cross-check</div>
           <div className="num">
@@ -141,6 +205,7 @@ export function PropDetail({ priced, now }: { priced: PricedRow; now: number }) 
             Line observed {ago(ageSeconds(row.observedAt, now))} · {row.id}
           </div>
         </div>
+        )}
         {row.tier !== "standard" ? (
           <div className="rounded-md border border-[var(--border)] p-3 text-[var(--fg-muted)]">
             {row.tier === "unknown" ? "Tier unknown" : `${row.tier[0]!.toUpperCase()}${row.tier.slice(1)} line`}: PrizePicks

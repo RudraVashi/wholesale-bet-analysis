@@ -1,6 +1,6 @@
 import { pooledPrior, relationOf, sideAdjusted, type CorrLeg, type Relation } from "@/lib/correlation";
 import { bothHit } from "@/lib/mvn";
-import { normName } from "@/lib/pick";
+import { countedOf, normName } from "@/lib/pick";
 import { findEntry } from "@/lib/pricing/pickem";
 import { canonStatKey, researchLeague, supportedStat } from "@/lib/research";
 import type { PayoutEntry, PayoutTable } from "@/lib/types";
@@ -18,6 +18,8 @@ export interface PairLeg extends CorrLeg {
   line: number;
   /** Market chance this pick hits. */
   fair: number;
+  /** The chance it's judged by: the market's, less price noise (see countedOf). */
+  counted?: number;
   gameKey: string;
 }
 
@@ -52,19 +54,19 @@ export function priceIdea<T extends PairLeg>(
   third: T | null,
   payouts: PayoutTable,
 ): PairIdea<T> | null {
-  const both = bothHit(a.fair, b.fair, rho);
+  const both = bothHit(countedOf(a), countedOf(b), rho);
   const needsThird = relation !== "opponents";
   if (needsThird && !third) return null;
   const entry = findEntry(payouts, needsThird ? "power-3" : "power-2");
   if (!entry) return null;
-  const pAll = needsThird ? both * third!.fair : both;
+  const pAll = needsThird ? both * countedOf(third!) : both;
   return {
     a,
     b,
     relation,
     rho,
     both,
-    unrelated: a.fair * b.fair,
+    unrelated: countedOf(a) * countedOf(b),
     third: needsThird ? third : null,
     entry,
     pAll,
@@ -92,7 +94,7 @@ export function findPairs<T extends PairLeg>(cands: T[], payouts: PayoutTable, o
     return rl != null && supportedStat(rl, c.stat);
   });
   // The likeliest picks first, for completing pairs that need another team.
-  const byFair = [...cands].sort((x, y) => y.fair - x.fair);
+  const byFair = [...cands].sort((x, y) => countedOf(y) - countedOf(x));
   const thirdFor = (a: T, b: T) =>
     byFair.find(
       (c) =>

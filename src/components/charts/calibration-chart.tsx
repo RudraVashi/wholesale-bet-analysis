@@ -14,9 +14,9 @@ const range = (lo: number, hi: number, step: number) => {
 };
 
 /**
- * Calibration: for each band of market chances, how often the favoured side
- * actually hit. Dots on the dashed diagonal mean the market's chances come
- * true; dots above the break-even line hit often enough to profit.
+ * Calibration: for each band of the desk's chances, how often the favoured side
+ * actually hit. Dots on the dashed diagonal mean the chances come true; dots
+ * above the break-even line hit often enough to profit.
  */
 export function CalibrationChart({ buckets, threshold }: { buckets: Bucket[]; threshold: number }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -46,10 +46,18 @@ export function CalibrationChart({ buckets, threshold }: { buckets: Bucket[]; th
   const d0 = Math.max(0.5, yMin);
   const d1 = Math.min(xMax, yMax);
   const a = active != null ? buckets[active] : null;
+  // Each line's name goes as far right as it fits without a dot or its range running through it.
+  const dots = buckets.map((b) => x(b.predicted));
+  const labelEnd = (last: number, w: number) =>
+    [last, ...dots.map((px) => px - 10).sort((p, q) => q - p)].find(
+      (end) => end <= last && end - w > PAD.left && !dots.some((px) => px > end - w - 6 && px < end + 6),
+    ) ?? last;
+  const diagonalEnd = labelEnd(x(d1) - 4, 118);
+  const barEnd = labelEnd(width - PAD.right, 156);
 
   return (
     <div ref={ref} className="relative">
-      <svg width={width} height={HEIGHT} role="img" aria-label="How often the market's favoured side hit, by the chance it was given">
+      <svg width={width} height={HEIGHT} role="img" aria-label="How often the favoured side hit, by the chance the desk gave it">
         {yTicks.map((t) => (
           <g key={`y${t}`}>
             <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke="var(--grid)" strokeWidth={1} />
@@ -65,7 +73,7 @@ export function CalibrationChart({ buckets, threshold }: { buckets: Bucket[]; th
         ))}
         <line x1={PAD.left} x2={width - PAD.right} y1={HEIGHT - PAD.bottom} y2={HEIGHT - PAD.bottom} stroke="var(--axis)" strokeWidth={1} />
         <text x={PAD.left + plotW / 2} y={HEIGHT - 6} textAnchor="middle" fontSize={11.5} fill="var(--fg-muted)">
-          Market&apos;s chance for the side it favoured
+          The desk&apos;s counted chance for the side it favoured
         </text>
         <text transform={`translate(13 ${PAD.top + plotH / 2}) rotate(-90)`} textAnchor="middle" fontSize={11.5} fill="var(--fg-muted)">
           How often it hit
@@ -73,13 +81,13 @@ export function CalibrationChart({ buckets, threshold }: { buckets: Bucket[]; th
 
         {/* Reference lines: under the data, named at their ends. */}
         <line x1={x(d0)} y1={y(d0)} x2={x(d1)} y2={y(d1)} stroke="var(--fg-muted)" strokeWidth={1.5} strokeDasharray="6 4" />
-        <text x={x(d1) - 4} y={y(d1) - 6} textAnchor="end" fontSize={11} fill="var(--fg-muted)">
-          Hits as often as priced
+        <text x={diagonalEnd} y={y(0.5 + ((diagonalEnd - PAD.left) / plotW) * (xMax - 0.5)) - 6} textAnchor="end" fontSize={11} fill="var(--fg-muted)">
+          Hits as often as said
         </text>
         {threshold > yMin && threshold < yMax ? (
           <g>
             <line x1={PAD.left} x2={width - PAD.right} y1={y(threshold)} y2={y(threshold)} stroke="var(--fg-muted)" strokeWidth={1.5} strokeDasharray="6 4" />
-            <text x={width - PAD.right} y={y(threshold) + 14} textAnchor="end" fontSize={11} fill="var(--fg-muted)">
+            <text x={barEnd} y={y(threshold) + 14} textAnchor="end" fontSize={11} fill="var(--fg-muted)">
               2-pick break-even <tspan className="num">{pct(threshold)}</tspan>
             </text>
           </g>
@@ -103,7 +111,7 @@ export function CalibrationChart({ buckets, threshold }: { buckets: Bucket[]; th
             height={Math.abs(y(b.low) - y(b.high)) + 28}
             fill="transparent"
             tabIndex={0}
-            aria-label={`Priced ${pct(b.lo, 1)} to ${pct(b.hi, 1)}: hit ${pct(b.actual)} of ${b.n} lines, market said ${pct(b.predicted)}`}
+            aria-label={`Counted ${pct(b.lo, 1)} to ${pct(b.hi, 1)}: hit ${pct(b.actual)} of ${b.n} lines, the desk said ${pct(b.predicted)}`}
             onPointerEnter={() => setActive(i)}
             onPointerLeave={() => setActive(null)}
             onFocus={() => setActive(i)}
@@ -118,13 +126,13 @@ export function CalibrationChart({ buckets, threshold }: { buckets: Bucket[]; th
           style={{ left: Math.min(Math.max(8, x(a.predicted) + 14), width - 210), top: Math.max(4, y(a.actual) - 70) }}
         >
           <div className="text-[var(--fg-muted)]">
-            Priced {pct(a.lo, 1)}–{a.hi >= 1 ? "100%" : pct(a.hi, 1)}
+            Counted {pct(a.lo, 1)}–{a.hi >= 1 ? "100%" : pct(a.hi, 1)}
           </div>
           <div>
             <span className="num text-[13px] font-semibold text-[var(--fg)]">{pct(a.actual)}</span> <span className="text-[var(--fg-muted)]">hit</span>
           </div>
           <div className="text-[var(--fg-muted)]">
-            Market said <span className="num text-[var(--fg)]">{pct(a.predicted)}</span> · <span className="num">{a.n}</span> lines
+            Desk said <span className="num text-[var(--fg)]">{pct(a.predicted)}</span> · <span className="num">{a.n}</span> lines
           </div>
           <div className="text-[var(--fg-dim)]">
             95% range <span className="num">{pct(a.low, 0)}–{pct(a.high, 0)}</span>

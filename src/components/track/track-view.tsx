@@ -6,13 +6,19 @@ import { useEffect, useRef, useState } from "react";
 import { CalibrationChart } from "@/components/charts/calibration-chart";
 import { Select } from "@/components/ui/select";
 import { ResultBadge } from "@/components/ui/result-badge";
-import { pct, startTime, timeOfDay } from "@/lib/format";
+import { pct, stamp, startTime, timeOfDay } from "@/lib/format";
+import type { LearnedSummary } from "@/lib/learn";
+import { statName } from "@/lib/pricing/move";
 import {
+  basisOf,
   chanceOf,
+  countedOf,
   favouredSide,
+  marketShift,
   MOVE_MIN,
-  sheetChance,
+  rateOfSums,
   type BooksCheck,
+  type CloseRow,
   type Group,
   type HistoryCheck,
   type Rate,
@@ -91,7 +97,7 @@ function GroupTable({ title, rows }: { title: string; rows: Group[] }) {
           <tr>
             <th>{title}</th>
             <th className="r">Lines</th>
-            <th className="r">Market said</th>
+            <th className="r">Desk said</th>
             <th className="r">Hit</th>
             <th className="r">Difference</th>
             <th className="r">95% range</th>
@@ -121,8 +127,8 @@ const MIN_LOSS_JUDGE = 300;
 
 function HistoryCard({ h }: { h: HistoryCheck }) {
   const rows: [string, number][] = [
-    ["Market alone", h.market],
-    ["The desk's blend (market counted twice)", h.blend],
+    ["The desk's price alone", h.market],
+    ["With history mixed in (price counted twice)", h.blend],
     ["Player history alone", h.history],
   ];
   const gain = (h.market - h.blend) / h.market;
@@ -131,14 +137,14 @@ function HistoryCard({ h }: { h: HistoryCheck }) {
       <div className="border-b border-[var(--border)] px-4 py-2.5">
         <div className="text-[13px] font-medium">Does the player&apos;s own history add anything?</div>
         <p className="mt-0.5 max-w-[80ch] text-[12px] leading-relaxed text-[var(--fg-muted)]">
-          When a line is graded, the desk also works out what the player&apos;s earlier games said (the history model on player pages). If history
-          helps, lines where it agreed with the market should hit more often than lines where it didn&apos;t, and the blend should score better than the
-          market alone.
+          The desk leaves history out of its prices: on 78 finished NBA games, mixing it in made the books&apos; price no more accurate. This keeps
+          checking. If history did help, lines where it agreed with the price would hit more often than lines where it didn&apos;t, and the mix would
+          score better than the price alone.
         </p>
       </div>
       <div className="grid gap-3 p-3 md:grid-cols-2">
-        <Tile title="History agreed with the market" rate={h.agree} said="Market said" />
-        <Tile title="History leaned the other way" rate={h.disagree} said="Market said" />
+        <Tile title="History agreed with the price" rate={h.agree} said="Desk said" />
+        <Tile title="History leaned the other way" rate={h.disagree} said="Desk said" />
       </div>
       <div className="overflow-x-auto">
         <table className="desk-table">
@@ -146,16 +152,16 @@ function HistoryCard({ h }: { h: HistoryCheck }) {
             <tr>
               <th>Prediction error ({h.n} lines)</th>
               <th className="r">Log loss</th>
-              <th className="r">vs market</th>
+              <th className="r">vs the price alone</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map(([label, v]) => (
+            {rows.map(([label, v], i) => (
               <tr key={label}>
                 <td>{label}</td>
                 <td className="r num">{v.toFixed(4)}</td>
                 <td className="r text-[var(--fg-muted)]">
-                  {label === "Market alone" ? (
+                  {i === 0 ? (
                     "—"
                   ) : (
                     <>
@@ -172,10 +178,10 @@ function HistoryCard({ h }: { h: HistoryCheck }) {
         {h.n < MIN_LOSS_JUDGE
           ? `Lower is better. Differences this small need about ${MIN_LOSS_JUDGE} lines before they mean anything.`
           : gain > 0.001
-            ? "Lower is better: blending in history beats the market alone so far."
+            ? "Lower is better: so far mixing in history beats the price alone, which the tests didn't find. Worth watching."
             : gain < -0.001
-              ? "Lower is better: so far history makes the market's price worse, so lean on the market."
-              : "Lower is better: so far history neither helps nor hurts the market's price."}
+              ? "Lower is better: so far history makes the price worse, so the desk is right to leave it out."
+              : "Lower is better: so far history neither helps nor hurts the price."}
       </p>
     </div>
   );
@@ -183,18 +189,18 @@ function HistoryCard({ h }: { h: HistoryCheck }) {
 
 function BooksCard({ b }: { b: BooksCheck }) {
   const rows: [string, number][] = [
-    ["Cheat sheet's books alone", b.sheet],
-    ["Extra books alone", b.extra],
-    ["Both together (the desk's price)", b.blend],
+    ["Cheat sheet alone", b.sheet],
+    ["Sportsbooks alone (the desk's price)", b.extra],
+    ["The two averaged", b.blend],
   ];
   const best = rows.reduce((m, r) => (r[1] < m[1] ? r : m));
   return (
     <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)]">
       <div className="border-b border-[var(--border)] px-4 py-2.5">
-        <div className="text-[13px] font-medium">Do the extra books make the price better?</div>
+        <div className="text-[13px] font-medium">Sportsbooks or the cheat sheet: whose chances come true?</div>
         <p className="mt-0.5 max-w-[80ch] text-[12px] leading-relaxed text-[var(--fg-muted)]">
-          On lines both priced, the desk keeps what the cheat sheet&apos;s books said and what the extra books (SportsGameOdds and OddsPapi) said, apart
-          and together. If the extra books help, the price with both should score better than the sheet alone.
+          On lines both priced, the desk uses the sportsbooks (from SportsGameOdds and OddsPapi) and ignores the sheet&apos;s chance: on finished
+          games the sheet added nothing to theirs. This keeps checking that.
         </p>
       </div>
       <div className="grid gap-3 p-3 md:grid-cols-2">
@@ -232,24 +238,158 @@ function BooksCard({ b }: { b: BooksCheck }) {
       <p className="px-4 py-2.5 text-[12px] text-[var(--fg-muted)]">
         {b.n < MIN_LOSS_JUDGE
           ? `Lower is better. Differences this small need about ${MIN_LOSS_JUDGE} lines before they mean anything.`
-          : best[0] === rows[0][0]
-            ? "Lower is better: so far the extra books don't improve on the cheat sheet's own books. Setting their weights to 0 in Settings would leave them out."
-            : `Lower is better: so far "${best[0].toLowerCase()}" scores best.`}
+          : best[0] === rows[1]![0]
+            ? "Lower is better: so far the sportsbooks alone score best, so the desk is right to use only them."
+            : `Lower is better: so far "${best[0].toLowerCase()}" scores best, which the tests didn't find. Worth watching.`}
       </p>
     </div>
   );
 }
 
+/** The desk's prices next to where the books closed: a verdict on the price that doesn't wait for hundreds of results. */
+function CloseCard({ rows }: { rows: CloseRow[] }) {
+  return (
+    <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)]">
+      <div className="border-b border-[var(--border)] px-4 py-2.5">
+        <div className="text-[13px] font-medium">Did the books end up agreeing?</div>
+        <p className="mt-0.5 max-w-[80ch] text-[12px] leading-relaxed text-[var(--fg-muted)]">
+          The books&apos; last price before a game is the best estimate there is, so it judges the desk long before there are enough results. Closing
+          near the desk&apos;s chance means the price was right. Closing well below it means the edge was never there, or was gone by game time.
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="desk-table">
+          <thead>
+            <tr>
+              <th>Standard lines</th>
+              <th className="r">Lines</th>
+              <th className="r">Price said</th>
+              <th className="r" title="The chance picks are judged by: the price less its noise">
+                Counted
+              </th>
+              <th className="r">Books closed at</th>
+              <th className="r">Hit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label}>
+                <td>{r.label}</td>
+                <td className="r num">{r.n}</td>
+                <td className="r num">{pct(r.said)}</td>
+                <td className="r num">{pct(r.counted)}</td>
+                <td className="r num text-[var(--fg)]">{pct(r.close)}</td>
+                <td className="r num whitespace-nowrap">
+                  {r.hit ? (
+                    <>
+                      {pct(r.hit.actual)} <span className="text-[var(--fg-dim)]">of {r.hit.n}</span>
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** Spreads worth naming: the ones results have moved at least this much. */
+const SHIFT_MIN = 0.005;
+
+/** What finished games have changed in how the desk prices, and its two running checks. */
+function LearnedCard({ l }: { l: LearnedSummary }) {
+  const shifted = l.spreads.filter((s) => Math.abs(s.change) >= SHIFT_MIN);
+  const checks: Group[] = (
+    [
+      [`If PrizePicks had kept the books' opening number: sides worth ${pct(1 / Math.sqrt(3))} or more by the close`, l.kept],
+      ["More on lines where the books take 10% or more (0.5 threes and the like)", l.lopsided],
+    ] as const
+  ).flatMap(([label, c]) => {
+    const r = rateOfSums(c);
+    return r ? [{ label, ...r }] : [];
+  });
+  return (
+    <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)]">
+      <div className="border-b border-[var(--border)] px-4 py-2.5">
+        <div className="text-[13px] font-medium">What finished games have taught the desk</div>
+        <p className="mt-0.5 max-w-[80ch] text-[12px] leading-relaxed text-[var(--fg-muted)]">
+          From 5 AM Eastern, while the desk is open, it reads the closing prices and final stats of the last game day (one of SportsGameOdds&apos; 2,500
+          free monthly reads per game) and adjusts how it prices. It starts from 182 games tested in December 2026, so one odd night moves little. A
+          night it misses is read later, up to a week back.
+        </p>
+      </div>
+      <ul className="space-y-1.5 px-4 py-3 text-[12.5px] leading-relaxed text-[var(--fg-muted)]">
+        <li>
+          <span className="text-[var(--fg)]">Read so far:</span>{" "}
+          {l.lastDay == null ? (
+            "nothing yet."
+          ) : l.days > 0 ? (
+            <>
+              <span className="num">{l.games}</span> games and <span className="num">{l.props.toLocaleString()}</span> props from{" "}
+              <span className="num">{l.days}</span> game day{l.days === 1 ? "" : "s"} since those tests. Newest: {dayWord(l.lastDay)}, read {stamp(l.readAt)}.
+            </>
+          ) : (
+            <>
+              {dayWord(l.lastDay)} (read {stamp(l.readAt)}), for its closing prices. Those games are already part of the starting values, so the first
+              lesson comes from the next game day.
+            </>
+          )}
+        </li>
+        <li>
+          <span className="text-[var(--fg)]">Moving a price to another number:</span>{" "}
+          {shifted.length ? (
+            <>
+              players have landed{" "}
+              {shifted.slice(0, 3).map((s, i) => (
+                <span key={`${s.league}|${s.stat}`}>
+                  {i > 0 ? ", " : ""}
+                  <span className="num text-[var(--fg)]">{pct(Math.abs(s.change))}</span> {s.change > 0 ? "further from" : "closer to"} their average in {s.league}{" "}
+                  {statName(s.stat)} ({s.props.toLocaleString()} props)
+                </span>
+              ))}
+              {shifted.length > 3 ? <>, with smaller changes in {shifted.length - 3} more stats</> : null}. Goblins, demons and lines the books hang at
+              another number use this.
+            </>
+          ) : (
+            "still at the starting values."
+          )}
+        </li>
+        <li>
+          <span className="text-[var(--fg)]">Lines only the cheat sheet prices:</span> the desk counts{" "}
+          <span className="num text-[var(--fg)]">{pct(l.sheetLean, 0)}</span> of how far the sheet leans from 50%
+          {l.sheetLines > 0 ? (
+            <>
+              , after <span className="num">{l.sheetLines}</span> more line{l.sheetLines === 1 ? "" : "s"} checked against the books&apos; close
+            </>
+          ) : null}
+          .
+        </li>
+      </ul>
+      <GroupTable title="Checks on those games" rows={checks} />
+    </div>
+  );
+}
+
 function RecentTable({ lines }: { lines: TrackLine[] }) {
+  const closes = lines.some((l) => l.close);
   return (
     <div className="overflow-x-auto">
       <table className="desk-table">
         <thead>
           <tr>
-            <th>Pick the market favoured</th>
+            <th>Pick the desk favoured</th>
             <th>Game</th>
-            <th className="r">Market</th>
-            <th className="r">Books</th>
+            <th className="r">Price said</th>
+            {closes ? (
+              <th className="r" title="The books' closing chance of the same side at this number">
+                Close
+              </th>
+            ) : null}
+            <th className="r">Priced by</th>
             <th>Result</th>
           </tr>
         </thead>
@@ -257,10 +397,10 @@ function RecentTable({ lines }: { lines: TrackLine[] }) {
           {lines.map((l) => {
             const side = favouredSide(l);
             const now = chanceOf(l.last, side);
-            // Moves compare the cheat sheet's own books, so extra books joining never reads as a move.
-            const sheetNow = sheetChance(l.last, side);
-            const sheetThen = sheetChance(l.first, side);
-            const moved = sheetNow != null && sheetThen != null && Math.abs(sheetNow - sheetThen) >= MOVE_MIN;
+            // Like against like, so books joining or dropping out never reads as a move.
+            const shift = marketShift(l);
+            const moved = shift != null && Math.abs(shift) >= MOVE_MIN ? (side === "over" ? shift : -shift) : null;
+            const sheetOnly = basisOf(l.last) === "sheet";
             const result = l.result === "push" ? "push" : l.result === side ? "hit" : "miss";
             return (
               <tr key={l.key}>
@@ -273,13 +413,27 @@ function RecentTable({ lines }: { lines: TrackLine[] }) {
                 </td>
                 <td className="r num whitespace-nowrap">
                   {pct(now)}
-                  {moved ? (
-                    <div className="text-[11px] text-[var(--fg-dim)]" title={`First saved at ${timeOfDay(l.first.at)}; moves compare the cheat sheet's own books`}>
-                      {l.last.extra === undefined ? `from ${pct(sheetThen)}` : `sheet ${pct(sheetThen)} → ${pct(sheetNow)}`}
+                  {sheetOnly && l.tier === "standard" ? (
+                    <div className="text-[11px] text-[var(--fg-dim)]" title="Only the cheat sheet prices it, so about a quarter of its lean counts">
+                      counted {pct(countedOf(l, side))}
+                    </div>
+                  ) : null}
+                  {moved != null ? (
+                    <div className="text-[11px] text-[var(--fg-dim)]" title={`Points this side moved between the first and last saved price, ${timeOfDay(l.first.at)} to ${timeOfDay(l.last.at)}`}>
+                      {points(moved)} since {timeOfDay(l.first.at)}
                     </div>
                   ) : null}
                 </td>
-                <td className="r num">{l.last.books}</td>
+                {closes ? <td className="r num">{l.close ? pct(side === "over" ? l.close.over : 1 - l.close.over) : "—"}</td> : null}
+                <td className="r whitespace-nowrap text-[12px] text-[var(--fg-muted)]">
+                  {sheetOnly ? (
+                    "Sheet only"
+                  ) : (
+                    <>
+                      <span className="num">{l.last.extraBooks ?? l.last.books}</span> book{(l.last.extraBooks ?? l.last.books) === 1 ? "" : "s"}
+                    </>
+                  )}
+                </td>
                 <td>
                   <ResultBadge result={result} actual={l.actual} />
                 </td>
@@ -358,6 +512,13 @@ export function TrackView() {
   const grading = data != null && data.pending > 0 && gradeState === "idle";
   const r = data?.report ?? null;
   const refreshing = loadedKey !== query;
+  // Neither waits for graded lines, so they show from the first night on.
+  const closeAndLearned = (
+    <>
+      {r && r.close.length > 0 ? <CloseCard rows={r.close} /> : null}
+      {data?.learned ? <LearnedCard l={data.learned} /> : null}
+    </>
+  );
 
   return (
     <div className="space-y-4">
@@ -366,9 +527,9 @@ export function TrackView() {
           <Target size={17} className="text-[var(--accent)]" aria-hidden /> Track record
         </h1>
         <p className="max-w-[80ch] text-[12.5px] leading-relaxed text-[var(--fg-muted)]">
-          Every line the free cheat sheet prices is saved while the desk is open (the first and last price before the game), then graded from ESPN
-          box scores once the game is over (NBA, NFL and NHL; free). It checks what everything else here rests on: whether the market&apos;s chances
-          come true, and whether picks above the break-even win often enough to profit.
+          Every priced line on the free cheat sheet is saved while the desk is open (the first and last price before the game), then graded from ESPN
+          box scores once the game is over (NBA, NFL and NHL; free) and set next to where the books closed. It checks what everything else here rests
+          on: whether the desk&apos;s chances come true, and whether picks above the break-even win often enough to profit.
         </p>
       </div>
 
@@ -433,51 +594,57 @@ export function TrackView() {
           </p>
 
           {r.graded === 0 ? (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4 py-4 text-[13px] leading-relaxed text-[var(--fg-muted)]">
-              {data.firstDay
-                ? "No results yet. Lines are graded after their games end, so the first results show up once today's games are final. Keep the desk open now and then (the Board reads the cheat sheet every 10 minutes) so more lines are saved."
-                : "The desk saves the cheat sheet's prices each time it reads them (every 10 minutes while a page is open), so this fills itself in. Open the Board to start."}
-            </div>
+            <>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4 py-4 text-[13px] leading-relaxed text-[var(--fg-muted)]">
+                {data.firstDay
+                  ? "No results yet. Lines are graded after their games end, so the first results show up once today's games are final. Keep the desk open now and then (the Board reads the cheat sheet every 10 minutes) so more lines are saved."
+                  : "The desk saves the cheat sheet's prices each time it reads them (every 10 minutes while a page is open), so this fills itself in. Open the Board to start."}
+              </div>
+              {closeAndLearned}
+            </>
           ) : (
             <>
               <div className="grid gap-3 md:grid-cols-3">
-                <Tile title="The side the market favoured" rate={r.overall} said="Market said">
+                <Tile title="The side the desk favoured" rate={r.overall} said="Desk said">
                   <Verdict
                     rate={r.overall}
                     bar={r.overall?.predicted ?? 0.5}
-                    words={["Hits more often than the market said", "Hits less often than the market said"]}
-                    neutral="In line with the market's chances (inside the 95% range)"
+                    words={["Hits more often than the desk said", "Hits less often than the desk said"]}
+                    neutral="In line with the desk's chances (inside the 95% range)"
                   />
                 </Tile>
-                <Tile title={`Priced at ${pct(r.threshold)} or better`} rate={r.playable} said="Market said">
+                <Tile title={`Worth playing: ${pct(r.threshold)} or better`} rate={r.playable} said="Desk said">
                   <Verdict rate={r.playable} bar={r.threshold} words={["Beating the 2-pick break-even", "Below the 2-pick break-even"]} />
                 </Tile>
-                <Tile title={`Lines the market moved on (${Math.round(MOVE_MIN * 100)}+ points)`} rate={r.moved} said="From the side it moved to, it said">
-                  <span className="text-[12px] text-[var(--fg-dim)]">If these hit more than the market said, late moves keep going.</span>
+                <Tile title={`Lines the market moved on (${Math.round(MOVE_MIN * 100)}+ points)`} rate={r.moved} said="For the side it moved to, the desk said">
+                  <span className="text-[12px] text-[var(--fg-dim)]">If these hit more than the desk said, late moves keep going.</span>
                 </Tile>
               </div>
 
               <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)]">
                 <div className="border-b border-[var(--border)] px-4 py-2.5">
-                  <div className="text-[13px] font-medium">Do the market&apos;s chances come true?</div>
+                  <div className="text-[13px] font-medium">Do the desk&apos;s chances come true?</div>
                   <p className="mt-0.5 text-[12px] leading-relaxed text-[var(--fg-muted)]">
-                    Each dot is a band of lines by the chance the market gave its favoured side. On the diagonal, they hit as often as priced; above the
-                    break-even line, often enough to profit at the standard 2-pick payout. Bars show the 95% range: with few lines they&apos;re wide.
+                    Each dot is a band of lines by the counted chance of the side the desk favoured. On the diagonal, they hit as often as it said; above
+                    the break-even line, often enough to profit at the standard 2-pick payout. Bars show the 95% range: with few lines they&apos;re wide.
                   </p>
                 </div>
                 <div className="px-2 pt-3">
                   <CalibrationChart buckets={r.calibration} threshold={r.threshold} />
                 </div>
                 <GroupTable
-                  title="Priced"
+                  title="Counted"
                   rows={r.calibration.map((b) => ({ ...b, label: `${pct(b.lo, 1)}–${b.hi >= 1 ? "100%" : pct(b.hi, 1)}` }))}
                 />
               </div>
 
+              {closeAndLearned}
+
               <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)]">
-                <div className="border-b border-[var(--border)] px-4 py-2.5 text-[13px] font-medium">Where the market is right, and where it isn&apos;t</div>
+                <div className="border-b border-[var(--border)] px-4 py-2.5 text-[13px] font-medium">Where the desk is right, and where it isn&apos;t</div>
                 <div className="space-y-1">
                   <GroupTable title="League" rows={r.byLeague} />
+                  <GroupTable title="Priced by" rows={r.bySource} />
                   <GroupTable title="Side" rows={r.bySide} />
                   <GroupTable title="Books behind the price" rows={r.byBooks} />
                   <GroupTable title="Payout" rows={r.byPayout} />
@@ -485,8 +652,8 @@ export function TrackView() {
                 </div>
               </div>
 
-              {r.history ? <HistoryCard h={r.history} /> : null}
               {r.books ? <BooksCard b={r.books} /> : null}
+              {r.history ? <HistoryCard h={r.history} /> : null}
 
               <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)]">
                 <div className="border-b border-[var(--border)] px-4 py-2.5 text-[13px] font-medium">Latest graded lines</div>
@@ -496,9 +663,9 @@ export function TrackView() {
           )}
 
           <p className="max-w-[80ch] text-[11.5px] leading-relaxed text-[var(--fg-dim)]">
-            Prices are the free cheat sheet&apos;s no-vig chances (with the extra books folded in when their keys are set), the same ones Pick of the Day
-            and Best entry use; market moves compare the sheet&apos;s own books only. When PrizePicks moves a number during
-            the day, only the last one counts. Results come from ESPN box scores. Lines are saved only while the desk is open, so a quiet day saves fewer.
+            Lines are scored on the counted chance, the number Pick of the Day and Best entry judge by: the sportsbooks&apos; price less its noise, or
+            about a quarter of the lean when only the cheat sheet prices a line. When PrizePicks moves a number during the day, only the last one
+            counts. Results come from ESPN box scores. Lines are saved only while the desk is open, so a quiet day saves fewer.
             A hit rate needs a few hundred lines before it means much; the 95% range says how sure it is. See also the{" "}
             <Link className="link" href="/ledger">
               Ledger

@@ -53,3 +53,27 @@ export function devig(implied: number[], method: DevigMethod): number[] {
       return devigMultiplicative(implied);
   }
 }
+
+/** A player-prop market normally carries a 6 to 8% margin. Past this the extra isn't shared evenly. */
+const LOPSIDED_FROM = 0.08;
+/** From this margin on, only the Less price is used. */
+const LOPSIDED_FULL = 0.1;
+/** What the Less side carries of a normal margin. */
+const LESS_MARGIN = 0.06;
+
+/**
+ * No-vig chance of More from one book's two prices. On a lopsided market (0.5 threes, a
+ * goalscorer) books pad the side people like to bet, More, and leave Less about right, so
+ * every method that shares the margin out overrates More. There the chance is read off the
+ * Less price instead. On 2,238 graded props with margins over 8% (NBA, NFL, NHL, Dec 2026)
+ * that beat all three methods' usual answer: at margins of 16 to 25%, the power method said
+ * 75.6% and they hit 65.3%; the Less price said 63.9%.
+ */
+export function twoWayOver(over: number, under: number, method: DevigMethod): number {
+  const plain = devig([over, under], method)[0]!;
+  const margin = over + under - 1;
+  if (!(margin > LOPSIDED_FROM)) return plain;
+  const fromLess = 1 - under / (1 + LESS_MARGIN);
+  const t = Math.min(1, (margin - LOPSIDED_FROM) / (LOPSIDED_FULL - LOPSIDED_FROM));
+  return (1 - t) * plain + t * fromLess;
+}

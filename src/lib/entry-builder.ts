@@ -1,11 +1,12 @@
-import { normName } from "@/lib/pick";
+import { countedOf, normName } from "@/lib/pick";
 import { evaluateEntry, type EntryEval } from "@/lib/pricing/pickem";
 import type { PayoutEntry, PayoutTable } from "@/lib/types";
 
 /**
  * The best PrizePicks entry the priced lines can fill. Power and Flex payouts
  * only grow as legs get more likely, so the best N legs are the N most likely
- * ones: one per player, and by default one per game so legs don't move together.
+ * ones by counted chance (the market's, less price noise): one per player, and by
+ * default one per game so legs don't move together.
  * PrizePicks needs picks from at least two teams, so the last pick never leaves
  * the whole entry on one team. Callers pass lines already checked for books,
  * freshness and start time.
@@ -16,7 +17,10 @@ export interface EntryLegInput {
   player: string;
   /** Same for every line in one game. */
   gameKey: string;
+  /** The market's chance. */
   fair: number;
+  /** The chance it's judged by (see countedOf); the market's when missing. */
+  counted?: number;
   /** The player's team, when known (an entry needs two teams). */
   team?: string | null;
 }
@@ -49,7 +53,7 @@ export function oneTeam(legs: { team?: string | null }[]): boolean {
 
 /** Most likely first, one per player (and per game when asked), from at least two teams. */
 export function rankLegs<T extends EntryLegInput>(cands: T[], opts: BuildOptions, limit = Infinity): T[] {
-  const pool = [...cands].sort((a, b) => b.fair - a.fair);
+  const pool = [...cands].sort((a, b) => countedOf(b) - countedOf(a));
   const out: T[] = [];
   const players = new Set<string>();
   const games = new Set<string>();
@@ -67,11 +71,11 @@ export function rankLegs<T extends EntryLegInput>(cands: T[], opts: BuildOptions
 }
 
 export function buildEntry<T extends EntryLegInput>(cands: T[], entry: PayoutEntry, opts: BuildOptions): BuiltEntry<T> {
-  const legs = rankLegs(cands, opts, entry.picks).map((c) => ({ c, clears: c.fair - entry.breakEven >= opts.minEdge }));
+  const legs = rankLegs(cands, opts, entry.picks).map((c) => ({ c, clears: countedOf(c) - entry.breakEven >= opts.minEdge }));
   return {
     entry,
     legs,
-    result: legs.length === entry.picks ? evaluateEntry(legs.map((l) => l.c.fair), entry) : null,
+    result: legs.length === entry.picks ? evaluateEntry(legs.map((l) => countedOf(l.c)), entry) : null,
     clearing: legs.filter((l) => l.clears).length,
   };
 }

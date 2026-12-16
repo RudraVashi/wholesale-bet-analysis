@@ -1,0 +1,136 @@
+import { invLogit, logit } from "@/lib/pricing/odds";
+
+/**
+ * How far to trust a market chance, and the chance the desk counts. Pure and client-safe.
+ *
+ * Choosing the best-looking lines chooses the ones whose prices erred upward, so each chance
+ * gets a noise estimate (how many books, how far apart, at this number or moved to it), and
+ * the desk counts the expected true chance given that noise, under a heavy-tailed spread of
+ * true chances around 50% (Student t, 3 degrees of freedom).
+ *
+ * The sizes come from 13,000 closing prices on graded NBA, NFL and NHL props (Nov 26 to Dec 14
+ * 2026), each judged by the books left out of it. One book alone said 59.5% where the others
+ * said 58.8%; three said 59.5% where the others said 59.2%. Results agree: lines at 57.7% or
+ * better, all books in, said 59.5% and hit 60.2% (give or take 1.6) at the books' own number,
+ * and said 61.9% and hit 63.2% (1.8) when moved to another one. So the discount is small: about
+ * 0.8 points for one book, 0.3 for several that agree, around 1 for a price moved far.
+ */
+
+/** One book's scatter around the others, log-odds (0.06 to 0.07 measured). */
+export const BOOK_SD = 0.06;
+/** How many books' worth of belief BOOK_SD carries when pooled with the scatter actually seen. */
+const PRIOR_BOOKS = 3;
+/** Error every book shares, which more books can't remove. Graded results show no sign of it; kept small, not zero. */
+export const COMMON_SD = 0.02;
+/** Extra error when the chance is read between two numbers rather than at the line. */
+export const INTERP_SD = 0.05;
+/** Books copy each other: count at most this many independent opinions. */
+const MAX_EFFECTIVE_BOOKS = 4;
+/**
+ * Spread of true chances around 50% on standard lines, log-odds (Student t scale): 0.09 on
+ * PrizePicks' own lines, 0.2 on lines left at the number the books opened with.
+ */
+export const PRIOR_SCALE = 0.1;
+const PRIOR_DF = 3;
+
+/** One opinion on a line's chance of More: a book, or a source that already averaged `n` books. */
+export interface Opinion {
+  /** Log-odds of More. */
+  y: number;
+  /** Weight it carries in the consensus. */
+  w: number;
+  /** Books behind it (1 for a single book). */
+  n?: number;
+}
+
+/** Noise in a weighted consensus, as a standard error in log-odds. `extra`: more variance, e.g. from moving prices between numbers. */
+export function noiseOf(ops: Opinion[], opts: { interpolated?: boolean; extra?: number } = {}): number {
+  const used = ops.filter((o) => Number.isFinite(o.y) && o.w > 0);
+  const extra = (opts.interpolated ? INTERP_SD ** 2 : 0) + (opts.extra ?? 0);
+  if (used.length === 0) return Math.sqrt(BOOK_SD ** 2 + COMMON_SD ** 2 + extra);
+  const W = used.reduce((s, o) => s + o.w, 0);
+  const mean = used.reduce((s, o) => s + o.w * o.y, 0) / W;
+  const books = used.reduce((s, o) => s + Math.max(1, o.n ?? 1), 0);
+  // Scatter seen between opinions, scaled to one book's, pooled with what a book usually
+  // shows. K opinions show K - 1 degrees of freedom of it, however many books are behind them.
+  const seen = used.reduce((s, o) => s + o.w * (o.y - mean) ** 2, 0) / W;
+  const scatter = (PRIOR_BOOKS * BOOK_SD ** 2 + books * seen) / (PRIOR_BOOKS + used.length - 1);
+  // Effective number of books: equal weights count fully, a dominant one counts alone.
+  const sumSq = used.reduce((s, o) => s + o.w ** 2 / Math.max(1, o.n ?? 1), 0);
+  const effective = Math.max(1, Math.min(MAX_EFFECTIVE_BOOKS, (W * W) / sumSq));
+  return Math.sqrt(scatter / effective + COMMON_SD ** 2 + extra);
+}
+
+/**
+ * The chance of More the desk counts on a standard line: the expected true chance given a
+ * market chance of `over` with noise `se` (log-odds). Symmetric: Less is one minus it.
+ */
+export function countedOver(over: number, se: number): number {
+  const p = Math.min(0.999, Math.max(0.001, over));
+  const key = `${p.toFixed(5)}|${se.toFixed(5)}`;
+  const hit = cache.get(key);
+  if (hit != null) return hit;
+  const value = posteriorOver(p, se);
+  if (cache.size > 5000) cache.clear();
+  cache.set(key, value);
+  return value;
+}
+
+/** The board is re-priced every few seconds with mostly the same numbers. */
+const cache = new Map<string, number>();
+
+function posteriorOver(p: number, se: number): number {
+  const y = logit(p);
+  const s = Math.max(1e-4, se);
+  const lo = Math.min(y - 8 * s, -8 * PRIOR_SCALE);
+  const hi = Math.max(y + 8 * s, 8 * PRIOR_SCALE);
+  const steps = 400;
+  const h = (hi - lo) / steps;
+  const logPost: number[] = [];
+  let top = -Infinity;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = lo + i * h;
+    const z = t / PRIOR_SCALE;
+    const v = (-(PRIOR_DF + 1) / 2) * Math.log1p((z * z) / PRIOR_DF) - (y - t) ** 2 / (2 * s * s);
+    logPost.push(v);
+    if (v > top) top = v;
+  }
+  let mass = 0;
+  let moment = 0;
+  for (let i = 0; i <= steps; i += 1) {
+    const w = Math.exp(logPost[i]! - top);
+    mass += w;
+    moment += w * (lo + i * h);
+  }
+  return invLogit(moment / mass);
+}
+
+/** Both sides' counted chances. */
+export function counted(over: number, se: number): { over: number; under: number } {
+  const o = countedOver(over, se);
+  return { over: o, under: 1 - o };
+}
+
+/**
+ * How much of a cheat-sheet chance to believe when no sportsbook prices the line. The sheet
+ * lists the day's best-looking props, and most of what makes them look good is error: across
+ * 172 NBA and NFL standard lines (Dec 14 2026) the books' closing prices kept 23% of its lean
+ * away from 50%, give or take 6, and its 54%+ lines closed at 51%. Next to sportsbook prices
+ * it added nothing at all, so it only counts where they're silent. Relearned from later
+ * games (see lib/learn).
+ */
+export const SHEET_LEAN = 0.23;
+/** How far a sheet-only chance still sits from the books' close after that, log-odds. */
+export const SHEET_SD = 0.155;
+/** The surest chance tested: no standard line on the sheet went past it. One that does is more likely a mistake, so it counts as this. */
+const SHEET_TOP = 0.66;
+
+/** The chance the desk counts for a standard line only the cheat sheet prices. */
+export function sheetCounted(fair: number, lean: number = SHEET_LEAN): number {
+  return invLogit(Math.min(1, Math.max(0, lean)) * logit(Math.min(SHEET_TOP, Math.max(1 - SHEET_TOP, fair))));
+}
+
+/** Noise as plus-or-minus percentage points around a chance (for display). */
+export function noisePoints(chance: number, se: number): number {
+  return se * chance * (1 - chance);
+}

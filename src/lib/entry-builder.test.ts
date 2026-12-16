@@ -42,6 +42,21 @@ describe("entry builder", () => {
     assert.ok(Math.abs(built.result!.ev - expected.ev) < 1e-12);
   });
 
+  it("ranks, checks and prices legs by their counted chance when they have one", () => {
+    // B's market chance is higher, but one book prices it: counted, it falls below C.
+    const pool = [
+      { ...leg("A", 0.6, "G1"), counted: 0.595 },
+      { ...leg("B", 0.59, "G2"), counted: 0.571 },
+      { ...leg("C", 0.585, "G3"), counted: 0.58 },
+    ];
+    assert.deepEqual(rankLegs(pool, OPTS).map((l) => l.player), ["A", "C", "B"]);
+    const power3 = findEntry(FALLBACK_PAYOUTS, "power-3")!;
+    const built = buildEntry(pool, power3, { ...OPTS, minEdge: 0 });
+    const expected = evaluateEntry([0.595, 0.58, 0.571], power3);
+    assert.ok(Math.abs(built.result!.ev - expected.ev) < 1e-12);
+    assert.equal(built.clearing, built.legs.filter((l) => (l.c.counted ?? l.c.fair) >= power3.breakEven).length);
+  });
+
   it("can't fill an entry with too few lines, and ranks the ones it can by EV", () => {
     assert.equal(buildEntry(lines.slice(0, 3), FLEX6, OPTS).result, null);
     const ranked = bestEntries(lines, FALLBACK_PAYOUTS, OPTS);

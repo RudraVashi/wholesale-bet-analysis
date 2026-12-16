@@ -18,6 +18,7 @@ export const TASK = {
   payouts: "Personal live player-props dashboard: read the standard payout table for break-evens",
   cheatSheet: "Personal live player-props dashboard: read the free plays-today cheat sheet for a daily pick and payout flags",
   esports: "Personal live player-props dashboard: track where esports lines opened, how they move and how often they are picked",
+  slot: "Personal live player-props dashboard: read the standard PrizePicks lines for one game time to price them against sportsbook odds",
 } as const;
 
 export class PrizePicksApiError extends Error {

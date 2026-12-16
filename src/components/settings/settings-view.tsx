@@ -209,13 +209,15 @@ export function SettingsView() {
               </div>
               <div className="mt-1 text-[11px] text-[var(--fg-dim)]">
                 Exchanges use the two-sided midpoint (skipped when the spread is over 15¢). Books are de-vigged only when both sides are quoted.
-                Pinnacle, DraftKings, Caesars, BetMGM, ESPN BET and Bovada are the extra books (below); on cheat-sheet lines they use the weights
-                last synced from your devices.
+                Pinnacle, DraftKings, Caesars, BetMGM, ESPN BET and Bovada are the extra books (below). Cheat-sheet lines are priced on the server with
+                the weights, de-vig method and switch below last synced from your devices. Testing other weights on finished games gained nothing, so the
+                defaults are fine.
               </div>
             </div>
             <label className="flex items-center gap-2 text-[12.5px]">
               <input type="checkbox" checked={settings.allowInterpolation} onChange={(e) => set({ allowInterpolation: e.target.checked })} />
-              Interpolate fair value between neighbouring lines when no venue prices the exact line
+              Use prices at other numbers: move them to PrizePicks&apos; number (tested on finished NBA, NFL and NHL games), or read between two numbers
+              for other stats
             </label>
             <label className="flex items-center gap-2 text-[12.5px]">
               <input type="checkbox" checked={settings.includeStale} onChange={(e) => set({ includeStale: e.target.checked })} />

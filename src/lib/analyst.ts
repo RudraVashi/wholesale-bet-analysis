@@ -9,7 +9,7 @@
 import { z } from "zod";
 import { injuryLabel, LEVEL_WORD, type InjuryNote, type PlayerContext } from "@/lib/context";
 import { dayKey } from "@/lib/format";
-import type { PickCandidate, PickResult } from "@/lib/pick";
+import { countedOf, type PickCandidate, type PickResult } from "@/lib/pick";
 import { forSide, researchLine, researchNotes, type GameLogEntry, type ResearchLeague } from "@/lib/research";
 import { currentRun, type StreakStudy } from "@/lib/streaks";
 
@@ -72,7 +72,20 @@ export interface LineFacts {
   opponent: string | null;
   starts: string | null;
   play: string;
-  market: { chance: number; books: number; pricesAsOf: string | null };
+  market: {
+    /** The market's chance at this number, and what a pick is judged by. */
+    chance: number;
+    counted: number;
+    pricedBy: "sportsbooks" | "free cheat sheet only";
+    books: number;
+    /** The number the books hang when it isn't this one (their price is moved to it). */
+    booksLine: number | null;
+    /** What happened to this side since the books opened, when they say. */
+    sinceOpen: string | null;
+    pricesAsOf: string | null;
+    /** When the desk last saw PrizePicks with this number. */
+    lineSeen: string | null;
+  };
   payout: "standard" | "odds-adjusted (may pay less)" | "unknown";
   history:
     | {
@@ -132,6 +145,22 @@ export function contextFacts(ctx: PlayerContext | null): LineFacts["context"] {
   };
 }
 
+/** Where a line's price comes from and what it's worth, in compact words for the model. */
+function marketFacts(c: PickCandidate): LineFacts["market"] {
+  const o = c.opened;
+  const at = (over: number) => `${Math.round((c.side === "over" ? over : 1 - over) * 100)}%`;
+  return {
+    chance: round(c.fair, 3)!,
+    counted: round(countedOf(c), 3)!,
+    pricedBy: c.basis === "sheet" ? "free cheat sheet only" : "sportsbooks",
+    books: c.books.length,
+    booksLine: c.number != null && c.number !== c.line ? c.number : null,
+    sinceOpen: o ? `books opened at ${o.from}, now ${o.to}; this side went from ${at(o.over)} to ${at(o.now)}` : null,
+    pricesAsOf: c.pricesAsOf,
+    lineSeen: c.lineAsOf ?? null,
+  };
+}
+
 const rate = (hits: number, n: number) => (n > 0 ? `${hits}/${n}` : "none");
 const round = (x: number | null, d = 1) => (x == null ? null : Math.round(x * 10 ** d) / 10 ** d);
 
@@ -152,7 +181,7 @@ export function lineFacts(
     opponent: c.opponent,
     starts: c.startsAt,
     play: `${side} ${c.line} ${c.stat}`,
-    market: { chance: round(c.fair, 3)!, books: c.books.length, pricesAsOf: c.pricesAsOf },
+    market: marketFacts(c),
     payout: c.adjusted === true ? ("odds-adjusted (may pay less)" as const) : c.adjusted === false ? ("standard" as const) : ("unknown" as const),
     ...(ctx === undefined ? {} : { context: contextFacts(ctx) }),
   };
@@ -204,8 +233,11 @@ export function streakSummary(study: StreakStudy | null): string {
 export const ANALYST_SYSTEM = `You are the analyst on a sports props desk. The user plays PrizePicks pick'em (More/Less on player stat lines) and is not a professional. Your job: read the desk's data for today's best-priced lines and give an honest second opinion on which to play.
 
 How to weigh the evidence:
-- The market chance (sportsbooks' and exchanges' prices for that exact line, vig removed) is the strongest single signal. More books agreeing makes it more trustworthy.
-- History (two seasons of game logs against today's line) supports or questions the market. Large samples matter more than small ones. Head-to-head against one opponent is a handful of games: mostly noise.
+- The market chance (sportsbooks' and exchanges' prices with the vig removed, at this number or moved to it from the one they hang) is the strongest single signal. More books behind it makes it more trustworthy.
+- "counted" is the market chance less the noise in its prices: one or two books, or books that disagree, count for less, since the best-looking lines are often the ones whose prices erred. Judge a pick against the break-even with counted, not chance.
+- pricedBy "free cheat sheet only" means no sportsbook the desk reads has the line. Those chances have run high (lines called 54% or better hit about half the time), so counted keeps about a quarter of their lean. Don't recommend one on its chance.
+- booksLine is the number the books hang when PrizePicks has another, and sinceOpen says how they've moved. A line PrizePicks hasn't moved yet is the best kind of edge, but only while the old number is still up: lineSeen is when the desk last saw it, so tell the user to check the app still shows it.
+- History (two seasons of game logs against today's line) is color, not a price. Tested on finished games, adding it to the books' price made it no more accurate, so never let it outweigh the market. Head-to-head against one opponent is a handful of games: mostly noise.
 - A minutes or role change, a back-to-back, or history that strongly disagrees with the market can mean something changed. Say so.
 - Streaks: the desk measured what happens after runs of overs or unders (see the study). A streak barely predicts the next game. Never argue that a player is "due".
 - Every pick needs at least the break-even chance to be worth playing at the standard payout. Odds-adjusted lines may pay less than standard, so they need more.
@@ -223,7 +255,7 @@ Break-even per pick at the standard 2-pick Power payout (${opts.pairPayout}x): $
 Streak study:
 ${opts.streaks}
 
-Lines (best market chance first, standard-payout lines before odds-adjusted ones):
+Lines (best counted chance first, standard-payout lines before odds-adjusted ones):
 ${JSON.stringify(facts)}
 
 Choose up to 3 picks, ranked. Suggest one 2-pick pair from different games if one is worth playing, or none. Name up to 3 traps: lines that look good on history or a streak but that the market, the injury report or the news argues against. If nothing is worth playing, set verdict to "pass" and leave picks empty.`;
@@ -443,8 +475,9 @@ export interface AiPickRecord {
   line: number;
   side: "over" | "under";
   startsAt: string | null;
-  /** The market's chance when the AI picked it. */
+  /** The market's chance when the AI picked it, and the desk's counted one (missing on records saved before Dec 15 2026). */
   fair: number;
+  counted?: number;
   adjusted: boolean | null;
   result: PickResult;
   actual?: number | null;
@@ -483,6 +516,7 @@ export function withAiPicks(records: AiPickRecord[], result: AnalystResult): AiP
       side: c.side,
       startsAt: c.startsAt,
       fair: c.fair,
+      counted: countedOf(c),
       adjusted: c.adjusted,
       result: "open",
     });

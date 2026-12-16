@@ -5,11 +5,17 @@ import { usePlayerLogs } from "@/lib/client/player-logs";
 import { useStreakStudy } from "@/lib/client/streaks";
 import { injuryLabel, LEVEL_WORD, type InjuryNote, type PlayerContext } from "@/lib/context";
 import { dayLabel, pct, stamp } from "@/lib/format";
-import { forSide, researchLeague, researchLine, researchNotes, type HitCount, type Mark, type ResearchSide } from "@/lib/research";
+import { forSide, recentRate, researchLeague, researchLine, researchNotes, type HitCount, type Mark, type ResearchSide } from "@/lib/research";
 import { findCell, type StreakSide, type StreakStudy } from "@/lib/streaks";
 import { cn } from "@/lib/utils";
 
 const MINUTES_LABEL: Record<string, string> = { NBA: "Minutes", NHL: "Ice time" };
+
+/** "7/10", or "2/4, 6 tied" when some landed exactly on a whole-number line. */
+export function recentText(marks: Mark[]): string {
+  const r = recentRate(marks);
+  return `${r.decided ? `${r.hits}/${r.decided}` : "—"}${r.ties ? `, ${r.ties} tied` : ""}`;
+}
 
 /** Last games against the line, oldest on the left so it reads like a timeline. */
 export function Strip({ marks, values }: { marks: Mark[]; values: number[] }) {
@@ -217,15 +223,15 @@ export function PlayerHistory({
       ? { side: (r.streak.mark === "hit") === (side === "over") ? ("over" as const) : ("under" as const), length: r.streak.length }
       : null;
   const { good, bad } = notes;
+  const last10 = recentRate(r.last10);
   return (
     <div className={cn("rounded-md border border-[var(--border)] p-3 text-[12.5px]", className)}>
       {head}
       <GameContext ctx={ctx} className="mb-2.5" />
       <div className="grid grid-cols-4 gap-x-3 gap-y-2 sm:grid-cols-8">
         <Stat label="Last 10">
-          <span className="inline-flex items-center gap-1.5">
-            {r.last10.filter((m) => m === "hit").length}/{r.last10.length}
-          </span>
+          {last10.decided ? `${last10.hits}/${last10.decided}` : "—"}
+          {last10.ties ? <span className="block text-[10.5px] leading-tight text-[var(--fg-dim)]">{last10.ties} tied</span> : null}
         </Stat>
         <Stat label={r.thisSeason.label ?? "This season"}>{hitText(r.thisSeason)}</Stat>
         <Stat label={r.lastSeason.label ?? "Last season"}>{hitText(r.lastSeason)}</Stat>

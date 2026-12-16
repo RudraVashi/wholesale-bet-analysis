@@ -99,6 +99,7 @@ describe("ai analyst", () => {
     const f = lineFacts("L1", cand({ player: "A", gameKey: "g1" }), { league: "NBA", logs });
     assert.equal(f.play, "Less 20.5 Points");
     assert.equal(f.payout, "standard");
+    assert.deepEqual([f.market.pricedBy, f.market.booksLine, f.market.sinceOpen], ["sportsbooks", null, null]);
     assert.ok(typeof f.history !== "string");
     if (typeof f.history !== "string") {
       assert.equal(f.history.last10, "7/10"); // 3 of the last 10 went over 20.5
@@ -106,6 +107,15 @@ describe("ai analyst", () => {
       assert.equal(f.history.run, null); // last game went over, the one before under
     }
     assert.equal(lineFacts("L2", cand({ player: "B", gameKey: "g2", league: "NBA" }), null).history, "No game logs for this league.");
+    const moved = lineFacts(
+      "L3",
+      cand({ player: "C", gameKey: "g3", basis: "books", number: 18.5, moved: true, opened: { from: 20.5, to: 18.5, over: 0.5, now: 0.42 }, lineAsOf: "2026-12-11T03:50:00Z" }),
+      null,
+    ).market;
+    assert.deepEqual([moved.booksLine, moved.lineSeen], [18.5, "2026-12-11T03:50:00Z"]);
+    assert.equal(moved.sinceOpen, "books opened at 20.5, now 18.5; this side went from 50% to 58%");
+    const alone = lineFacts("L4", cand({ player: "D", gameKey: "g4", basis: "sheet", counted: 0.528 }), null).market;
+    assert.deepEqual([alone.pricedBy, alone.counted], ["free cheat sheet only", 0.528]);
     const p = analystPrompt([f], { breakEven: 0.57735, pairPayout: 3, now: "2026-12-11T04:00:00Z", streaks: "none" });
     assert.match(p, /57\.7%/);
     assert.match(p, /"id":"L1"/);

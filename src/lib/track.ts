@@ -1,10 +1,14 @@
 /**
- * Track record: every line the free cheat sheet prices is saved (the first and
- * last price the desk saw before the game) and graded from ESPN box scores
- * afterwards, to show whether the market's chances come true. Pure: storage
- * and grading live in lib/server/track.ts.
+ * Track record: every cheat-sheet line the desk prices is saved (the first and last price it
+ * saw before the game), graded from ESPN box scores afterwards, and set next to where the
+ * books closed, to show whether the desk's chances come true. Lines are scored on the chance
+ * the desk counts, the number everything here is judged by. Pure: storage and grading live
+ * in lib/server/track.ts.
  */
+import type { Check, CloseAt, LearnedSummary } from "@/lib/learn";
 import { normName } from "@/lib/pick";
+import { invLogit, logit } from "@/lib/pricing/odds";
+import { countedOver, noiseOf, sheetCounted } from "@/lib/pricing/trust";
 import { blendChance } from "@/lib/research";
 import type { CheatRow, Side, Tier } from "@/lib/types";
 
@@ -18,15 +22,19 @@ export const HISTORY_MIN_GAMES = 5;
 export interface TrackObs {
   /** When the prices were observed (the sheet's prices-as-of time). */
   at: string;
-  /** No-vig chance of `side`. */
+  /** The desk's chance of `side`. Read it with chanceOf: until Dec 15 2026 it averaged the sheet with the extra books. */
   fair: number;
   /** The side the books favoured. */
   side: Side;
   /** How many books priced it. */
   books: number;
-  /** Set when extra books (SportsGameOdds, OddsPapi) joined: the cheat sheet's own chance of `side`, null when it hadn't priced the line. */
+  /** Who set the chance: the extra books, or only the cheat sheet. Missing on readings before Dec 15 2026 (see basisOf). */
+  basis?: "books" | "sheet";
+  /** The chance the desk counted for `side`. Missing on readings before Dec 15 2026 (see countedOf). */
+  counted?: number;
+  /** Set when extra books (SportsGameOdds, OddsPapi) priced it: the cheat sheet's own chance of `side`, null when it hadn't. */
   sheet?: number | null;
-  /** Set when extra books joined: their own chance of `side`. */
+  /** Set when extra books priced it: their own chance of `side`. */
   extra?: number;
   /** How many extra books. */
   extraBooks?: number;
@@ -57,6 +65,8 @@ export interface TrackLine {
   /** The desk's history chance of More from the player's earlier games, saved when graded. */
   hist?: { over: number; games: number } | null;
   gradedAt?: string;
+  /** Where the books closed on this number, once the night's games have been read (see lib/learn). Null when they had no close on it. */
+  close?: CloseAt | null;
   /** Why it isn't graded yet, or can't be. */
   note?: string;
   /** Can't be graded automatically (ESPN lacks the player or the stat). */
@@ -80,14 +90,31 @@ export function trackKey(r: Pick<CheatRow, "league" | "player" | "stat" | "line"
   return `${r.league}|${normName(r.player)}|${normName(r.stat)}|${r.line}|${r.tier}|${r.startsAt ?? "?"}`;
 }
 
+/** The extra books' chance when they priced the line, else the sheet's: how the desk prices, applied to every saved reading. */
+const deskFair = (obs: Pick<TrackObs, "fair" | "extra">) => obs.extra ?? obs.fair;
+
+/** Who set the chance in a reading. */
+export const basisOf = (obs: Pick<TrackObs, "basis" | "extra">): "books" | "sheet" =>
+  obs.basis ?? (obs.extra !== undefined ? "books" : "sheet");
+
 /** The side the market favoured at its last price (a price a hair under 50% counts the other side). */
 export function favouredSide(l: Pick<TrackLine, "last">): Side {
-  return l.last.fair >= 0.5 ? l.last.side : l.last.side === "over" ? "under" : "over";
+  return deskFair(l.last) >= 0.5 ? l.last.side : l.last.side === "over" ? "under" : "over";
 }
 
 /** The chance an observation gives `side`. */
-export function chanceOf(obs: Pick<TrackObs, "fair" | "side">, side: Side): number {
-  return obs.side === side ? obs.fair : 1 - obs.fair;
+export function chanceOf(obs: Pick<TrackObs, "fair" | "side" | "extra">, side: Side): number {
+  const p = deskFair(obs);
+  return obs.side === side ? p : 1 - p;
+}
+
+/** The chance the desk counted for `side` at the last price; worked out the same way for readings saved before it kept one. */
+export function countedOf(l: Pick<TrackLine, "last" | "tier">, side: Side): number {
+  const { last } = l;
+  if (last.counted != null) return last.side === side ? last.counted : 1 - last.counted;
+  const p = chanceOf(last, side);
+  if (l.tier !== "standard") return p;
+  return basisOf(last) === "sheet" ? sheetCounted(p) : countedOver(p, noiseOf([{ y: logit(p), w: 1, n: last.extraBooks ?? 1 }]));
 }
 
 /**
@@ -122,6 +149,8 @@ export function mergeRows(days: Record<string, TrackDay>, rows: CheatRow[], at: 
       fair: r.fair,
       side: r.side,
       books: r.books.length,
+      ...(r.basis ? { basis: r.basis } : {}),
+      ...(r.counted != null ? { counted: r.counted } : {}),
       ...(r.extra ? { sheet: r.sheetFair ?? null, extra: r.extra.fair, extraBooks: r.extra.books.length } : {}),
     };
     const prev = d.lines[key];
@@ -187,11 +216,11 @@ export function filterLines(lines: TrackLine[], f: TrackFilter): TrackLine[] {
   );
 }
 
-/** How often a side hit next to how often the market said it would. */
+/** How often a side hit next to how often the desk said it would. */
 export interface Rate {
   /** Graded lines (pushes and voids left out). */
   n: number;
-  /** The market's average chance for the side counted. */
+  /** The desk's average counted chance for that side. */
   predicted: number;
   /** How often that side hit. */
   actual: number;
@@ -230,6 +259,13 @@ export function rateOf(items: { p: number; hit: boolean }[]): Rate | null {
   return { n, predicted: items.reduce((s, i) => s + i.p, 0) / n, actual: hits / n, low, high };
 }
 
+/** The same from sums: how many lines, the chances said and the hits. */
+export function rateOfSums(c: Check): Rate | null {
+  if (c.n <= 0) return null;
+  const [low, high] = wilson(c.hit, c.n);
+  return { n: c.n, predicted: c.said / c.n, actual: c.hit / c.n, low, high };
+}
+
 /** Calibration bins for the favoured side's chance. */
 export const BUCKET_EDGES = [0.5, 0.525, 0.55, 0.575, 0.6, 0.625, 0.65, 0.7, 1];
 
@@ -243,14 +279,16 @@ export interface TrackReport {
   waiting: number;
   /** Can't be graded automatically. */
   skipped: number;
-  /** The side the market favoured, every graded line. */
+  /** The favoured side, every graded line. */
   overall: Rate | null;
-  /** Lines the market priced at or above the 2-pick break-even. */
+  /** Standard lines the desk counted at or above the 2-pick break-even: the ones worth playing. */
   playable: Rate | null;
   threshold: number;
   calibration: Bucket[];
   byLeague: Group[];
   bySide: Group[];
+  /** Priced by sportsbooks, or by the cheat sheet only. */
+  bySource: Group[];
   byBooks: Group[];
   byPayout: Group[];
   byStat: Group[];
@@ -260,13 +298,26 @@ export interface TrackReport {
   steady: Rate | null;
   /** Whether the player's own history adds anything to the market's price. */
   history: HistoryCheck | null;
-  /** Whether the extra books make the price better than the cheat sheet's books alone. */
+  /** On lines both priced: the extra books (the desk's price) against the cheat sheet. */
   books: BooksCheck | null;
+  /** The desk's chances against where the books closed. */
+  close: CloseRow[];
+}
+
+/** Chances for the desk's side on one kind of line: what it said and counted, and where the books closed. */
+export interface CloseRow {
+  label: string;
+  n: number;
+  said: number;
+  counted: number;
+  close: number;
+  /** How often that side hit, among the graded ones. */
+  hit: Rate | null;
 }
 
 export interface BooksCheck {
   n: number;
-  /** Average log loss per line, lower is better: the cheat sheet's books alone, the extra books alone, and both (the desk's price). */
+  /** Average log loss per line, lower is better: the cheat sheet alone, the extra books alone (the desk's price), and the two averaged. */
   sheet: number;
   extra: number;
   blend: number;
@@ -277,7 +328,7 @@ export interface BooksCheck {
 
 export interface HistoryCheck {
   n: number;
-  /** Average log loss per line, lower is better: the market alone, the desk's blend (market counted twice), history alone. */
+  /** Average log loss per line, lower is better: the desk's chance, that chance blended with history (counted twice to history's once), history alone. */
   market: number;
   blend: number;
   history: number;
@@ -317,7 +368,7 @@ function booksCheck(fav: Scored[]): BooksCheck | null {
     const side = favouredSide(s.line);
     const ps = last.side === side ? last.sheet : 1 - last.sheet;
     const pe = last.side === side ? last.extra : 1 - last.extra;
-    return [{ ...s, ps, pe }];
+    return [{ ...s, ps, pe, pb: invLogit((logit(ps) + logit(pe)) / 2) }];
   });
   if (rows.length === 0) return null;
   const avg = (f: (r: (typeof rows)[number]) => number) => rows.reduce((t, r) => t + f(r), 0) / rows.length;
@@ -325,10 +376,62 @@ function booksCheck(fav: Scored[]): BooksCheck | null {
     n: rows.length,
     sheet: avg((r) => loss(r.ps, r.hit)),
     extra: avg((r) => loss(r.pe, r.hit)),
-    blend: avg((r) => loss(r.p, r.hit)),
+    blend: avg((r) => loss(r.pb, r.hit)),
     agree: rateOf(rows.filter((r) => r.ps >= 0.5 === r.pe >= 0.5)),
     disagree: rateOf(rows.filter((r) => r.ps >= 0.5 !== r.pe >= 0.5)),
   };
+}
+
+/** The desk's chances next to where the books closed, for standard lines with a close, graded or not. */
+function closeRows(closing: TrackLine[], threshold: number): CloseRow[] {
+  const rows = closing.flatMap((l) => {
+    if (!l.close || l.tier !== "standard") return [];
+    const side = favouredSide(l);
+    const p = chanceOf(l.last, side);
+    return [
+      {
+        basis: basisOf(l.last),
+        said: p,
+        counted: countedOf(l, side),
+        close: side === "over" ? l.close.over : 1 - l.close.over,
+        graded: l.result === "over" || l.result === "under" ? [{ p, hit: l.result === side }] : [],
+      },
+    ];
+  });
+  const groupsOf: [string, (r: (typeof rows)[number]) => boolean][] = [
+    ["Worth playing (counted at break-even or better)", (r) => r.counted >= threshold],
+    ["Priced by sportsbooks", (r) => r.basis === "books"],
+    ["Cheat sheet only", (r) => r.basis === "sheet"],
+  ];
+  return groupsOf.flatMap(([label, test]) => {
+    const g = rows.filter(test);
+    if (g.length === 0) return [];
+    const avg = (f: (r: (typeof rows)[number]) => number) => g.reduce((t, r) => t + f(r), 0) / g.length;
+    return [
+      {
+        label,
+        n: g.length,
+        said: avg((r) => r.said),
+        counted: avg((r) => r.counted),
+        close: avg((r) => r.close),
+        hit: rateOf(g.flatMap((r) => r.graded)),
+      },
+    ];
+  });
+}
+
+/**
+ * How far the market moved between the first and last saved price, as the chance of More. Like
+ * is set against like: the extra books when the same number of them priced both, else the
+ * cheat sheet's own books. Null when neither priced both.
+ */
+export function marketShift(l: Pick<TrackLine, "first" | "last">): number | null {
+  if (l.first.extra !== undefined && l.last.extra !== undefined && l.first.extraBooks === l.last.extraBooks) {
+    return chanceOf(l.last, "over") - chanceOf(l.first, "over");
+  }
+  const from = sheetChance(l.first, "over");
+  const to = sheetChance(l.last, "over");
+  return from == null || to == null ? null : to - from;
 }
 
 /** What /api/track sends the Track record page. */
@@ -344,6 +447,8 @@ export interface TrackPayload {
   /** Latest graded lines in range, newest first. */
   recent: TrackLine[];
   leagues: string[];
+  /** What finished games have taught the desk. Null until extra books are set up. */
+  learned: LearnedSummary | null;
 }
 
 function groups(items: Scored[], labelOf: (l: TrackLine) => string, top = 12): Group[] {
@@ -369,7 +474,7 @@ export function analyze(lines: TrackLine[], threshold = TWO_PICK_BREAK_EVEN): Tr
   const graded = closing.filter((l) => l.result === "over" || l.result === "under");
   const fav: Scored[] = graded.map((l) => {
     const side = favouredSide(l);
-    return { line: l, p: chanceOf(l.last, side), hit: l.result === side };
+    return { line: l, p: countedOf(l, side), hit: l.result === side };
   });
 
   const calibration: Bucket[] = [];
@@ -384,14 +489,11 @@ export function analyze(lines: TrackLine[], threshold = TWO_PICK_BREAK_EVEN): Tr
   const steady: Scored[] = [];
   for (const s of fav) {
     const l = s.line;
-    // Moves are read from the cheat sheet's own books; a line it never priced at both readings can't say.
-    const from = sheetChance(l.first, "over");
-    const to = sheetChance(l.last, "over");
-    if (from == null || to == null) continue;
-    const shift = to - from;
+    const shift = marketShift(l);
+    if (shift == null) continue;
     if (Math.abs(shift) >= MOVE_MIN) {
       const toward: Side = shift > 0 ? "over" : "under";
-      moved.push({ line: l, p: chanceOf(l.last, toward), hit: l.result === toward });
+      moved.push({ line: l, p: countedOf(l, toward), hit: l.result === toward });
     } else {
       steady.push(s);
     }
@@ -405,17 +507,19 @@ export function analyze(lines: TrackLine[], threshold = TWO_PICK_BREAK_EVEN): Tr
     waiting: closing.filter((l) => !l.result && !l.skip).length,
     skipped: closing.filter((l) => !l.result && l.skip).length,
     overall: rateOf(fav),
-    playable: rateOf(fav.filter((s) => s.p >= threshold)),
+    playable: rateOf(fav.filter((s) => s.line.tier === "standard" && s.p >= threshold)),
     threshold,
     calibration,
     byLeague: groups(fav, (l) => l.league),
     bySide: groups(fav, (l) => (favouredSide(l) === "over" ? "More" : "Less")),
-    byBooks: groups(fav, (l) => booksLabel(l.last.books)),
+    bySource: groups(fav, (l) => (basisOf(l.last) === "books" ? "Sportsbooks" : "Cheat sheet only")),
+    byBooks: groups(fav, (l) => booksLabel(basisOf(l.last) === "books" ? (l.last.extraBooks ?? l.last.books) : l.last.books)),
     byPayout: groups(fav, (l) => payoutLabel(l.adjusted)),
     byStat: groups(fav, (l) => `${l.league} ${l.stat}`, 10),
     moved: rateOf(moved),
     steady: rateOf(steady),
     history: historyCheck(fav),
     books: booksCheck(fav),
+    close: closeRows(closing, threshold),
   };
 }

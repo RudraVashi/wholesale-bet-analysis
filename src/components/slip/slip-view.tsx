@@ -34,7 +34,7 @@ import { useCorrelatedHits, useLegCorrelations } from "@/lib/client/correlations
 import { buildEntry, oneTeam } from "@/lib/entry-builder";
 import { money, pct, pts, signedPct, startTime } from "@/lib/format";
 import { entryExpectedReturn, type LegResult, type PropRef } from "@/lib/ledger";
-import { usableCandidates } from "@/lib/pick";
+import { countedOf, usableCandidates } from "@/lib/pick";
 import { sizeStake } from "@/lib/pricing/ev";
 import { entryKey, entryLabel, findEntry, powerCheck, rankEntries } from "@/lib/pricing/pickem";
 import { priceRow, type PricedRow } from "@/lib/pricing/price-row";
@@ -203,10 +203,12 @@ export function SlipView() {
     const pr = rowsById.get(leg.rowId);
     const sheet = leg.rowId.startsWith(SHEET_ROW) ? byKey.get(leg.rowId.slice(SHEET_ROW.length)) : undefined;
     const live = pr?.fair ? (leg.side === "over" ? pr.fair.over : pr.fair.under) : (sheet?.fair ?? null);
+    // The chance the entry is priced with: the market's less price noise (a leg off the board keeps its chance at add).
+    const counted = pr?.fair ? (pr.legs.find((x) => x.side === leg.side)?.counted ?? live) : sheet ? countedOf(sheet) : null;
     const source: "board" | "sheet" | null = pr?.fair ? "board" : sheet ? "sheet" : null;
-    return { leg, pr, fair: live ?? leg.fairAtAdd, onBoard: live != null, source };
+    return { leg, pr, fair: live ?? leg.fairAtAdd, counted: counted ?? live ?? leg.fairAtAdd, onBoard: live != null, source };
   });
-  const probs = legs.map((l) => l.fair);
+  const probs = legs.map((l) => l.counted);
   // Legs that share a game (or a player) move together: price the entry with that.
   const corr = useLegCorrelations(slip.legs);
   const hits = useCorrelatedHits(probs, corr);
@@ -271,7 +273,7 @@ export function SlipView() {
       setFlash(
         lines.candidates.length === 0
           ? "Nothing priced yet: load a board or wait for the free cheat sheet."
-          : `Only ${built.legs.length} usable pick${built.legs.length === 1 ? "" : "s"} in ${where} (two or more books, prices under an hour old${stdOnly ? ", standard payout" : ""}). Try All sports${stdOnly ? " or allow odds-adjusted picks" : ""}.`,
+          : `Only ${built.legs.length} usable pick${built.legs.length === 1 ? "" : "s"} in ${where} (two or more books, recent prices${stdOnly ? ", standard payout" : ""}). Try All sports${stdOnly ? " or allow odds-adjusted picks" : ""}.`,
       );
       return;
     }
@@ -415,13 +417,16 @@ export function SlipView() {
                   <th>Start</th>
                   <th className="r">Fair at add</th>
                   <th className="r">Fair now</th>
+                  <th className="r" title="Fair now less the noise in its prices (fewer books, or books further apart, count for less). The entry's EV uses it.">
+                    Counted
+                  </th>
                   <th className="r">Edge</th>
                   <th>{anyStarted ? "Result" : "Status"}</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {legs.map(({ leg, fair, source }) => {
+                {legs.map(({ leg, fair, counted, source }) => {
                   const breakEven = selected ? be(entryKey(selected.entry)) : null;
                   return (
                     <tr key={leg.id}>
@@ -443,9 +448,10 @@ export function SlipView() {
                       <td className="whitespace-nowrap text-[var(--fg-muted)]">{startTime(leg.startsAt)}</td>
                       <td className="r num">{pct(leg.fairAtAdd)}</td>
                       <td className="r num">{pct(fair)}</td>
+                      <td className="r num text-[var(--fg)]">{pct(counted)}</td>
                       <td className="r">
                         {breakEven != null && leg.tier === "standard" ? (
-                          <EdgeBar value={fair - breakEven} scale={0.08} text={pts(fair - breakEven)} />
+                          <EdgeBar value={counted - breakEven} scale={0.08} text={pts(counted - breakEven)} />
                         ) : (
                           "—"
                         )}
@@ -459,7 +465,7 @@ export function SlipView() {
                           <StatusPill
                             state={source ? "fresh" : "warn"}
                             label={source === "board" ? "On board" : source === "sheet" ? "Cheat sheet" : "Not found"}
-                            title={source === "sheet" ? "Priced from the free cheat sheet; enter it in the PrizePicks app by searching the player" : undefined}
+                            title={source === "sheet" ? "On the free cheat sheet, not a saved board; enter it in the PrizePicks app by searching the player" : undefined}
                           />
                         )}
                       </td>
@@ -526,7 +532,7 @@ export function SlipView() {
           </div>
 
           <SameGameLinks
-            legs={legs.map((l) => ({ ...l.leg, fair: l.fair }))}
+            legs={legs.map((l) => ({ ...l.leg, fair: l.counted }))}
             corr={corr}
             allHit={hits ? hits[probs.length] : undefined}
           />

@@ -4,9 +4,10 @@
  * minutes trend and rest. Pure functions; the logs come from ESPN's public
  * JSON (see lib/server/espn.ts).
  *
- * History is evidence, not a price. Game logs can't see injuries, role
- * changes or tonight's matchup the way a betting market can, so the desk
- * blends the two and leans on the market when both exist.
+ * History is context, not a price. Game logs can't see injuries, role changes
+ * or tonight's matchup the way a betting market can, and on finished games
+ * adding history to a book's price didn't make it more accurate. So the desk
+ * shows it next to the market's chance, and counts it only where there's no price.
  */
 
 import { chanceAtLine, fitStat, HALF_LIFE_GAMES, historyChance } from "@/lib/model";
@@ -220,6 +221,12 @@ export function parseStatCell(name: string, cell: string): Record<string, number
 
 export type Mark = "hit" | "miss" | "push";
 
+/** Hits among recent games. Landing exactly on a whole-number line is a tie, not a miss. */
+export function recentRate(marks: Mark[]): { hits: number; decided: number; ties: number } {
+  const ties = marks.filter((m) => m === "push").length;
+  return { hits: marks.filter((m) => m === "hit").length, decided: marks.length - ties, ties };
+}
+
 export interface HitCount {
   n: number;
   hits: number;
@@ -347,20 +354,20 @@ const logit = (p: number) => {
 };
 const unlogit = (z: number) => 1 / (1 + Math.exp(-z));
 
-/** The market counts twice as much as history: it sees injuries, roles and matchups that logs can't. */
-export const MARKET_WEIGHT = 2;
+const MARKET_WEIGHT = 2;
 /** Below this many games, history barely counts. */
 const FULL_HISTORY_GAMES = 20;
 
-/** A market chance read off another line (see impliedMarket) counts less than a direct price. */
-export const IMPLIED_MARKET_WEIGHT = 1.5;
-
-/** The desk's chance: market and history averaged in log-odds, history scaled down on thin samples. */
-export function blendChance(market: number | null, history: number | null, games: number, marketWeight = MARKET_WEIGHT): number | null {
+/**
+ * Market and history averaged in log-odds, the market counting twice, history scaled down on
+ * thin samples. Nothing is priced with it any more: the Track record scores it next to the
+ * market alone, to see whether history ever starts to add something.
+ */
+export function blendChance(market: number | null, history: number | null, games: number): number | null {
   if (history == null) return market;
   if (market == null) return history;
   const wh = Math.min(1, games / FULL_HISTORY_GAMES);
-  return unlogit((marketWeight * logit(market) + wh * logit(history)) / (marketWeight + wh));
+  return unlogit((MARKET_WEIGHT * logit(market) + wh * logit(history)) / (MARKET_WEIGHT + wh));
 }
 
 /**
@@ -428,12 +435,12 @@ export function researchNotes(
   const bad: string[] = [];
   if (!r.supported) return { good, bad: ["No game logs for this stat."] };
   const over = side === "over";
-  const l10 = r.last10.filter((m) => m === "hit").length;
+  const l10 = recentRate(r.last10);
   const n10 = r.last10.length;
-  if (n10 >= 5) {
-    const s = `${over ? "Cleared" : "Stayed under"} ${line} in ${l10} of the last ${n10}`;
-    if (l10 / n10 >= 0.7) good.push(s);
-    else if (l10 / n10 <= 0.4) bad.push(s);
+  if (l10.decided >= 5) {
+    const s = `${over ? "Cleared" : "Stayed under"} ${line} in ${l10.hits} of the last ${n10}${l10.ties ? `, tied it in ${l10.ties}` : ""}`;
+    if (l10.hits / l10.decided >= 0.7) good.push(s);
+    else if (l10.hits / l10.decided <= 0.4) bad.push(s);
   }
   if (r.avg.last10 != null) {
     const gap = (r.avg.last10 - line) * (over ? 1 : -1);

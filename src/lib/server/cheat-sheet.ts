@@ -1,10 +1,9 @@
 import "server-only";
 import { CHEAT_ATTRIBUTION, CHEAT_SOURCE_URL, CHEAT_SPORTS, normalizeCheatRow } from "@/lib/cheat-sheet";
-import { findPrices, withExtraBooks, type BlendOptions } from "@/lib/extra-books";
-import { mergeSettings, type DeskSettings } from "@/lib/settings";
+import { findPrices, priceSheetRow } from "@/lib/extra-books";
 import { readJson, writeJson } from "@/lib/server/cache";
 import { extraBooksHealth, extraIndex, wantedLeagues } from "@/lib/server/extra-books";
-import { readSyncedItem } from "@/lib/server/sync-store";
+import { priceOptions } from "@/lib/server/learn";
 import { PrizePicksApiError, TASK, ppGet } from "@/lib/server/prizepicks-api";
 import { openPrices, recordSheets } from "@/lib/server/track";
 import { trackKey } from "@/lib/track";
@@ -64,25 +63,19 @@ async function readSport(sport: string, fresh: boolean): Promise<{ sheet: CheatS
   }
 }
 
-/** Your book weights and de-vig method, as last synced from your devices (defaults otherwise). */
-async function blendOptions(): Promise<BlendOptions> {
-  const item = await readSyncedItem("desk.settings.v1").catch(() => null);
-  const s = mergeSettings((item?.value ?? null) as Partial<DeskSettings> | null);
-  return { weights: s.bookWeights, method: s.devigMethod };
-}
-
 /**
- * Every sport's sheet with the extra books folded into its prices (when their keys are set).
- * Reading this never reads the extra books themselves: /api/cheat-sheet does that after answering.
+ * Every sport's sheet, priced by the extra books where they price the player's stat (see
+ * priceSheetRow). Reading this never reads the extra books themselves: /api/cheat-sheet does
+ * that after answering.
  */
 export async function getCheatSheets(fresh = false): Promise<CheatSheetPayload> {
   const read = await Promise.all(CHEAT_SPORTS.map((s) => readSport(s, fresh)));
   const now = Date.now();
-  const index = await extraIndex(now).catch(() => null);
-  const blend = index && index.size > 0 ? await blendOptions() : {};
-  const priced = read.map(({ sheet }) =>
-    index && index.size > 0 ? { ...sheet, rows: sheet.rows.map((r) => withExtraBooks(r, findPrices(index, r), blend)) } : sheet,
-  );
+  const [index, opts] = await Promise.all([extraIndex(now).catch(() => null), priceOptions()]);
+  const priced = read.map(({ sheet }) => ({
+    ...sheet,
+    rows: sheet.rows.map((r) => priceSheetRow(r, index ? findPrices(index, r) : [], opts)),
+  }));
   // Fresh readings are saved for the Track record; a failed save never costs the board its prices.
   const justRead = priced.filter((_, i) => read[i]!.fresh);
   if (justRead.length) await recordSheets(justRead).catch(() => undefined);

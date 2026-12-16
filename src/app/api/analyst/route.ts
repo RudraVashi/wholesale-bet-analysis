@@ -23,6 +23,16 @@ const Candidate = z.object({
   startsAt: z.string().max(40).nullable(),
   gameKey: z.string().max(300),
   fair: z.number().min(0).max(1),
+  counted: z.number().min(0).max(1).optional(),
+  se: z.number().min(0).max(5).optional(),
+  basis: z.enum(["books", "sheet"]).optional(),
+  number: z.number().finite().nullable().optional(),
+  moved: z.boolean().optional(),
+  opened: z
+    .object({ from: z.number().finite(), to: z.number().finite(), over: z.number().min(0).max(1), now: z.number().min(0).max(1) })
+    .nullable()
+    .optional(),
+  lineAsOf: z.string().max(40).nullable().optional(),
   books: z.array(z.string().max(40)).max(30),
   pricesAsOf: z.string().max(40).nullable(),
   source: z.enum(["board", "cheatsheet"]),

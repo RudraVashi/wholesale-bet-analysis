@@ -16,7 +16,7 @@ const KEY_NAME: Record<ExtraSourceHealth["source"], string> = {
 };
 
 const PLAN: Record<ExtraSourceHealth["source"], string> = {
-  sgo: "Free plan: 2,500 objects a month (each game in an answer counts once), prices updated every 10 minutes.",
+  sgo: "Free plan: 2,500 objects a month (each game in an answer counts once), prices updated every 10 minutes. Up to a quarter of a day's share goes to last night's finished games, which teach the desk (see Track record).",
   oddspapi: "Free plan: 250 requests a month; one request reads Pinnacle for every league at once.",
 };
 
@@ -102,10 +102,9 @@ export function ExtraBooksCard({ now }: { now: number }) {
       </CardHeader>
       <CardBody className="space-y-3 text-[12.5px]">
         <p className="text-[var(--fg-muted)]">
-          More sportsbooks for the same PrizePicks lines: six US books from SportsGameOdds and Pinnacle (the sharpest book) from OddsPapi. Their
-          prices join the cheat sheet&apos;s on every page and the board&apos;s quotes, weighted by the venue weights above. Only the exact PrizePicks
-          number counts, books the cheat sheet already used aren&apos;t counted twice, and a read counts for 30 minutes to 3 hours, less as the game
-          nears. The desk reads a league only while it has lines for its games in the next 12 hours, and paces reads so each month&apos;s free
+          Sportsbooks for the same PrizePicks lines: six US books from SportsGameOdds and Pinnacle (the sharpest book) from OddsPapi. They set the
+          price of every cheat-sheet line they cover, and join the venues on loaded boards, weighted by the venue weights above. A price at another
+          number is moved to PrizePicks&apos;, and a read counts for 30 minutes to 3 hours, less as the game nears. The desk reads a league only while it has lines for its games in the next 12 hours, and paces reads so each month&apos;s free
           allowance lasts; both plans stop at their limit and never charge.
         </p>
         {health ? (

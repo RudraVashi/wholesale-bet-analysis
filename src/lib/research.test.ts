@@ -5,6 +5,7 @@ import {
   canonTeam,
   parseStatCell,
   forSide,
+  recentRate,
   researchLine,
   researchNotes,
   statValue,
@@ -104,6 +105,13 @@ describe("line research", () => {
     const p = researchLine("NBA", "Points", 9, logs, null, null);
     assert.equal(p.lastSeason.pushes, 20);
     assert.equal(p.lastSeason.rate, null);
+    // 14, 12, 9, 15, 11, 8, 13, 10, 16, 7 against 9: the 9 is a tie, not a miss.
+    assert.deepEqual(recentRate(p.last10), { hits: 7, decided: 9, ties: 1 });
+    assert.ok(researchNotes(p, 9, null, "Minutes").good.includes("Cleared 9 in 7 of the last 10, tied it in 1"));
+    // Too few games with a result says nothing either way.
+    const flat = researchLine("NBA", "Points", 9, logs.slice(6), null, null);
+    assert.deepEqual(recentRate(flat.last10), { hits: 3, decided: 4, ties: 6 });
+    assert.ok(![...researchNotes(flat, 9, null, "Minutes").good, ...researchNotes(flat, 9, null, "Minutes").bad].some((s) => s.startsWith("Cleared")));
   });
 
   it("blends with the market, leaning on the market", () => {

@@ -1,5 +1,6 @@
 import "server-only";
 import { listKeys, readJson, writeJson } from "@/lib/server/cache";
+import { stampConfirmed } from "@/lib/pricing/fresh";
 import {
   PrizePicksApiError,
   TASK,
@@ -69,8 +70,11 @@ function normalizeQuote(p: RawPrice): Quote | null {
     implied: num(p.implied_probability),
     stale: p.stale === true,
     observedAt: str(p.observed_at),
+    // The full view says when the book was last seen offering the price; the compact view doesn't (see stampConfirmed).
+    ...(str(p.confirmed_at) ? { confirmedAt: str(p.confirmed_at) } : {}),
   };
 }
+
 
 function normalizeTier(v: unknown): Tier {
   return v === "standard" || v === "goblin" || v === "demon" ? v : "unknown";
@@ -146,9 +150,13 @@ async function fetchPage(league: string, cursor: string | null) {
     `/api/v1/compare?${qs.toString()}`,
     { task: TASK.board, auth: true, useEtag: true },
   );
+  const meta = body.meta ?? {};
   return {
-    rows: (body.data ?? []).map(normalizeRow).filter((r): r is PropRow => r !== null),
-    meta: body.meta ?? {},
+    rows: stampConfirmed(
+      (body.data ?? []).map(normalizeRow).filter((r): r is PropRow => r !== null),
+      meta.as_of ?? null,
+    ),
+    meta,
   };
 }
 
@@ -185,7 +193,8 @@ export async function readBoard(league: string): Promise<BoardPayload> {
   const stored = await readJson<StoredBoard>(boardKey(league));
   return {
     league,
-    rows: stored?.rows ?? [],
+    // Boards saved before prices kept a confirmation time get their page's as-of time.
+    rows: stampConfirmed(stored?.rows ?? [], stored?.health.pricesAsOf ?? null),
     health: stored?.health ?? null,
     usage: await readUsage(),
     fromCache: true,
@@ -208,10 +217,11 @@ export async function refreshBoard(
   opts: { reserve: number; force: boolean },
 ): Promise<BoardPayload> {
   const stored = await readJson<StoredBoard>(boardKey(league));
+  const storedRows = stampConfirmed(stored?.rows ?? [], stored?.health.pricesAsOf ?? null);
   const usage = await readUsage();
   const base: BoardPayload = {
     league,
-    rows: stored?.rows ?? [],
+    rows: storedRows,
     health: stored?.health ?? null,
     usage,
     fromCache: true,
@@ -262,8 +272,8 @@ export async function refreshBoard(
     let held: number;
     if (action === "more") {
       const page = await fetchPage(league, stored!.health.nextCursor);
-      const seen = new Set(stored!.rows.map((r) => r.id));
-      rows = [...stored!.rows, ...page.rows.filter((r) => !seen.has(r.id))];
+      const seen = new Set(storedRows.map((r) => r.id));
+      rows = [...storedRows, ...page.rows.filter((r) => !seen.has(r.id))];
       meta = page.meta;
       held = stored!.health.pages + 1;
     } else {

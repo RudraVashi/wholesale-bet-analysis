@@ -15,7 +15,7 @@ import { describeRho, type LegPair, type Relation } from "@/lib/correlation";
 import { PRIORS_INFO } from "@/lib/correlation-priors";
 import { pct, signedPct, startTime } from "@/lib/format";
 import { findPairs, priceIdea, type PairIdea } from "@/lib/pairs";
-import { usableCandidates, type ScoredPick } from "@/lib/pick";
+import { countedOf, usableCandidates, type ScoredPick } from "@/lib/pick";
 import { RESEARCH_LEAGUES } from "@/lib/research";
 import { cn } from "@/lib/utils";
 
@@ -174,7 +174,7 @@ export function PairsView() {
                 </button>
               </>
             ) : (
-              `No ${kinds.includes("opponents") || kinds.includes("teammates") ? "opponent or teammate " : ""}pairs that hit together among the priced ${league === "all" ? "NBA, NFL and NHL" : league} lines starting in the next 36 hours (two or more books agreeing, prices under an hour old).`
+              `No ${kinds.includes("opponents") || kinds.includes("teammates") ? "opponent or teammate " : ""}pairs that hit together among the priced ${league === "all" ? "NBA, NFL and NHL" : league} lines starting in the next 36 hours (two or more books behind each, and prices recent enough for the start time).`
             )}
           </p>
         ) : (
@@ -258,7 +258,7 @@ function PairsTable({ rows, stack, loading, onAdd }: { rows: Row[]; stack: boole
                 <div className="text-[var(--fg)]">{pickLabel(idea.b)}</div>
                 {idea.third ? (
                   <div className="text-[var(--fg-muted)]">
-                    + {pickLabel(idea.third)} <span className="text-[var(--fg-dim)]">(another game, {pct(idea.third.fair, 0)})</span>
+                    + {pickLabel(idea.third)} <span className="text-[var(--fg-dim)]">(another game, {pct(countedOf(idea.third), 0)} counted)</span>
                   </div>
                 ) : null}
                 <div className="text-[11px] text-[var(--fg-dim)]">

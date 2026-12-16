@@ -1,4 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { learnedSummary } from "@/lib/learn";
+import { extraBooksConfigured } from "@/lib/server/extra-books";
+import { learnFromFinished, readLearned } from "@/lib/server/learn";
 import { isSameOrigin } from "@/lib/server/same-origin";
 import { gradable, gradeWaiting, loadDays } from "@/lib/server/track";
 import { analyze, closingLines, filterLines, gameDay, type TrackPayload } from "@/lib/track";
@@ -39,15 +42,17 @@ export async function GET(req: NextRequest) {
     pending: all.filter((l) => gradable(l, now)).length,
     recent,
     leagues: [...new Set(all.map((l) => l.league))].sort(),
+    learned: extraBooksConfigured() ? learnedSummary(await readLearned()) : null,
   };
   return NextResponse.json(body, { headers: NO_STORE });
 }
 
-/** Grades a batch of lines whose games are over, from ESPN box scores (free). */
+/** Grades a batch of lines whose games are over, from ESPN box scores (free). The night's closing prices are read after it answers, when due. */
 export async function POST(req: NextRequest) {
   if (!isSameOrigin(req)) {
     return NextResponse.json({ error: { code: "forbidden", message: "Cross-site request refused" } }, { status: 403 });
   }
+  after(() => learnFromFinished());
   try {
     return NextResponse.json(await gradeWaiting(), { headers: NO_STORE });
   } catch (err) {

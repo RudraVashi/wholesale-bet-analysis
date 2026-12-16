@@ -13,23 +13,22 @@ import { readBoard, useCheatSheet, useSettings, useStatus } from "@/lib/client/d
 import { useStreakStudy } from "@/lib/client/streaks";
 import { useNow } from "@/lib/client/use-now";
 import {
+  altChance,
   altLinesFromBoard,
   altLinesFromCheatSheet,
   anchorKey,
-  bestAnchor,
   marketAnchors,
   mergeAltLines,
   playersOf,
+  type AltChance,
   type AltLine,
   type AltTier,
-  type MarketAnchor,
 } from "@/lib/alt-lines";
 import { ago, ageSeconds, lineFreshness, pct, startTime } from "@/lib/format";
 import { normName } from "@/lib/pick";
+import { spreadFor } from "@/lib/pricing/move";
 import { priceRow } from "@/lib/pricing/price-row";
 import {
-  blendChance,
-  IMPLIED_MARKET_WEIGHT,
   impliedMarket,
   researchLeague,
   researchLine,
@@ -39,7 +38,7 @@ import {
 } from "@/lib/research";
 import { bookLabel, type BoardPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { GameContext, hitText, Strip, streakSentence } from "@/components/research/player-history";
+import { GameContext, hitText, recentText, Strip, streakSentence } from "@/components/research/player-history";
 import { usePlayerContext } from "@/lib/client/context";
 
 type LogsResult = PlayerLogs | { name: string; error: string };
@@ -52,15 +51,29 @@ interface Row {
   l: AltLine;
   r: LineResearch | null;
   error: string | null;
-  desk: number | null;
-  /** No book prices this line: the market's chance read off another line they do price. */
-  implied: { chance: number; anchor: MarketAnchor } | null;
+  /** The chance the desk goes by, and what it rests on. Null when there's neither a price nor any history. */
+  desk: AltChance | null;
 }
 
-/** The market's chance for a row: the books' own price, else one read off another line (marked ≈). */
-const marketOf = (x: Pick<Row, "l" | "implied">) => x.l.market ?? x.implied?.chance ?? null;
-const marketCell = (x: Pick<Row, "l" | "implied">) =>
-  x.l.market != null ? pct(x.l.market, 0) : x.implied ? `≈${pct(x.implied.chance, 0)}` : "—";
+/** The market's chance for a row: the books' price, else one read off another line (marked ≈). */
+const marketOf = (x: Pick<Row, "desk">) => (x.desk && x.desk.from !== "history" ? x.desk.chance : null);
+const marketCell = (x: Pick<Row, "l" | "desk">) => {
+  const m = marketOf(x);
+  return m == null ? "—" : `${x.desk!.from === "implied" ? "≈" : ""}${pct(m, 0)}`;
+};
+const labels = (books: string[]) => books.map(bookLabel).join(", ");
+
+/** Where a row's market chance comes from, in one sentence. */
+function priceSource({ l, desk }: Pick<Row, "l" | "desk">): string {
+  if (desk?.from === "market") {
+    if (l.basis === "sheet") return `Only the free cheat sheet prices it (${labels(l.books) || "books not named"}).`;
+    return l.moved && l.number != null ? `Moved here from the books' ${l.number}: ${labels(l.books)}.` : `Priced by ${labels(l.books)}.`;
+  }
+  if (desk?.from === "implied" && desk.anchor) {
+    return `No book prices this line: read off their ${desk.anchor.line} line (${pct(desk.anchor.over, 0)} More, ${labels(desk.anchor.books)}).`;
+  }
+  return "No book prices this line or any other for this stat.";
+}
 
 /** Saved PrizePicks boards plus the free cheat sheet: every goblin and demon line the desk can see. */
 export function useAltLines(now: number) {
@@ -147,7 +160,7 @@ function useLogs(league: string, players: { name: string; team: string | null }[
 
 
 /** The research behind one line: reasons for and against, averages, and how the chance is built. */
-function AltDetail({ row: { l, r, error, desk, implied }, notes, minutesLabel }: { row: Row; notes: { good: string[]; bad: string[] } | null; minutesLabel: string }) {
+function AltDetail({ row: { l, r, error, desk }, notes, minutesLabel }: { row: Row; notes: { good: string[]; bad: string[] } | null; minutesLabel: string }) {
   const study = useStreakStudy(r != null);
   const ctx = usePlayerContext({ league: l.league, player: l.player, team: l.team, opponent: l.opponent, startsAt: l.startsAt });
   if (!r) {
@@ -155,7 +168,7 @@ function AltDetail({ row: { l, r, error, desk, implied }, notes, minutesLabel }:
       <div className="space-y-2 py-2 text-[12px] text-[var(--fg-muted)]">
         <GameContext ctx={ctx} />
         <div>
-          {error ?? "Reading logs…"} The desk chance is the market&apos;s alone{l.market == null ? ", and no book prices this line" : ""}.
+          {error ?? "Reading logs…"} {priceSource({ l, desk })}
         </div>
       </div>
     );
@@ -213,27 +226,36 @@ function AltDetail({ row: { l, r, error, desk, implied }, notes, minutesLabel }:
         </div>
       </div>
       <div className="space-y-1 text-[var(--fg-muted)]">
-        <div className="font-medium text-[var(--fg)]">How the chance is built</div>
-        <div>
-          History <span className="num text-[var(--fg)]">{pct(r.history, 1)}</span>: two seasons of games, recent ones counting most. It blends the
-          player&apos;s stat curve (recent average and spread, scaled to recent minutes) with the share of games over the line, the mix that scored best
-          in a backtest of 74,000 player games.
-        </div>
-        {l.market == null && implied ? (
-          <div>
-            Market <span className="num text-[var(--fg)]">≈{pct(implied.chance, 1)}</span>: no book prices this line, so it&apos;s read off the books&apos;{" "}
-            <span className="num text-[var(--fg)]">{implied.anchor.line}</span> line (<span className="num">{pct(implied.anchor.over, 0)}</span> More,{" "}
-            {implied.anchor.books.map(bookLabel).join(", ")}) using the player&apos;s own spread, the way books price their alternate lines.
-          </div>
+        <div className="font-medium text-[var(--fg)]">Where the chance comes from</div>
+        {desk && desk.from !== "history" ? (
+          <>
+            <div>
+              Desk{" "}
+              <span className="num text-[var(--fg)]">
+                {desk.from === "implied" ? "≈" : ""}
+                {pct(desk.chance, 1)}
+              </span>
+              . {priceSource({ l, desk })}
+              {!l.moved && desk.from !== "implied"
+                ? ""
+                : spreadFor(l.league, l.stat)
+                  ? " The move uses how far players usually land from their average in this stat."
+                  : " The move uses how far this player's own games land from their average."}
+            </div>
+            <div>
+              History <span className="num text-[var(--fg)]">{pct(r.history, 1)}</span> is here to compare, and isn&apos;t counted: the books already know it,
+              and on 78 finished NBA games adding it to their price made it no more accurate.
+            </div>
+          </>
         ) : (
           <div>
-            Market <span className="num text-[var(--fg)]">{pct(l.market, 1)}</span>
-            {l.books.length ? ` from ${l.books.map(bookLabel).join(", ")}` : ": no book prices this line or any other for this stat"}.
+            Desk <span className="num text-[var(--fg)]">{pct(desk?.chance, 1)}</span>, from history alone. {priceSource({ l, desk })} That&apos;s weaker evidence:
+            logs can&apos;t see injuries, a new role or tonight&apos;s matchup.
           </div>
         )}
         <div>
-          Desk <span className="num text-[var(--fg)]">{pct(desk, 1)}</span>: the market counts {l.market == null && implied ? "1.5 times" : "twice"} as much as
-          history, because it already knows about injuries and roles that logs can&apos;t see.
+          History blends the player&apos;s stat curve (recent average and spread, scaled to recent minutes) with the share of games over the line, recent games
+          counting most.
         </div>
       </div>
     </div>
@@ -260,22 +282,18 @@ export function AltsView() {
     () =>
       inLeague.map((l) => {
         const res = logs.data?.byName.get(normName(l.player));
-        if (!rl || !res) return { l, r: null, error: rl ? null : "No game logs for this sport yet", desk: l.market, implied: null };
-        if ("error" in res) return { l, r: null, error: res.error, desk: l.market, implied: null };
+        const near = anchors.get(anchorKey(l.league, l.player, l.stat));
+        if (!rl || !res) return { l, r: null, error: rl ? null : "No game logs for this sport yet", desk: altChance(l, near) };
+        if ("error" in res) return { l, r: null, error: res.error, desk: altChance(l, near) };
         const r = researchLine(rl, l.stat, l.line, res.logs, l.opponent, l.startsAt);
-        if (l.market != null) {
-          return { l, r, error: r.supported ? null : "No logs for this stat", desk: blendChance(l.market, r.history, r.twoSeasons.n), implied: null };
-        }
-        // No book prices this line: read the market's view off one they do price for the player and stat.
-        const anchor = bestAnchor(anchors.get(anchorKey(l.league, l.player, l.stat)), l.line);
-        const chance = anchor && r.supported ? impliedMarket(rl, l.stat, res.logs, anchor, l.line) : null;
-        const implied = anchor && chance != null ? { chance, anchor } : null;
         return {
           l,
           r,
           error: r.supported ? null : "No logs for this stat",
-          desk: blendChance(implied?.chance ?? null, r.history, r.twoSeasons.n, IMPLIED_MARKET_WEIGHT),
-          implied,
+          desk: altChance(l, near, {
+            byLogs: r.supported ? (a) => impliedMarket(rl, l.stat, res.logs, a, l.line) : undefined,
+            history: r.history,
+          }),
         };
       }),
     [inLeague, logs.data, rl, anchors],
@@ -284,14 +302,24 @@ export function AltsView() {
   const shown = rows
     .filter((x) => tier === "all" || x.l.tier === tier)
     .sort((a, b) => {
+      // Lines with no price go after the priced ones: their chance is history alone.
       const v = (x: Row) =>
-        sort === "desk" ? x.desk : sort === "history" ? (x.r?.history ?? null) : sort === "market" ? marketOf(x) : x.r?.history != null && marketOf(x) != null ? x.r.history - marketOf(x)! : null;
-      return (v(b) ?? -1) - (v(a) ?? -1);
+        sort === "desk"
+          ? x.desk && x.desk.chance - (x.desk.from === "history" ? 1 : 0)
+          : sort === "history"
+            ? (x.r?.history ?? null)
+            : sort === "market"
+              ? marketOf(x)
+              : x.r?.history != null && marketOf(x) != null
+                ? x.r.history - marketOf(x)!
+                : null;
+      return (v(b) ?? -2) - (v(a) ?? -2);
     });
 
   const all = new Map(rows.map((x) => [x.l.key, x]));
   const picks = chosen.map((k) => all.get(k)).filter((x): x is Row => Boolean(x && x.desk != null));
-  const hitAll = picks.reduce((p, x) => p * x.desk!, 1);
+  const hitAll = picks.reduce((p, x) => p * x.desk!.chance, 1);
+  const unpriced = picks.filter((x) => x.desk!.from === "history").length;
   const sameGame = new Set(picks.map((x) => x.l.gameKey)).size < picks.length;
   const toggle = (k: string) => setChosen((c) => (c.includes(k) ? c.filter((x) => x !== k) : c.length >= 6 ? c : [...c, k]));
 
@@ -305,10 +333,10 @@ export function AltsView() {
         <h1 className="text-[18px] font-semibold">Goblins &amp; demons</h1>
         <p className="max-w-4xl text-[12.5px] leading-relaxed text-[var(--fg-muted)]">
           PrizePicks&apos; alternate lines. A <span className="text-[var(--fg)]">goblin</span> is an easier line that pays less; a{" "}
-          <span className="text-[var(--fg)]">demon</span> is a harder line that pays more. Both are More only. Each one here is researched from the
-          player&apos;s last two seasons (recent games count most), the last 10, head-to-head against tonight&apos;s opponent, minutes and rest, then
-          blended with what the books charge for that exact line. PrizePicks doesn&apos;t publish goblin and demon payouts, so pick legs and the desk tells
-          you the payout that makes them worth it.
+          <span className="text-[var(--fg)]">demon</span> is a harder line that pays more. Both are More only. Each one is priced off the books: their own
+          price for that number, or theirs for the player&apos;s usual number moved to it. The player&apos;s last two seasons, last 10, head-to-head, minutes
+          and rest sit next to it for context. PrizePicks doesn&apos;t publish goblin and demon payouts, so pick legs and the desk tells you the payout that
+          makes them worth it.
         </p>
       </div>
 
@@ -379,10 +407,10 @@ export function AltsView() {
             <>
             {/* Phone: one card per line */}
             <ul className="divide-y divide-[var(--grid)] md:hidden">
-              {shown.map(({ l, r, error, desk, implied }) => {
+              {shown.map(({ l, r, error, desk }) => {
                 const isOpen = open === l.key;
                 const sel = chosen.includes(l.key);
-                const notes = r ? researchNotes(r, l.line, marketOf({ l, implied }), minutesLabel) : null;
+                const notes = r ? researchNotes(r, l.line, marketOf({ desk }), minutesLabel) : null;
                 return (
                   <li key={l.key}>
                     <div className="px-3 py-3">
@@ -397,13 +425,13 @@ export function AltsView() {
                           </span>
                         </span>
                         <span className="shrink-0 text-right">
-                          <span className="num block text-[20px] font-semibold leading-tight text-[var(--fg)]">{pct(desk, 0)}</span>
-                          <span className="block text-[10.5px] text-[var(--fg-dim)]">desk chance</span>
+                          <span className="num block text-[20px] font-semibold leading-tight text-[var(--fg)]">{pct(desk?.chance, 0)}</span>
+                          <span className="block text-[10.5px] text-[var(--fg-dim)]">{desk?.from === "history" ? "history only" : "desk chance"}</span>
                         </span>
                       </button>
                       <div className="mt-2 grid grid-cols-4 gap-2 text-[11px]">
                         {[
-                          ["Market", marketCell({ l, implied })],
+                          ["Market", marketCell({ l, desk })],
                           ["History", error ? "—" : pct(r?.history, 0)],
                           [r?.thisSeason.label ?? "Season", r ? hitText(r.thisSeason) : "—"],
                           [r?.h2h.opp ? `vs ${r.h2h.opp}` : "H2H", r ? hitText(r.h2h) : "—"],
@@ -418,7 +446,7 @@ export function AltsView() {
                         <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[var(--fg-muted)]">
                           <Strip marks={r.last10} values={r.last10Values} />
                           <span className="num">
-                            {r.last10.filter((m) => m === "hit").length}/{r.last10.length} last 10
+                            {recentText(r.last10)} last 10
                           </span>
                         </div>
                       ) : error ? (
@@ -452,7 +480,7 @@ export function AltsView() {
                     </div>
                     {isOpen ? (
                       <div className="bg-[var(--panel-2)] px-3 py-2">
-                        <AltDetail row={{ l, r, error, desk, implied }} notes={notes} minutesLabel={minutesLabel} />
+                        <AltDetail row={{ l, r, error, desk }} notes={notes} minutesLabel={minutesLabel} />
                       </div>
                     ) : null}
                   </li>
@@ -465,13 +493,13 @@ export function AltsView() {
                   <tr>
                     <th aria-label="Expand" />
                     <th>Pick</th>
-                    <th className="r" title="Market and history blended; the market counts twice as much">
+                    <th className="r" title="The books' chance of this line. History alone only when no book prices the stat">
                       Desk chance
                     </th>
-                    <th className="r" title="No-vig chance from books pricing this exact line">
+                    <th className="r" title="No-vig chance from the books, at this number or moved to it. ≈ is read off another line they price">
                       Market
                     </th>
-                    <th className="r" title="Two seasons, recent games weighted most, shrunk toward 50% on small samples">
+                    <th className="r" title="Two seasons, recent games weighted most, shrunk toward 50% on small samples. Shown to compare, not counted">
                       History
                     </th>
                     <th>Last 10</th>
@@ -482,10 +510,10 @@ export function AltsView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map(({ l, r, error, desk, implied }) => {
+                  {shown.map(({ l, r, error, desk }) => {
                     const isOpen = open === l.key;
                     const sel = chosen.includes(l.key);
-                    const notes = r ? researchNotes(r, l.line, marketOf({ l, implied }), minutesLabel) : null;
+                    const notes = r ? researchNotes(r, l.line, marketOf({ desk }), minutesLabel) : null;
                     return (
                       <Fragment key={l.key}>
                         <tr>
@@ -507,18 +535,12 @@ export function AltsView() {
                               {notes?.good[0] ? <span className="text-[var(--good-text)]"> · {notes.good[0]}</span> : null}
                             </div>
                           </td>
-                          <td className="r num text-[15px] font-semibold text-[var(--fg)]">{pct(desk, 0)}</td>
-                          <td
-                            className="r num"
-                            title={
-                              l.books.length
-                                ? l.books.map(bookLabel).join(", ")
-                                : implied
-                                  ? `No book prices this line: read off the books' ${implied.anchor.line} line (${implied.anchor.books.map(bookLabel).join(", ")})`
-                                  : "No book prices this line"
-                            }
-                          >
-                            {marketCell({ l, implied })}
+                          <td className="r num text-[15px] font-semibold text-[var(--fg)]">
+                            {pct(desk?.chance, 0)}
+                            {desk?.from === "history" ? <div className="text-[10.5px] font-normal text-[var(--fg-dim)]">history only</div> : null}
+                          </td>
+                          <td className="r num" title={priceSource({ l, desk })}>
+                            {marketCell({ l, desk })}
                             {l.books.length ? <span className="text-[11px] text-[var(--fg-dim)]"> ·{l.books.length}</span> : null}
                           </td>
                           <td className="r num">{error ? <span className="text-[11px] text-[var(--fg-dim)]">{error}</span> : pct(r?.history, 0)}</td>
@@ -527,7 +549,7 @@ export function AltsView() {
                               <span className="inline-flex items-center gap-1.5">
                                 <Strip marks={r.last10} values={r.last10Values} />
                                 <span className="num text-[11.5px] text-[var(--fg-muted)]">
-                                  {r.last10.filter((m) => m === "hit").length}/{r.last10.length}
+                                  {recentText(r.last10)}
                                 </span>
                               </span>
                             ) : (
@@ -559,7 +581,7 @@ export function AltsView() {
                           <tr>
                             <td colSpan={10} className="bg-[var(--panel-2)]">
                               <div className="sticky left-0 w-[min(calc(100vw-5rem),72rem)]">
-                                <AltDetail row={{ l, r, error, desk, implied }} notes={notes} minutesLabel={minutesLabel} />
+                                <AltDetail row={{ l, r, error, desk }} notes={notes} minutesLabel={minutesLabel} />
                               </div>
                             </td>
                           </tr>
@@ -602,7 +624,7 @@ export function AltsView() {
                           {x.l.player} <span className="num text-[var(--fg-muted)]">More {x.l.line} {x.l.stat}</span>
                         </span>
                         <span className="flex items-center gap-2">
-                          <span className="num text-[var(--fg)]">{pct(x.desk, 0)}</span>
+                          <span className="num text-[var(--fg)]">{pct(x.desk?.chance, 0)}</span>
                           <button className="text-[var(--fg-dim)] hover:text-[var(--fg)]" onClick={() => toggle(x.l.key)} aria-label={`Remove ${x.l.player}`}>
                             <X size={13} />
                           </button>
@@ -626,6 +648,12 @@ export function AltsView() {
                   {sameGame ? (
                     <p className="text-[12px] text-[var(--fg-dim)]">Two of these are in the same game, so they move together and the chance above is only rough.</p>
                   ) : null}
+                  {unpriced ? (
+                    <p className="text-[12px] text-[var(--fg-dim)]">
+                      {unpriced === 1 ? "One of these has" : `${unpriced} of these have`} no book price, only the player&apos;s history, so the chance above is
+                      only rough.
+                    </p>
+                  ) : null}
                 </>
               )}
             </CardBody>
@@ -648,13 +676,13 @@ export function AltsView() {
 
       <div className="grid gap-3 text-[12px] leading-relaxed text-[var(--fg-muted)] md:grid-cols-3">
         <p>
-          <span className="text-[var(--fg)]">Desk chance</span> blends the market (books pricing that exact line, vig removed) with the player&apos;s
-          history. When no book prices a line, the desk reads the market&apos;s view off another line the books price for the same player and stat
-          (shown with ≈); with none, it&apos;s history alone, which is weaker evidence.
+          <span className="text-[var(--fg)]">Desk chance</span> is the books&apos;, with their cut taken out: their price for that number, or for the
+          number they hang moved to it. When none of them is on the line the desk reads it off another line priced for the same player and stat (shown with
+          ≈). With no price at all it&apos;s history alone, marked &ldquo;history only&rdquo; and listed last.
         </p>
         <p>
-          <span className="text-[var(--fg)]">History</span> uses every regular-season and playoff game from this season and last (ESPN, free). Head-to-head
-          is shown but barely moves the number: a handful of games against one team is mostly noise.
+          <span className="text-[var(--fg)]">History</span> uses every regular-season and playoff game from this season and last (ESPN, free). It isn&apos;t
+          mixed into a price any more: on 78 finished NBA games that made the price no more accurate. Head-to-head is a handful of games, mostly noise.
         </p>
         <p>
           <span className="text-[var(--fg)]">What history can&apos;t see:</span> injuries, a new role, a teammate back from injury, tonight&apos;s pace.

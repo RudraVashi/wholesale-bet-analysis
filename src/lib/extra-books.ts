@@ -1,15 +1,18 @@
 /**
  * Extra books: player-prop prices from SportsGameOdds (US sportsbooks) and
- * OddsPapi (Pinnacle), matched to PrizePicks lines by league, player, stat and
- * number. Pure and client-safe; reading, caching and the monthly budgets live
- * in lib/server/extra-books.ts.
+ * OddsPapi (Pinnacle), matched to PrizePicks lines by league, player and stat,
+ * then priced at PrizePicks' number. Pure and client-safe; reading, caching and
+ * the monthly budgets live in lib/server/extra-books.ts.
  */
-import { fairAtLine, fairPoints, type FairEstimate } from "@/lib/pricing/fair";
-import { americanToDecimal, decimalToAmerican, invLogit, logit } from "@/lib/pricing/odds";
+import { believable, fairAtLine, fairPoints, type FairEstimate } from "@/lib/pricing/fair";
+import { usableFor } from "@/lib/pricing/fresh";
+import { spreadFor, type Spread, type SpreadTuning } from "@/lib/pricing/move";
+import { americanToDecimal, decimalToAmerican } from "@/lib/pricing/odds";
+import { countedOver, SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
 import { normName } from "@/lib/pick";
 import { canonStatKey } from "@/lib/research";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
-import type { CheatRow, DevigMethod, ExtraBooksHealth, ExtraSource, PropRow, Quote, Side } from "@/lib/types";
+import type { CheatRow, DevigMethod, ExtraBooksHealth, ExtraSource, OpenedPrice, PropRow, Quote, Side } from "@/lib/types";
 
 export type { ExtraBooksHealth, ExtraSource, ExtraSourceHealth } from "@/lib/types";
 type Sport = "basketball" | "football" | "hockey";
@@ -27,6 +30,8 @@ export interface ExtraPrice {
   under: number;
   /** When the book last changed this price, per the source. */
   changedAt: string | null;
+  /** The number and price the same book opened at, when the source says (SportsGameOdds does). */
+  open?: { line: number; over: number; under: number } | null;
 }
 
 /** Every price a source has for one player and stat in one game. */
@@ -71,6 +76,11 @@ export const ODDSPAPI_TOURNAMENTS = [
   { league: "CBB", id: 648, sport: "basketball" },
   { league: "CFB", id: 27625, sport: "football" },
 ] as const satisfies readonly { league: string; id: number; sport: Sport }[];
+
+/** Leagues at least one extra book prices player props for. */
+export const EXTRA_LEAGUES: ReadonlySet<string> = new Set(
+  [...SGO_LEAGUES, ...ODDSPAPI_TOURNAMENTS].map((l) => l.league),
+);
 
 /** Books read from SportsGameOdds. Others it lists aren't US-legal or duplicate these. */
 export const SGO_BOOKS = ["draftkings", "fanduel", "caesars", "betmgm", "espnbet", "bovada"] as const;
@@ -234,6 +244,10 @@ export function flipName(name: string): string {
 interface SgoBookOdds {
   odds?: string;
   overUnder?: string;
+  openOdds?: string;
+  openOverUnder?: string;
+  closeOdds?: string;
+  closeOverUnder?: string;
   available?: boolean;
   lastUpdatedAt?: string;
 }
@@ -245,11 +259,14 @@ interface SgoOdd {
   betTypeID?: string;
   sideID?: string;
   playerID?: string;
+  /** The player's number, once the game is over. */
+  score?: number;
   byBookmaker?: Record<string, SgoBookOdds>;
 }
 interface SgoEvent {
   status?: { startsAt?: string; started?: boolean; cancelled?: boolean; ended?: boolean };
   players?: Record<string, { name?: string; firstName?: string; lastName?: string }>;
+  results?: { game?: Record<string, { minutesPlayed?: number }> };
   odds?: Record<string, SgoOdd>;
 }
 
@@ -263,14 +280,45 @@ const decimalOf = (american: string | undefined): number | null => {
 const later = (a: string | null | undefined, b: string | null | undefined): string | null =>
   !a ? (b ?? null) : !b ? a : a > b ? a : b;
 
-/** Player props in one SportsGameOdds event: full game, both sides from the same book at the same number. */
-export function sgoEventProps(raw: unknown, league: string, sport: Sport): ExtraProp[] {
-  const ev = raw as SgoEvent;
-  if (!ev || typeof ev !== "object" || ev.status?.cancelled || ev.status?.started || ev.status?.ended) return [];
+interface TwoWay {
+  line: number;
+  over: number;
+  under: number;
+}
+
+/** A book's two sides as decimal odds, when both are at one number. "Any goals: yes" is over 0.5. */
+function twoWay(
+  over: { odds?: string; number?: string },
+  under: { odds?: string; number?: string },
+  yesNo: boolean,
+): TwoWay | null {
+  const line = yesNo ? 0.5 : Number(over.number);
+  if (!Number.isFinite(line) || (!yesNo && Number(under.number) !== line)) return null;
+  const o = decimalOf(over.odds);
+  const u = decimalOf(under.odds);
+  return o != null && u != null ? { line, over: o, under: u } : null;
+}
+
+const priceNow = (o: SgoBookOdds, u: SgoBookOdds, yesNo: boolean) =>
+  o.available === false || u.available === false
+    ? null
+    : twoWay({ odds: o.odds, number: o.overUnder }, { odds: u.odds, number: u.overUnder }, yesNo);
+const priceAtOpen = (o: SgoBookOdds, u: SgoBookOdds, yesNo: boolean) =>
+  twoWay({ odds: o.openOdds, number: o.openOverUnder }, { odds: u.openOdds, number: u.openOverUnder }, yesNo);
+const priceAtClose = (o: SgoBookOdds, u: SgoBookOdds, yesNo: boolean) =>
+  twoWay({ odds: o.closeOdds, number: o.closeOverUnder }, { odds: u.closeOdds, number: u.closeOverUnder }, yesNo);
+
+/** Every full-game player prop the desk maps in one event, with each book's price as `read` takes it, and where it opened. */
+function pairedProps(
+  ev: SgoEvent,
+  league: string,
+  sport: Sport,
+  read: (o: SgoBookOdds, u: SgoBookOdds, yesNo: boolean) => TwoWay | null,
+): (ExtraProp & { playerID: string; score: number | null })[] {
   const stats = SGO_STATS[sport];
   const books = new Set<string>(SGO_BOOKS);
   const odds = ev.odds ?? {};
-  const props = new Map<string, ExtraProp>();
+  const props = new Map<string, ExtraProp & { playerID: string; score: number | null }>();
   for (const odd of Object.values(odds)) {
     if (!odd?.playerID || odd.periodID !== "game" || !odd.statID) continue;
     const ou = odd.betTypeID === "ou" && odd.sideID === "over";
@@ -285,24 +333,55 @@ export function sgoEventProps(raw: unknown, league: string, sport: Sport): Extra
     if (!player || !opposing) continue;
     const stat = canonStatKey(name);
     for (const [book, o] of Object.entries(odd.byBookmaker ?? {})) {
-      if (!books.has(book)) continue;
-      const u = opposing.byBookmaker?.[book];
-      if (!u || o.available === false || u.available === false) continue;
-      // "Any goals: yes" is over 0.5. Both sides of an over/under must be at the same number.
-      const line = yn ? 0.5 : Number(o.overUnder);
-      if (!Number.isFinite(line) || (ou && Number(u.overUnder) !== line)) continue;
-      const over = decimalOf(o.odds);
-      const under = decimalOf(u.odds);
-      if (over == null || under == null) continue;
+      const u = books.has(book) ? opposing.byBookmaker?.[book] : undefined;
+      const price = u ? read(o, u, yn) : null;
+      if (!u || !price) continue;
       const k = `${odd.playerID}|${stat}`;
-      const prop = props.get(k) ?? { league, player, stat, startsAt: ev.status?.startsAt ?? null, prices: [] };
-      if (!prop.prices.some((x) => x.book === book && x.line === line)) {
-        prop.prices.push({ book, line, over, under, changedAt: later(o.lastUpdatedAt, u.lastUpdatedAt) });
+      const score = typeof odd.score === "number" && Number.isFinite(odd.score) ? odd.score : null;
+      const prop = props.get(k) ?? {
+        league,
+        player,
+        stat,
+        startsAt: ev.status?.startsAt ?? null,
+        prices: [],
+        playerID: odd.playerID,
+        score,
+      };
+      if (!prop.prices.some((x) => x.book === book && x.line === price.line)) {
+        const open = priceAtOpen(o, u, yn);
+        prop.prices.push({ book, ...price, changedAt: later(o.lastUpdatedAt, u.lastUpdatedAt), ...(open ? { open } : {}) });
       }
       props.set(k, prop);
     }
   }
   return [...props.values()];
+}
+
+/** Player props in one SportsGameOdds event still to start: full game, both sides from the same book at the same number. */
+export function sgoEventProps(raw: unknown, league: string, sport: Sport): ExtraProp[] {
+  const ev = raw as SgoEvent;
+  if (!ev || typeof ev !== "object" || ev.status?.cancelled || ev.status?.started || ev.status?.ended) return [];
+  return pairedProps(ev, league, sport, priceNow).map(({ league: l, player, stat, startsAt, prices }) => ({
+    league: l,
+    player,
+    stat,
+    startsAt,
+    prices,
+  }));
+}
+
+/** A finished prop: each book's closing price (with where it opened), and the player's number. */
+export interface FinishedProp extends ExtraProp {
+  score: number;
+}
+
+/** Player props in one finished SportsGameOdds event, leaving out players who didn't play. */
+export function sgoFinishedProps(raw: unknown, league: string, sport: Sport): FinishedProp[] {
+  const ev = raw as SgoEvent;
+  if (!ev || typeof ev !== "object" || ev.status?.cancelled) return [];
+  return pairedProps(ev, league, sport, priceAtClose).flatMap(({ playerID, score, ...p }) =>
+    score == null || ev.results?.game?.[playerID]?.minutesPlayed === 0 ? [] : [{ ...p, score }],
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -424,14 +503,8 @@ export function oddsPapiProps(raw: unknown, catalogue: OddsPapiCatalogue, book: 
 // ---------------------------------------------------------------------------
 // Finding prices for a PrizePicks line.
 
-/**
- * How long a read stays usable: a third of the time left before the game, between
- * 30 minutes and 3 hours. Morning prices for a night game hold; close to the start they don't.
- */
-export function usableFor(fetchedAt: number, startsAt: number | null): number {
-  const left = startsAt != null && Number.isFinite(startsAt) ? startsAt - fetchedAt : Infinity;
-  return Math.min(3 * 3600_000, Math.max(30 * 60_000, left / 3));
-}
+/** How long a read stays usable: the rule every price follows (see pricing/fresh). */
+export { usableFor };
 
 export type ExtraIndex = Map<string, { startsAt: string | null; prices: SourcedPrice[] }[]>;
 
@@ -487,7 +560,10 @@ export function findPrices(
   return [...best.values()];
 }
 
-/** Prices as board quotes, both sides. The time is when the book last changed the price. */
+/**
+ * Prices as board quotes, both sides. observedAt is when the book last changed the price;
+ * confirmedAt is the read that saw it, which is what makes it current.
+ */
 export function toQuotes(prices: SourcedPrice[], ppLine: number): Quote[] {
   const out: Quote[] = [];
   for (const p of prices) {
@@ -504,6 +580,7 @@ export function toQuotes(prices: SourcedPrice[], ppLine: number): Quote[] {
         implied: 1 / decimal,
         stale: false,
         observedAt: p.changedAt ?? p.fetchedAt,
+        confirmedAt: p.fetchedAt,
         via: p.source,
       });
     }
@@ -521,73 +598,99 @@ export function withExtraQuotes(row: PropRow, prices: SourcedPrice[]): PropRow {
   return add.length ? { ...row, quotes: [...row.quotes, ...toQuotes(add, row.line)] } : row;
 }
 
-/** Book weights and de-vig method: the desk's settings (synced from your devices), or the defaults. */
-export interface BlendOptions {
+/** How the desk prices: your book weights, de-vig method and switch for other numbers, plus what it has learned from results. */
+export interface PriceOptions {
   weights?: Record<string, number>;
   method?: DevigMethod;
+  /** Use prices at other numbers (your Settings switch; on unless it's off). */
+  allowInterpolation?: boolean;
+  /** Learned changes to the stats' spreads, and to how much of a sheet-only chance counts (see lib/learn). */
+  spreads?: SpreadTuning | null;
+  sheetLean?: number | null;
 }
 
-/** No-vig chance of More at exactly `line` from these prices (no interpolation), leaving out `exclude` books. */
+/** No-vig chance of More at `line` from these prices: at that number, or moved to it. */
 export function extraFair(
   prices: SourcedPrice[],
   line: number,
-  exclude: ReadonlySet<string> = new Set(),
-  opts: BlendOptions = {},
+  opts: PriceOptions & { spread?: Spread | null } = {},
 ): FairEstimate | null {
-  const usable = prices.filter((p) => p.line === line && !exclude.has(p.book));
-  if (usable.length === 0) return null;
-  const points = fairPoints(toQuotes(usable, line), {
+  if (prices.length === 0) return null;
+  const allowInterpolation = opts.allowInterpolation ?? true;
+  const points = fairPoints(toQuotes(prices, line), {
     method: opts.method ?? DEFAULT_SETTINGS.devigMethod,
     weights: opts.weights ?? DEFAULT_SETTINGS.bookWeights,
     includeStale: true,
-    allowInterpolation: false,
+    allowInterpolation,
   });
-  return fairAtLine(points, line, { allowInterpolation: false });
+  return fairAtLine(points, line, { allowInterpolation, spread: opts.spread });
+}
+
+/** An opening number this far from today's is a bad read, not a move. */
+const openIsSane = (open: number, now: number) => Math.abs(open - now) <= Math.max(3, now * 0.6);
+
+/** Where the books opened on a prop against where they are now, at PrizePicks' number. Null when no source says. */
+export function openedPrice(
+  prices: SourcedPrice[],
+  line: number,
+  opts: PriceOptions & { spread?: Spread | null } = {},
+): OpenedPrice | null {
+  const both = prices.filter((p) => p.open && openIsSane(p.open.line, p.line));
+  if (both.length === 0) return null;
+  const then = extraFair(both.map((p) => ({ ...p, ...p.open! })), line, opts);
+  const now = extraFair(both, line, opts);
+  if (then?.typical == null || now?.typical == null) return null;
+  return { from: then.typical, to: now.typical, over: then.over, now: now.over };
 }
 
 /**
- * A cheat-sheet line priced with the extra books too. The sheet's chance and the
- * extra books' are averaged in log-odds, each weighted by its books' weights; books
- * the sheet already used are left out of the extra side so none counts twice. A
- * standard line takes the side the combined price favours. A line the sheet left
- * unpriced (or whose books all have weight 0) is priced by the extra books alone and
- * carries their (older) read time.
+ * A cheat-sheet line, priced. Whenever the extra books price the player's stat, at this number
+ * or moved to it, they alone set the chance: next to them the sheet's own adds nothing (see
+ * SHEET_LEAN in pricing/trust). The sheet's is kept in sheetFair to compare, and a standard
+ * line shows the side the books favour. A line no extra book prices keeps the sheet's chance,
+ * counted for the small part of it that holds up.
  */
-export function withExtraBooks(row: CheatRow, prices: SourcedPrice[], opts: BlendOptions = {}): CheatRow {
-  const weights: Record<string, number> = opts.weights ?? DEFAULT_SETTINGS.bookWeights;
-  const est = extraFair(prices, row.line, new Set(row.books), opts);
-  if (!est) return row;
-  const used = prices.filter((p) => p.line === row.line && est.books.includes(p.book));
-  const extraAsOf = used.map((p) => p.fetchedAt).sort()[0]!;
-  const wExtra = est.sources.reduce((s, p) => s + p.weight, 0);
-
-  let over: number;
-  let books: string[];
-  // A sheet price with no books named still counts, as one book.
-  const wSheet = row.books.length ? row.books.reduce((s, b) => s + (weights[b] ?? 1), 0) : 1;
-  const sheetCounts = row.fair != null && wSheet > 0;
-  if (sheetCounts) {
-    const sheetOver = row.side === "over" ? row.fair! : 1 - row.fair!;
-    over = invLogit((wSheet * logit(sheetOver) + wExtra * logit(est.over)) / (wSheet + wExtra));
-    books = [...row.books, ...est.books];
-  } else {
-    over = est.over;
-    books = est.books;
+export function priceSheetRow(row: CheatRow, prices: SourcedPrice[], opts: PriceOptions = {}): CheatRow {
+  const standard = row.tier === "standard";
+  const spread = spreadFor(row.league, row.stat, opts.spreads);
+  const read = extraFair(prices, row.line, { ...opts, spread });
+  const est = read && standard && !believable(read) ? null : read;
+  if (!est) {
+    if (row.fair == null) return row;
+    return {
+      ...row,
+      basis: "sheet",
+      counted: standard ? sheetCounted(row.fair, opts.sheetLean ?? undefined) : row.fair,
+      se: SHEET_SD,
+    };
   }
-
-  // Goblins and demons only take More; a standard line shows the side the market favours.
-  const side: Side = row.tier === "standard" ? (over >= 0.5 ? "over" : "under") : row.side;
+  const asOf = prices
+    .filter((p) => est.books.includes(p.book))
+    .map((p) => p.fetchedAt)
+    .sort()[0]!;
+  // Goblins and demons only take More.
+  const side: Side = standard ? (est.over >= 0.5 ? "over" : "under") : row.side;
   const flipped = side !== row.side;
-  const chance = (pOver: number) => (side === "over" ? pOver : 1 - pOver);
+  const fair = side === "over" ? est.over : est.under;
   return {
     ...row,
     side,
-    fair: chance(over),
-    books,
+    fair,
+    books: est.books,
+    basis: "books",
+    counted: standard ? countedOver(fair, est.se) : fair,
+    se: est.se,
     lastHits: flipped && row.lastGames != null && row.lastHits != null ? row.lastGames - row.lastHits : row.lastHits,
     sheetFair: row.fair == null ? null : flipped ? 1 - row.fair : row.fair,
-    extra: { fair: chance(est.over), books: est.books, asOf: extraAsOf },
-    ...(sheetCounts ? {} : { pricesAsOf: extraAsOf }),
+    extra: {
+      fair,
+      books: est.books,
+      asOf,
+      number: est.typical ?? null,
+      moved: est.method !== "exact",
+      opened: openedPrice(prices, row.line, { ...opts, spread }),
+    },
+    pricesAsOf: asOf,
   };
 }
 

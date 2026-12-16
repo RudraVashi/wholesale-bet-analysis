@@ -2,17 +2,19 @@
 
 import { Check, ListChecks } from "lucide-react";
 import { useMemo, useState } from "react";
+import { BehindBadge } from "@/components/board/behind-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EdgeBar } from "@/components/ui/edge-bar";
 import { SameGameLinks } from "@/components/correlation/same-game-links";
+import { behindOf } from "@/lib/behind";
 import { candidateSlipLeg } from "@/lib/client/candidates";
 import { useLegCorrelations } from "@/lib/client/correlations";
 import type { SlipLeg } from "@/lib/client/desk";
 import { bestEntries, buildEntry, type BuiltEntry } from "@/lib/entry-builder";
 import { pct, signedPct, startTime } from "@/lib/format";
 import { correlatedHitDistribution } from "@/lib/mvn";
-import { usableCandidates, type PickCandidate } from "@/lib/pick";
+import { countedOf, usableCandidates, type PickCandidate } from "@/lib/pick";
 import { entryKey, entryLabel, evaluateEntry, type EntryEval } from "@/lib/pricing/pickem";
 import type { PayoutTable } from "@/lib/types";
 import { bookLabel } from "@/lib/types";
@@ -77,7 +79,7 @@ export function BestEntry({
       const ix = b.legs.map((l) => at.get(l.c.key)!);
       const R = ix.map((i) => ix.map((j) => corr.R[i]![j]!));
       if (!R.some((row, i) => row.some((v, j) => i !== j && v !== 0))) return { result: b.result };
-      const probs = b.legs.map((l) => l.c.fair);
+      const probs = b.legs.map((l) => countedOf(l.c));
       const hits = correlatedHitDistribution(probs, R);
       return { result: evaluateEntry(probs, b.entry, hits), allHit: hits[probs.length] };
     };
@@ -156,7 +158,9 @@ export function BestEntry({
             The tile above counts <span className="text-[var(--fg)]">single picks</span> on your {boardLeague} board that beat the{" "}
             <span className="num text-[var(--fg)]">{pct(entry.breakEven, 2)}</span> each pick needs (
             <span className="num text-[var(--fg)]">{boardClearing}</span> there). A {entryLabel(entry)} needs {n} picks, so this builds the best {n} from
-            every line the desk can price: saved boards plus the free cheat sheet, two or more books agreeing, prices under an hour old.
+            every line the desk can price: saved boards plus the free cheat sheet, with two or more books behind each and prices recent enough for its
+            start time. Picks are ranked and judged by their counted chance: the market&apos;s, less the noise in its prices. A line only the cheat sheet
+            prices keeps about a quarter of its lean, because the sheet&apos;s chances have run high.
             {stdOnly && skipped > 0 ? (
               <>
                 {" "}
@@ -165,7 +169,7 @@ export function BestEntry({
             ) : null}
           </p>
           {built.legs.length === 0 ? (
-            <p className="text-[13px] text-[var(--fg-muted)]">No priced standard lines with two books agreeing are starting in the next 36 hours.</p>
+            <p className="text-[13px] text-[var(--fg-muted)]">No standard lines with two books behind them are starting in the next 36 hours.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="desk-table">
@@ -173,6 +177,9 @@ export function BestEntry({
                   <tr>
                     <th>Pick</th>
                     <th className="r">Market chance</th>
+                    <th className="r" title="The market's chance less the noise in its prices: fewer books, or books further apart, count for less. Picks are ranked and judged by it.">
+                      Counted
+                    </th>
                     <th className="r">vs {pct(entry.breakEven, 1)}</th>
                     <th>Books</th>
                     <th>Game</th>
@@ -180,7 +187,8 @@ export function BestEntry({
                 </thead>
                 <tbody>
                   {built.legs.map(({ c, clears }) => {
-                    const diff = c.fair - entry.breakEven;
+                    const diff = countedOf(c) - entry.breakEven;
+                    const behind = behindOf({ side: c.side, chance: c.fair, line: c.line, number: c.number, opened: c.opened });
                     return (
                       <tr key={c.key}>
                         <td className="whitespace-nowrap">
@@ -193,15 +201,27 @@ export function BestEntry({
                               adj.
                             </Badge>
                           ) : null}
+                          {behind ? (
+                            <BehindBadge b={behind} line={c.line} lineAsOf={c.lineAsOf} pricesAsOf={c.pricesAsOf} now={now} className="ml-1" />
+                          ) : null}
                         </td>
                         <td className="r num">{pct(c.fair)}</td>
+                        <td className="r num text-[var(--fg)]">{pct(countedOf(c))}</td>
                         <td className="r">
                           <span className="num inline-flex items-center gap-1">
                             {clears ? <Check size={12} className="text-[var(--good-text)]" aria-label="clears the break-even" /> : null}
                             {(diff >= 0 ? "+" : "−") + Math.abs(diff * 100).toFixed(1)}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap text-[var(--fg-dim)]">{c.books.map(bookLabel).join(", ")}</td>
+                        <td className="whitespace-nowrap text-[var(--fg-dim)]">
+                          {c.basis === "sheet" ? "Cheat sheet only" : c.books.map(bookLabel).join(", ")}
+                          {c.basis !== "sheet" && c.moved && c.number != null && c.number !== c.line ? (
+                            <span title={`None of them hangs ${c.line}, so their ${c.number} price is moved to it`}>
+                              {" "}
+                              · from <span className="num">{c.number}</span>
+                            </span>
+                          ) : null}
+                        </td>
                         <td className="whitespace-nowrap text-[var(--fg-dim)]">
                           {c.league} · {c.team ?? "?"} vs {c.opponent ?? "?"} · {startTime(c.startsAt)}
                         </td>
