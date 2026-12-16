@@ -8,7 +8,7 @@ import { candidateSlipLeg } from "@/lib/client/candidates";
 import { MAX_LEGS, type useSlip } from "@/lib/client/desk";
 import { countedOf, type PickCandidate } from "@/lib/pick";
 import { monthDay } from "@/lib/format";
-import { didWords, inEntryWords, isGood, plainStat, pressWord, pricedBy, recentWords, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
+import { didWords, inEntryWords, isGood, oneWayWords, plainStat, pressWord, pricedBy, recentWords, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
 import type { PayoutEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -137,7 +137,7 @@ function PickDetail({ judged, bars, slip, inEntry }: { judged: Judged; bars: Bar
     ]);
   if (c.injury?.note) facts.push(["Injury news", `${c.injury.note} (ESPN)`]);
   if (verdict !== "started") facts.push(["Priced by", pricedBy(c)]);
-  const tie = tieWords(c);
+  const notes = [oneWayWords(c), tieWords(c)].filter((n) => n != null);
   return (
     <div className="space-y-3.5 px-4 pb-4 pt-0.5 text-[15px] leading-relaxed">
       <p className="max-w-[62ch] text-[var(--fg)]">{(inEntry && inEntryWords(judged, inEntry, bars)?.why) ?? whyVerdict(judged, bars)}</p>
@@ -149,7 +149,7 @@ function PickDetail({ judged, bars, slip, inEntry }: { judged: Judged; bars: Bar
           </div>
         ))}
       </dl>
-      {tie ? <p className="max-w-[62ch] text-[14px] text-[var(--fg-muted)]">{tie}</p> : null}
+      {notes.length ? <p className="max-w-[62ch] text-[14px] text-[var(--fg-muted)]">{notes.join(" ")}</p> : null}
       {verdict === "sit" || verdict === "started" ? null : <AddToSlip judged={judged} slip={slip} inEntry={inEntry} />}
     </div>
   );

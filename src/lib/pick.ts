@@ -62,6 +62,8 @@ export interface PickCandidate {
   rowId: string | null;
   /** PrizePicks marks the line odds-adjusted (pays differently). Null when not known. */
   adjusted: boolean | null;
+  /** Whether PrizePicks offers only this side of the line. Missing when just the cheat sheet lists it, which doesn't say. */
+  oneWay?: boolean;
   /** The player's last games in this stat, from box scores. Null when they can't say, missing until they're read. */
   recent?: Recent | null;
   /** Cheat-sheet lines: the first price the desk saved for this side and the price now on the same footing (`to`). */
@@ -93,6 +95,9 @@ export function otherSide(c: PickCandidate): PickCandidate {
 
 /** The chance a line is chosen and judged by: its counted chance, or the market's where there's none. */
 export const countedOf = (c: { fair: number; counted?: number | null }): number => c.counted ?? c.fair;
+
+/** A line on its likelier side, unless PrizePicks only offers the other one. */
+export const onLikelierSide = <T extends PickCandidate>(c: T): T => (countedOf(c) < 0.5 && !c.oneWay ? (otherSide(c) as T) : c);
 
 export function propKey(player: string, stat: string, line: number): string {
   return `${normName(player)}|${normName(stat)}|${line}`;
@@ -158,6 +163,7 @@ export function candidatesFromBoard(
         source: "board",
         rowId: r.id,
         adjusted: index.get(pk) ?? null,
+        oneWay: !(r.canMore && r.canLess),
       });
     }
   }
@@ -217,7 +223,8 @@ const betterPriced = (a: PickCandidate, b: PickCandidate) =>
 /**
  * One candidate per prop and side, the better priced one, keeping what the other knows. When
  * PrizePicks has moved a player's line, only the number it was last seen with is kept: the old
- * one can't be played, and against the books' new number it would look like an edge.
+ * one can't be played, and against the books' new number it would look like an edge. Nor can a
+ * side PrizePicks doesn't offer: the cheat sheet lists the likelier one either way.
  */
 export function mergeCandidates(lists: PickCandidate[][]): PickCandidate[] {
   const out = new Map<string, PickCandidate>();
@@ -228,12 +235,14 @@ export function mergeCandidates(lists: PickCandidate[][]): PickCandidate[] {
       continue;
     }
     const [base, other] = betterPriced(c, prev) ? [c, prev] : [prev, c];
+    const [latest, earlier] = time(base.lineAsOf ?? null) >= time(other.lineAsOf ?? null) ? [base, other] : [other, base];
     out.set(c.key, {
       ...base,
       rowId: base.rowId ?? other.rowId,
       adjusted: base.adjusted ?? other.adjusted,
       // Either source seeing the number confirms it.
-      lineAsOf: time(base.lineAsOf ?? null) >= time(other.lineAsOf ?? null) ? base.lineAsOf : other.lineAsOf,
+      lineAsOf: latest.lineAsOf,
+      oneWay: latest.oneWay ?? earlier.oneWay,
       // A board price and the cheat sheet's first price come from different methods, so only compare like with like.
       open: base.source === "cheatsheet" ? (base.open ?? null) : null,
     });
@@ -245,9 +254,10 @@ export function mergeCandidates(lists: PickCandidate[][]): PickCandidate[] {
     const prev = newest.get(prop(c));
     if (!prev || at > prev.at) newest.set(prop(c), { line: c.line, at });
   }
+  const only = new Map([...out.values()].filter((c) => c.oneWay).map((c) => [c.propKey, c.side]));
   return [...out.values()].filter((c) => {
     const n = newest.get(prop(c))!;
-    return c.line === n.line || time(c.lineAsOf ?? null) === n.at;
+    return (c.line === n.line || time(c.lineAsOf ?? null) === n.at) && (only.get(c.propKey) ?? c.side) === c.side;
   });
 }
 
@@ -353,9 +363,8 @@ export function missReason(c: PickCandidate, opts: Omit<PickOptions, "pairMultip
 export function likelierSides(candidates: PickCandidate[]): PickCandidate[] {
   const listed = new Set(candidates.map((c) => c.key));
   return candidates.map((c) => {
-    if (countedOf(c) >= 0.5) return c;
-    const other = otherSide(c);
-    return listed.has(other.key) ? c : other;
+    const better = onLikelierSide(c);
+    return listed.has(better.key) ? c : better;
   });
 }
 

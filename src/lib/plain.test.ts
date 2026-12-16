@@ -30,6 +30,7 @@ import {
   eveningScore,
   eveningWords,
   lately,
+  oneWayWords,
   recentWords,
   resultWords,
   scoreWords,
@@ -262,6 +263,14 @@ describe("plain words: the night's list", () => {
     assert.equal(flipped[0]!.c.side, "under");
     assert.ok(Math.abs(countedOf(flipped[0]!.c) - 0.6) < 1e-9);
     assert.equal(flipped[0]!.verdict, "play");
+  });
+
+  it("keeps a line on the only side PrizePicks offers, and says so when the other is likelier", () => {
+    const [j] = judgeAll([cand("Ann", 0.4, { side: "over", oneWay: true })], bars, NOW);
+    assert.deepEqual([j!.c.side, j!.verdict], ["over", "skip"]);
+    assert.equal(oneWayWords(j!.c), "Less is likelier, but the desk only sees More offered on this one.");
+    assert.equal(oneWayWords(cand("Ann", 0.6, { side: "over", oneWay: true })), null);
+    assert.equal(oneWayWords(cand("Ann", 0.4, { side: "over" })), null);
   });
 
   it("leaves out games that have started or are too far off", () => {

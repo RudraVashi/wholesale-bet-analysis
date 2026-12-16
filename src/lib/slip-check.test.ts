@@ -97,6 +97,15 @@ describe("what became of a pick's line", () => {
     assert.ok(Math.abs(m.moved!.pick!.fair - 0.46) < 1e-9);
   });
 
+  it("says when PrizePicks only offers the other side", () => {
+    const less = leg({ player: "Toumani Camara", side: "under" });
+    const more = cand({ player: "Toumani Camara", source: "board", rowId: "pp_1", oneWay: true });
+    assert.deepEqual(now(less, [more]), { price: null, listed: true, moved: null, only: "over" });
+    assert.equal(now(camara, [more]).price?.fair, 0.56);
+    // Moved to a number that's only offered the other way: nothing to play in its place.
+    assert.deepEqual(now(less, [{ ...more, line: 5.5 }]).moved, { line: 5.5, seen: FRESH, pick: null });
+  });
+
   it("doesn't take tomorrow's line, another stat or another player for a move", () => {
     const others = [
       cand({ player: "Toumani Camara", line: 5.5, startsAt: "2026-12-17T04:00:00Z" }),
@@ -171,6 +180,9 @@ describe("checking a pick before you play", () => {
 
   it("flags a line it can't find, and one whose chance fell", () => {
     assert.deepEqual(kinds(check(camara, { price: null, listed: false, moved: null })), ["gone"]);
+    const oneWay = check(camara, { price: null, listed: true, moved: null, only: "under" });
+    assert.deepEqual([kinds(oneWay), oneWay.level], [["gone"], "look"]);
+    assert.match(oneWay.findings[0]!.text, /^The desk only sees Less offered on this line now, not More/);
     const unpriced = check(camara, { price: null, listed: true, moved: null });
     assert.deepEqual([kinds(unpriced), unpriced.level], [["unpriced"], "unknown"]);
     assert.match(check(camara, price({ fair: 0.53 })).findings[0]!.text, /^Its chance is down to 53\.0%, from 56\.0% when you added it\.$/);

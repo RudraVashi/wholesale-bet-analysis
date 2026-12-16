@@ -63,6 +63,8 @@ export interface LineNow {
   listed: boolean;
   /** PrizePicks' number now, when it's another one; `pick` is the same side of it, when it's priced. */
   moved: { line: number; seen: string | null; pick: PickCandidate | null } | null;
+  /** The only side PrizePicks offers at this number, when it isn't the pick's. */
+  only?: Side;
 }
 
 export type LineIndex = Map<string, PickCandidate[]>;
@@ -76,8 +78,8 @@ export function lineIndex(cands: PickCandidate[]): LineIndex {
   return out;
 }
 
-/** The pick's side of a line. The cheat sheet lists only the side it leans to, so the other is read off it. */
-const onSide = (cs: PickCandidate[], side: Side): PickCandidate | null => cs.find((c) => c.side === side) ?? (cs[0] ? otherSide(cs[0]) : null);
+/** The pick's side of a line. The cheat sheet lists only the side it leans to, so the other is read off it. Null when PrizePicks doesn't offer it. */
+const onSide = (cs: PickCandidate[], side: Side): PickCandidate | null => cs.find((c) => c.side === side) ?? (cs[0] && !cs[0].oneWay ? otherSide(cs[0]) : null);
 
 /** The desk's lines for a pick's player and stat, in the same game. */
 function linesOf(leg: CheckLeg, index: LineIndex): PickCandidate[] {
@@ -122,6 +124,8 @@ export function lineNow(leg: CheckLeg, index: LineIndex, row: BoardLine | undefi
     };
     return { price, listed: true, moved: null };
   }
+  const other = mine.find((c) => c.line === leg.line);
+  if (other) return { price: null, listed: true, moved: null, only: other.side };
 
   const newest = mine.reduce<PickCandidate | null>((m, c) => (!m || ms(c.lineAsOf) > ms(m.lineAsOf) ? c : m), null);
   // Still on the board at this number, seen later than any other: only its price is missing.
@@ -220,7 +224,11 @@ function whoPlays(leg: CheckLeg, who: Availability, now: number, add: Add) {
 }
 
 function numberAndPrice(leg: CheckLeg, line: LineNow, now: number, add: Add) {
-  const { price, moved, listed } = line;
+  const { price, moved, listed, only } = line;
+  if (only) {
+    add("gone", "look", `The desk only sees ${sideWord(only)} offered on this line now, not ${sideWord(leg.side)}: check the app still takes it.`);
+    return;
+  }
   if (moved) {
     const seen = moved.seen ? ` (seen ${timeOfDay(moved.seen)})` : "";
     // Last seen before the pick went in: the number may have come back since.
