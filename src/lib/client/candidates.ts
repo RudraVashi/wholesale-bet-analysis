@@ -2,24 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { withAvailability } from "@/lib/availability";
-import { sheetLine, type BoardLine } from "@/lib/board-games";
+import type { BoardLine } from "@/lib/board-games";
 import { useAvailability, type AvailabilityState } from "@/lib/client/availability";
 import { readBoard, type SlipLeg } from "@/lib/client/desk";
-import {
-  candidatesFromBoard,
-  candidatesFromCheatSheet,
-  cheatIndex,
-  mergeCandidates,
-  type PickCandidate,
-} from "@/lib/pick";
-import { priceRow } from "@/lib/pricing/price-row";
+import { useRecent } from "@/lib/client/recent";
+import { gatherLines } from "@/lib/gather";
+import type { PickCandidate } from "@/lib/pick";
 import type { DeskSettings } from "@/lib/settings";
-import type { BoardPayload, CheatSheetPayload, PayoutTable, PropRow } from "@/lib/types";
+import type { BoardPayload, CheatSheetPayload, PayoutTable } from "@/lib/types";
 
 /**
- * Every priced PrizePicks line the desk knows about, across sports: each saved
- * board page and loaded game time plus the free cheat sheet, one entry per prop and side (see mergeCandidates),
- * each with what the injury report says about its player. Reading saved boards and the report spends nothing.
+ * Every priced PrizePicks line the desk knows about, across sports (see gatherLines), each with what
+ * the injury report says about its player and what the player did in their last games. Reading saved
+ * boards, the report and box scores spends nothing.
  */
 export function usePickCandidates({
   cheat,
@@ -47,7 +42,10 @@ export function usePickCandidates({
   const [saved, setSaved] = useState<{ leagues: string; boards: BoardPayload[] } | null>(null);
   const availability = useAvailability();
 
-  const leaguesKey = cachedLeagues ? [...cachedLeagues].sort().join(",") : null;
+  // The check before games may have loaded lines since the list of saved boards was read.
+  const bought = cheat?.pregame?.today?.pages ?? [];
+  const boughtAt = bought.at(-1)?.at;
+  const leaguesKey = cachedLeagues ? [...new Set([...cachedLeagues, ...bought.map((p) => p.league)])].sort().join(",") : null;
   useEffect(() => {
     if (leaguesKey == null) return;
     let cancelled = false;
@@ -58,37 +56,21 @@ export function usePickCandidates({
     return () => {
       cancelled = true;
     };
-  }, [leaguesKey, boardVersion]);
+  }, [leaguesKey, boardVersion, boughtAt]);
   const boardsReady = saved != null && saved.leagues === leaguesKey;
 
-  const { merged, rows } = useMemo(() => {
-    const rows = new Map<string, BoardLine>();
-    // A line PrizePicks moved can keep its id: the copy seen last is the one that's up.
-    const keep = (l: BoardLine) => {
-      const prev = rows.get(l.row.id);
-      if (!prev || (l.row.observedAt ?? "") >= (prev.row.observedAt ?? "")) rows.set(l.row.id, l);
-    };
-    if (!now) return { merged: [], rows };
-    const sheets = cheat?.sheets ?? [];
-    const index = cheatIndex(sheets);
-    for (const s of sheets) for (const r of s.rows) keep(sheetLine(r, s, null, now));
-    const price = (list: PropRow[], source: "compare" | "slot") =>
-      list.map((r) => {
-        const p = priceRow(r, settings, payouts, now);
-        keep({ ...p, source });
-        return p;
-      });
-    const fromBoards = (saved?.boards ?? []).flatMap((b) => [
-      candidatesFromBoard(price(b.rows, "compare"), b.health?.pricesAsOf ?? null, index),
-      // Game times loaded by start time: priced only by the extra books.
-      candidatesFromBoard(price((b.slots ?? []).flatMap((s) => s.rows), "slot"), null, index),
-    ]);
-    return { merged: mergeCandidates([...fromBoards, ...sheets.map(candidatesFromCheatSheet)]), rows };
-  }, [saved, cheat, settings, payouts, now]);
+  const gathered = useMemo(
+    () => (now ? gatherLines({ sheets: cheat?.sheets ?? [], boards: saved?.boards ?? [], settings, payouts, now }) : { candidates: [], rows: new Map<string, BoardLine>() }),
+    [saved, cheat, settings, payouts, now],
+  );
   const { find } = availability;
-  const candidates = useMemo(() => withAvailability(merged, find), [merged, find]);
+  const recent = useRecent(gathered.candidates, now);
+  const candidates = useMemo(
+    () => withAvailability(gathered.candidates, find).map((c) => ({ ...c, recent: recent(c) })),
+    [gathered, find, recent],
+  );
 
-  return { candidates, boardsReady, rows, availability };
+  return { candidates, boardsReady, rows: gathered.rows, availability };
 }
 
 /** Slip legs from the cheat sheet have no board row; they're keyed by prop and side instead. */

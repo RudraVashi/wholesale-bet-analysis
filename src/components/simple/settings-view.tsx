@@ -1,11 +1,13 @@
 "use client";
 
 import { BackupCard } from "@/components/settings/backup-card";
+import { PregameCard } from "@/components/settings/pregame-card";
 import { LimitsCard, NumField, PhoneCard } from "@/components/settings/settings-view";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
 import { useSettings } from "@/lib/client/desk";
+import { useHashTarget } from "@/lib/client/use-hash";
 import { useView } from "@/lib/client/view";
 import { pct } from "@/lib/format";
 
@@ -19,10 +21,11 @@ const BOLDNESS: [number, string][] = [
   [1, "All out (not recommended)"],
 ];
 
-/** The settings that matter to everyone: the budget, limits, the phone and a backup. */
+/** The settings that matter to everyone: the budget, limits, the check before games, the phone and a backup. */
 export function SimpleSettings() {
   const { settings, update, hydrated } = useSettings();
   const { setView } = useView();
+  useHashTarget(hydrated);
   if (!hydrated) return null;
   const { bankroll, maxEntryPct, kellyMultiplier } = settings;
   return (
@@ -65,6 +68,7 @@ export function SimpleSettings() {
           </CardBody>
         </Card>
         <LimitsCard />
+        <PregameCard />
         <PhoneCard />
         <BackupCard />
       </div>

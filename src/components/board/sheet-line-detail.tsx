@@ -88,11 +88,6 @@ export function SheetLineDetail({ line, now, canLoad }: { line: BoardLine; now: 
               ? "standard"
               : "not stated"}
         </div>
-        {r.lastGames != null && r.lastHits != null ? (
-          <div className="text-[var(--fg-muted)]">
-            Last {r.lastGames} games: {r.lastHits} beat this line on {side}
-          </div>
-        ) : null}
         <div className="text-[12px] text-[var(--fg-dim)]">
           Sheet built {ago(ageSeconds(info.generatedAt, now))} · prices as of {clock(info.pricesAsOf)}
         </div>

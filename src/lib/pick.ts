@@ -2,9 +2,10 @@ import { mayNotPlay, type GoalieCheck } from "@/lib/availability";
 import type { InjuryNote } from "@/lib/context";
 import { dayKey } from "@/lib/format";
 import { normName } from "@/lib/names";
-import { ageShare, isCurrent } from "@/lib/pricing/fresh";
+import { ageShare, isCurrent, stillUp } from "@/lib/pricing/fresh";
 import { fairAsOf, type PricedRow } from "@/lib/pricing/price-row";
 import { SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
+import type { Recent } from "@/lib/recent";
 import type { CheatSheet, OpenedPrice, Side } from "@/lib/types";
 
 export { normName };
@@ -61,8 +62,8 @@ export interface PickCandidate {
   rowId: string | null;
   /** PrizePicks marks the line odds-adjusted (pays differently). Null when not known. */
   adjusted: boolean | null;
-  lastGames: number | null;
-  lastHits: number | null;
+  /** The player's last games in this stat, from box scores. Null when they can't say, missing until they're read. */
+  recent?: Recent | null;
   /** Cheat-sheet lines: the first price the desk saved for this side and the price now on the same footing (`to`). */
   open?: { fair: number; at: string; to?: number } | null;
   /** Cheat-sheet lines the books price: the sheet's own chance of this side, only to compare. */
@@ -84,9 +85,7 @@ export function otherSide(c: PickCandidate): PickCandidate {
     side,
     fair: 1 - c.fair,
     counted: c.counted != null ? 1 - c.counted : undefined,
-    // Recent results and first prices were for the side it listed; whole-number lines can tie, so they don't turn over.
-    lastGames: null,
-    lastHits: null,
+    // The first price was for the side it listed.
     open: null,
     sheetFair: c.sheetFair != null ? 1 - c.sheetFair : c.sheetFair,
   };
@@ -106,33 +105,16 @@ export function gameKey(team: string | null, opponent: string | null, startsAt: 
   return `solo|${normName(player)}|${startsAt ?? "?"}`;
 }
 
-interface PropInfo {
-  adjusted: boolean | null;
-  side: Side;
-  lastGames: number | null;
-  lastHits: number | null;
-}
-
-/** What the cheat sheet knows about each prop it lists: payout type and recent results. */
-export function cheatIndex(sheets: CheatSheet[]): Map<string, PropInfo> {
-  const map = new Map<string, PropInfo>();
+/** Whether the cheat sheet says each prop it lists pays differently, by prop; null when it doesn't say. */
+export function cheatIndex(sheets: CheatSheet[]): Map<string, boolean | null> {
+  const map = new Map<string, boolean | null>();
   for (const s of sheets) {
     for (const r of s.rows) {
       const k = propKey(r.player, r.stat, r.line);
-      const prev = map.get(k);
-      if (!prev || (prev.adjusted == null && r.adjustedPayout != null)) {
-        map.set(k, { adjusted: r.adjustedPayout, side: r.side, lastGames: r.lastGames, lastHits: r.lastHits });
-      }
+      map.set(k, map.get(k) ?? r.adjustedPayout);
     }
   }
   return map;
-}
-
-/** Recent games that beat the line on `side`. Pushes are already excluded, so the other side is the remainder. */
-function hitsFor(info: PropInfo | undefined, side: Side): number | null {
-  if (!info || info.lastHits == null) return null;
-  if (info.side === side) return info.lastHits;
-  return info.lastGames != null ? info.lastGames - info.lastHits : null;
 }
 
 /**
@@ -142,7 +124,7 @@ function hitsFor(info: PropInfo | undefined, side: Side): number | null {
 export function candidatesFromBoard(
   priced: PricedRow[],
   pricesAsOf: string | null,
-  index: Map<string, PropInfo>,
+  index: ReturnType<typeof cheatIndex>,
 ): PickCandidate[] {
   const out: PickCandidate[] = [];
   for (const p of priced) {
@@ -150,7 +132,6 @@ export function candidatesFromBoard(
     if (r.tier !== "standard" || !p.fair) continue;
     const asOf = fairAsOf(p) ?? pricesAsOf;
     const pk = propKey(r.player, r.stat, r.line);
-    const info = index.get(pk);
     for (const leg of p.legs) {
       out.push({
         key: `${pk}|${leg.side}`,
@@ -176,9 +157,7 @@ export function candidatesFromBoard(
         pricesAsOf: asOf,
         source: "board",
         rowId: r.id,
-        adjusted: info?.adjusted ?? null,
-        lastGames: info?.lastGames ?? null,
-        lastHits: hitsFor(info, leg.side),
+        adjusted: index.get(pk) ?? null,
       });
     }
   }
@@ -217,8 +196,6 @@ export function candidatesFromCheatSheet(sheet: CheatSheet): PickCandidate[] {
       source: "cheatsheet",
       rowId: null,
       adjusted: r.adjustedPayout,
-      lastGames: r.lastGames,
-      lastHits: r.lastHits,
       open: r.open ?? null,
       sheetFair: r.sheetFair,
     });
@@ -255,8 +232,6 @@ export function mergeCandidates(lists: PickCandidate[][]): PickCandidate[] {
       ...base,
       rowId: base.rowId ?? other.rowId,
       adjusted: base.adjusted ?? other.adjusted,
-      lastGames: base.lastGames ?? other.lastGames,
-      lastHits: base.lastHits ?? other.lastHits,
       // Either source seeing the number confirms it.
       lineAsOf: time(base.lineAsOf ?? null) >= time(other.lineAsOf ?? null) ? base.lineAsOf : other.lineAsOf,
       // A board price and the cheat sheet's first price come from different methods, so only compare like with like.
@@ -368,15 +343,24 @@ export function missReason(c: PickCandidate, opts: Omit<PickOptions, "pairMultip
   if (!Number.isFinite(Date.parse(c.pricesAsOf ?? ""))) return "price_time_unknown";
   const fresh = { now: opts.now, startsAt: c.startsAt };
   if (!isCurrent(c.pricesAsOf, fresh)) return "stale_prices";
-  if (c.number != null && c.number !== c.line && (!c.lineAsOf || !isCurrent(c.lineAsOf, fresh))) return "old_line";
+  if (c.number != null && c.number !== c.line && !stillUp(c.lineAsOf, c.startsAt, opts.now)) return "old_line";
   if (!opts.anyHealth && mayNotPlay(c)) return "may_not_play";
   if (countedOf(c) < opts.threshold) return "below_threshold";
   return null;
 }
 
+/** The cheat sheet lists one side of a line. When the other is likelier, that's the one to go by. */
+export function likelierSides(candidates: PickCandidate[]): PickCandidate[] {
+  const listed = new Set(candidates.map((c) => c.key));
+  return candidates.map((c) => {
+    if (countedOf(c) >= 0.5) return c;
+    const other = otherSide(c);
+    return listed.has(other.key) ? c : other;
+  });
+}
+
 function choosePickInternals(candidates: PickCandidate[], opts: PickOptions) {
-  const scored: ScoredPick[] = candidates
-    .filter((c) => inWindow(c, opts))
+  const scored: ScoredPick[] = likelierSides(candidates.filter((c) => inWindow(c, opts)))
     .map((c) => {
       const t = Date.parse(c.pricesAsOf ?? "");
       const priceAgeSec = Number.isFinite(t) ? Math.max(0, Math.round((opts.now - t) / 1000)) : null;

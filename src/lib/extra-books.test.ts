@@ -8,6 +8,7 @@ import {
   indexFeeds,
   MIN_GAP_MS,
   nextReadAt,
+  CLOSE_MS,
   oddsPapiProps,
   openedPrice,
   playerKey,
@@ -385,8 +386,6 @@ describe("pricing a cheat-sheet line", () => {
     side: "over",
     fair: 0.55,
     books: ["fanduel"],
-    lastGames: 10,
-    lastHits: 6,
     ...over,
   });
   const fairOver = (o: number, u: number) => devig([1 / o, 1 / u], "power")[0]!;
@@ -438,7 +437,6 @@ describe("pricing a cheat-sheet line", () => {
     assert.equal(r.side, "under");
     assert.ok(r.fair! > 0.5);
     assert.ok(Math.abs(r.sheetFair! - 0.48) < 1e-12);
-    assert.equal(r.lastHits, 4);
     const demon = priceSheetRow(row({ tier: "demon", fair: null, books: [] }), prices);
     assert.equal(demon.side, "over");
     assert.ok(demon.fair! < 0.5);
@@ -571,10 +569,24 @@ describe("pacing reads", () => {
     assert.equal(nextReadAt({ ...base, firstStart: null }), null);
     assert.equal(nextReadAt({ ...base, firstStart: NOW - 1 }), null);
     assert.equal(nextReadAt({ ...base, remaining: 10 }), null);
-    // 2000 left over ~17 days is ~115 a day.
-    assert.equal(nextReadAt({ ...base, spentToday: 110 }), null);
-    assert.notEqual(nextReadAt({ ...base, spentToday: 60 }), null);
+    // 2000 left over ~17 days is ~115 a day, and a busy day may use half as much again.
+    assert.equal(nextReadAt({ ...base, spentToday: 180 }), null);
+    assert.notEqual(nextReadAt({ ...base, spentToday: 130 }), null);
+    // Never past what's left of the month.
+    assert.equal(nextReadAt({ ...base, remaining: 14, resetsAt: NOW + H }), null);
     // Unknown usage never blocks.
     assert.notEqual(nextReadAt({ ...base, remaining: null }), null);
+  });
+
+  it("keeps half of the day's share for the last two hours before the games", () => {
+    const twoHoursBefore = base.firstStart - CLOSE_MS;
+    // About 115 a day: 60 spent is past half, so the next one waits, though the last has run out.
+    const run = { ...base, fetchedAt: NOW - 4 * H, spentToday: 60 };
+    assert.equal(nextReadAt(run), twoHoursBefore);
+    assert.equal(nextReadAt({ ...run, fetchedAt: null }), twoHoursBefore);
+    assert.ok(nextReadAt({ ...run, spentToday: 20 })! <= NOW);
+    // Then it may use the rest.
+    assert.ok(nextReadAt({ ...run, now: twoHoursBefore })! <= twoHoursBefore);
+    assert.equal(nextReadAt({ ...run, now: twoHoursBefore, spentToday: 180 }), null);
   });
 });

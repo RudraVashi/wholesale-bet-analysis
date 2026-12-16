@@ -14,8 +14,9 @@ import { useSlip } from "@/lib/client/desk";
 import { useDeskLines } from "@/lib/client/desk-lines";
 import { usePickOfDay } from "@/lib/client/pick-of-day";
 import { useStored } from "@/lib/client/store";
+import { useTonight } from "@/lib/client/tonight";
 import { countedOf, type ScoredPick } from "@/lib/pick";
-import { byGame, inHundred, judgeAll, needInHundred, scoreWords, tally, tempting, tonightCall } from "@/lib/plain";
+import { byGame, didWords, eveningScore, inHundred, judgeAll, needInHundred, scoreWords, tally, tempting } from "@/lib/plain";
 
 /** Kept on this device only: each device gets the welcome once. */
 const WELCOME_KEY = "desk.intro.simple.v1";
@@ -23,7 +24,7 @@ const WELCOME_KEY = "desk.intro.simple.v1";
 /** The Simple view's home: what to play right now, what to skip, and why. */
 export function PicksView() {
   const desk = useDeskLines();
-  const { settings, payouts, candidates, bars, now, ready, cheat, lines } = desk;
+  const { payouts, candidates, bars, now, ready, cheat, lines } = desk;
   const slip = useSlip();
   const [change, setChange] = useState<Undoable | null>(null);
   const forget = useCallback(() => setChange(null), []);
@@ -37,15 +38,15 @@ export function PicksView() {
     now,
   });
 
-  const { minEdge, minEv } = settings;
-  const call = useMemo(() => tonightCall(candidates, { now, payouts, minEdge, minEv }), [candidates, now, payouts, minEdge, minEv]);
+  const { call, inEntry } = useTonight(desk);
   const judged = useMemo(() => judgeAll(candidates, bars, now), [candidates, bars, now]);
   const games = useMemo(() => byGame(judged), [judged]);
-  const hot = useMemo(() => tempting(judged).slice(0, 3), [judged]);
-  const inPlay = useMemo(() => new Set(call.entry?.legs.map((l) => l.c.key) ?? []), [call]);
+  const hot = useMemo(() => tempting(judged, inEntry).slice(0, 3), [judged, inEntry]);
   const counts = tally(judged);
+  const evening = cheat.data?.pregame && eveningScore(cheat.data.pregame.record);
   const note = [
-    `${counts.play + counts.check + counts.close + counts.skip} checked`,
+    `${counts.play + counts.check + counts.trio + counts.skip} checked`,
+    counts.play + counts.check + counts.trio ? `${counts.play + counts.check + counts.trio} good` : null,
     counts.sit ? `${counts.sit} may not play` : null,
     counts.unsure ? `${counts.unsure} too early to judge` : null,
   ];
@@ -68,11 +69,12 @@ export function PicksView() {
               <span id="by-game">Every pick, by game</span>
             </Heading>
             <p className="max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
-              Tap a game to see its picks, and a pick to see why. Each needs to hit about {needInHundred(bars.need)} times in 100 to make money.
+              Tap a game to see its best picks, and a pick to see why. To make money a pick has to hit about {needInHundred(bars.trio)} times in 100 in a 3-pick, or{" "}
+              {needInHundred(bars.need)} in a 2-pick.
             </p>
             <div className="space-y-2.5">
               {games.map((g) => (
-                <GamePicks key={g.key} game={g} bars={bars} slip={slip} inPlay={inPlay} />
+                <GamePicks key={g.key} game={g} bars={bars} slip={slip} inEntry={inEntry} />
               ))}
             </div>
           </section>
@@ -93,7 +95,7 @@ export function PicksView() {
                   <div className="font-medium text-[var(--fg)]">{c.player}</div>
                   <PickWords pick={c} className="block" />
                   <div className="mt-0.5 text-[var(--fg-dim)]">
-                    Hit in {c.lastHits} of the last {c.lastGames}, but priced at {inHundred(countedOf(c), bars.need)} in 100
+                    {didWords(c)}, but priced at {inHundred(countedOf(c), bars.trio)} in 100
                   </div>
                 </li>
               ))}
@@ -104,6 +106,7 @@ export function PicksView() {
         <Panel className="px-4 py-3.5">
           <h2 className="text-[15px] font-medium text-[var(--fg)]">How the desk is doing</h2>
           <p className="mt-1 text-[14px] leading-relaxed text-[var(--fg-muted)]">{scoreWords(day.record, day.leanRecord)}</p>
+          {evening ? <p className="mt-2 text-[14px] leading-relaxed text-[var(--fg-muted)]">{evening}</p> : null}
         </Panel>
       </aside>
 
@@ -121,7 +124,10 @@ function Welcome() {
       <h2 className="text-[16px] font-semibold text-[var(--fg)]">How this page works</h2>
       <ol className="mt-2 list-decimal space-y-1 pl-5 text-[15px] leading-relaxed text-[var(--fg-muted)] marker:text-[var(--fg-dim)]">
         <li>The desk reads what sportsbooks charge on each PrizePicks pick and works out how often it should hit.</li>
-        <li>It tells you which picks are worth playing and which to skip. Most nights it&apos;s nearly all skips, and that saves you money.</li>
+        <li>
+          It tells you which picks are worth playing and which to skip. Early in the day it&apos;s nearly all skips. Good ones mostly turn up in the last hour and a
+          half before games, when the desk checks every 10 minutes by itself.
+        </li>
         <li>When something is worth it, put it on your slip here, then enter the same picks in the PrizePicks app yourself.</li>
       </ol>
       <p className="mt-2.5 text-[14px] text-[var(--fg-muted)]">

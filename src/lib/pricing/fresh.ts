@@ -18,6 +18,18 @@ export function usableFor(at: number, startsAt: number | null): number {
   return Math.min(3 * HOUR, Math.max(30 * MIN, left / 3));
 }
 
+/**
+ * True while a number PrizePicks was last seen with at `seenAt` is taken as still up: at least an hour,
+ * longer than a price. In the last four hours before a game it changes about 9 in 100 of them an hour
+ * (690 lines watched Dec 10 to 16, 2026), and unlike a price you see the number again in the app.
+ */
+export function stillUp(seenAt: string | null | undefined, startsAt: string | null, now: number): boolean {
+  const at = Date.parse(seenAt ?? "");
+  if (!Number.isFinite(at)) return false;
+  const start = Date.parse(startsAt ?? "");
+  return now - at <= Math.max(HOUR, usableFor(at, Number.isFinite(start) ? start : null));
+}
+
 /** A game's start time and the time now: what a price's age is judged against. */
 export interface FreshAt {
   now: number;

@@ -119,16 +119,11 @@ export function gradable(l: TrackLine, now: number): boolean {
 
 const RESULT: Record<"hit" | "miss" | "push" | "void", TrackResult> = { hit: "over", miss: "under", push: "push", void: "void" };
 
-/** A game that started this long before a line's start is an earlier game, not this one. */
-const EARLIER = 6 * 3600_000;
-
 /** What the desk's history model said about More, from the player's games before this one. */
 function historyBefore(r: GradeRequest, logs: GameLogEntry[]): TrackLine["hist"] {
   const rl = researchLeague(r.league);
-  const start = Date.parse(r.startsAt ?? "");
-  if (!rl || !Number.isFinite(start)) return null;
-  const before = logs.filter((e) => Date.parse(e.date) < start - EARLIER);
-  const res = researchLine(rl, r.stat, r.line, before, r.opponent, r.startsAt);
+  if (!rl || !Number.isFinite(Date.parse(r.startsAt ?? ""))) return null;
+  const res = researchLine(rl, r.stat, r.line, logs, r.opponent, r.startsAt);
   return res.history != null ? { over: res.history, games: res.games } : null;
 }
 
@@ -149,7 +144,7 @@ export async function gradeWaiting(now = Date.now()): Promise<{ graded: number; 
   const logs = await logsFor(reqs, now);
   const byKey = new Map(
     reqs.map((r) => {
-      const got = logs.get(logsKey(r.league, r.player));
+      const got = logs.get(logsKey(r));
       return [r.id, { ...gradeWith(r, got, now), hist: Array.isArray(got) ? historyBefore(r, got) : null }];
     }),
   );

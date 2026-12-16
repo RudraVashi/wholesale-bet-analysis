@@ -34,8 +34,6 @@ function cand(over: Partial<PickCandidate> & { player: string; gameKey: string }
     source: "cheatsheet",
     rowId: null,
     adjusted: false,
-    lastGames: null,
-    lastHits: null,
     ...over,
   };
 }

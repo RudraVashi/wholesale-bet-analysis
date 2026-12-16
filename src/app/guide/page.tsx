@@ -6,8 +6,9 @@ import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "How it works" };
 
-/** What one pick of a standard 2-pick Power needs: 1/√3. */
+/** What one pick of a standard 2-pick Power needs to break even, and of a 3-pick to come out a little ahead. */
 const NEED = 1 / Math.sqrt(3);
+const TRIO = Math.cbrt(1.02 / 6);
 
 /** A page or button by the name it has in the view you're in. */
 function Say({ simple, analysis }: { simple: React.ReactNode; analysis: React.ReactNode }) {
@@ -44,17 +45,20 @@ const STEPS: [string, React.ReactNode][] = [
     </>,
   ],
   [
-    "Look about an hour before the games",
+    "Look in the last hour before the games",
     <>
       <Say
         simple={
           <>
-            Open <To href="/">Picks</To>. The answer is at the top. If it says nothing&apos;s worth betting, you&apos;re done for the night.
+            Open <To href="/">Picks</To>. The answer is at the top. From an hour and a half before the games the desk checks by itself every 10 minutes, since
+            that&apos;s when good picks mostly turn up. If it still says nothing&apos;s worth betting by then, you&apos;re done for the night.
           </>
         }
         analysis={
           <>
-            Open the <To href="/">Board</To>. Pick of the Day is at the top, and it says so when nothing is good enough: then you&apos;re done for the night.
+            Open the <To href="/">Board</To>. Pick of the Day is at the top, and it says so when nothing is good enough. From an hour and a half before the
+            games the desk checks by itself every 10 minutes and loads more lines where prices have moved; if there&apos;s still nothing, you&apos;re done for the
+            night.
           </>
         }
       />
@@ -138,21 +142,23 @@ export default function GuidePage() {
           that&apos;s often enough to make money.
         </p>
         <p>
-          On a 2-pick entry, each pick has to hit about <B>{needInHundred(NEED)} times in 100</B>. Most hit about 50.
+          On a 2-pick entry, each pick has to hit about <B>{needInHundred(NEED)} times in 100</B>. A 3-pick pays better for its risk, so there it&apos;s about{" "}
+          <B>{needInHundred(TRIO)}</B>. Most picks hit about 50.
         </p>
         <div className="space-y-3 rounded-lg bg-[var(--panel-2)] px-4 py-3.5">
           {(
             [
-              ["A usual pick", 0.5, "skip"],
-              ["A good one", 0.61, "play"],
-            ] as [string, number, Verdict][]
-          ).map(([name, p, verdict]) => (
+              ["A usual pick", 0.5, TRIO, "skip"],
+              ["A good one", 0.57, TRIO, "trio"],
+              ["A great one", 0.61, NEED, "play"],
+            ] as [string, number, number, Verdict][]
+          ).map(([name, p, need, verdict]) => (
             <div key={name} className="grid items-center gap-x-4 gap-y-2 sm:grid-cols-[100px_minmax(0,1fr)_130px]">
               <div className="flex items-center justify-between text-[var(--fg)]">
                 {name}
                 <VerdictChip verdict={verdict} className="sm:hidden" />
               </div>
-              <ChanceMeter p={p} need={NEED} />
+              <ChanceMeter p={p} need={need} />
               <VerdictChip verdict={verdict} className="max-sm:hidden" />
             </div>
           ))}
@@ -225,6 +231,14 @@ export default function GuidePage() {
           injuries. For other sports, look up the news yourself.
         </p>
         <p>
+          The last games it shows for a player are counted from the real box scores, in the NBA, NFL and NHL. They often point the other way from the
+          sportsbooks&apos; price. Go by the price: it knows those games too, and who&apos;s hurt, who&apos;s playing less and who they&apos;re up against.
+        </p>
+        <p className="only-simple">
+          The check before games may use up to 3 of your 100 monthly PrizePicks credits a day to see more picks. Nothing else spends any unless you press a button
+          that says so. <To href="/settings#evening">Change it in Settings</To>.
+        </p>
+        <p>
           This is research, not advice. If it stops being fun, take a break in <To href="/settings#limits">Settings</To>, or call or text <span className="whitespace-nowrap">1-800-GAMBLER</span> (free, 24/7).
         </p>
       </Part>
@@ -244,7 +258,7 @@ export default function GuidePage() {
         </p>
         <p>
           A line that looks well above 50% is often just a price that&apos;s a little off, so edges use the <B>counted</B> chance: the books&apos; chance less the
-          noise in it. Several books that agree barely lose anything, one book on its own loses about a point, and a price moved from another number one to three. A
+          noise in it. Several books that agree barely lose anything, one book on its own loses about half a point, and a price moved from another number one to two. A
           line only the free cheat sheet prices keeps about a quarter of its lean, because its chances run high.
         </p>
         <p>
@@ -266,7 +280,12 @@ export default function GuidePage() {
         <p>
           New PrizePicks lines come from the PrizePicks API: 100 credits a month on the free plan. Buttons that spend them say how many, like{" "}
           <B>Refresh page · 5 cr</B>, and the desk asks before it dips into the reserve you set. Everything else is free, including the cheat sheet, results, history
-          and game lines. Nothing on the Simple pages spends any.
+          and game lines. No button on the Simple pages spends any.
+        </p>
+        <p>
+          One thing spends by itself: <To href="/settings#evening">the check before games</To>, up to 3 credits a day, or fewer if you say so in Settings.
+          Each loads 100 more lines of the stat where the sportsbooks&apos; prices have moved the most since they opened, because that&apos;s where PrizePicks&apos;
+          numbers get left behind.
         </p>
         <p>
           Credits buy rows, not games. The Board already lists every game on the free cheat sheet. To see more of one, pick it there and use{" "}

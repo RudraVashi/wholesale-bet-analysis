@@ -18,7 +18,7 @@ $10 you'd get about $7.53 back", never EV, Kelly or de-vig:
 
 | Page | What it tells you |
 |------|-------------------|
-| **Picks** | One answer for right now: what's worth playing, or that nothing is and when to look again. Below it, every pick by game with a label (Worth playing, Check the payout, Close but skip, Skip, May not play, Can't tell) and the reason. Picks that look hot but aren't good bets are called out. |
+| **Picks** | One answer for right now: what's worth playing, or that nothing is and when the desk looks again (see The check before games). Below it, every pick by game with a label (Worth playing, Check the payout, Good in a 3-pick, Skip, May not play, Can't tell), the reason, and what the player did in the last 10 games. Picks that look hot but aren't good bets are called out. |
 | **My slip** | Whether the picks are worth playing together, what they pay, how often they hit, what $10 comes back as on average, how much to put on it, and who to swap out. Builds a slip of 2 to 6 picks for you, and saves what you played so it can keep score. |
 | **Games** | How often each team should win, and the least your app has to pay for one bet, or several together, to be worth it. |
 | **Results** | Whether you're up or down, each bet, and how the desk's daily pick has done. |
@@ -77,8 +77,8 @@ counted chance and break-even Analysis shows (`src/lib/plain.ts`), and a word's 
    upward. Each chance gets a noise estimate (how many books, how far apart, at PrizePicks'
    number or moved to it; books copy each other, so at most four count as independent), and
    the desk counts the expected true chance given that noise, with a heavy-tailed spread of
-   true chances around 50%. Near the break-even that takes about a point off one book's
-   price, a quarter of a point off several that agree, and one to three points off a price
+   true chances around 50%. Near the break-even that takes about half a point off one book's
+   price, a fifth of a point off several that agree, and one to two points off a price
    moved from another number. The sizes come from 13,000 closing prices on graded props;
    lines at 57.7% or better there said 59.5% and hit 60.2%.
    **A line only the free cheat sheet prices keeps about a quarter of its lean** from 50%:
@@ -205,11 +205,12 @@ their quotes to its own (marked SGO or OddsPapi in a row's prices) and counts th
 never offers them as straight bets, since they're read every 30 minutes to 3 hours; a book the PrizePicks
 API already quotes for the row (FanDuel) keeps the API's price.
 
-**When they're read.** Only while the desk is open (a page load asks; nothing polls), only leagues with
+**When they're read.** When a page asks, or the check before games does, only leagues with
 cheat-sheet lines for games in the next 12 hours, and only when the last read has gone stale: a read counts
 for a third of the time left before the game, between 30 minutes and 3 hours. Reads are at least 20
 minutes apart, one at a time, and paced so the month lasts: each day gets an even share of what's left,
-with a reserve (100 SportsGameOdds objects, 10 OddsPapi requests) held back. Up to a quarter of a day's
+half of it kept for the two hours before the games, and a busy day may take half as much again, with a
+reserve (100 SportsGameOdds objects, 10 OddsPapi requests) held back. Up to a quarter of a day's
 SportsGameOdds share goes to the nightly lesson, one object per finished game. **Settings → Data: extra
 books** shows each source's usage (read from the source itself), when each league was read, the next
 read, and errors, and has **Read now** (skips anything read in the last 10 minutes). Reads are cached in
@@ -220,6 +221,47 @@ keeps the sheet's chance and the extra books' apart for every line both priced a
 the sheet alone, the extra books alone (the desk's price) and the two averaged on log loss. Its moved lines
 compare like with like: the extra books when the same number of them priced both readings, else the sheet's
 own books, so books joining never reads as a move.
+
+## The check before games
+
+PrizePicks posts a number near 50-50 and is slow to change it, while the sportsbooks' prices keep moving until
+the start. So good picks are mostly lines that got left behind, they turn up late, and few of them are on the
+free cheat sheet. The desk looks for them by itself, with no page open, for as long as `npm run phone` or
+`npm run dev` is running (`src/lib/pregame.ts`, `src/lib/server/pregame.ts`):
+
+- **When.** Every 10 minutes from 90 minutes before a game until it starts, for the NBA, NFL, NHL and college
+  football. Between times it only reads the free cheat sheet once an hour, to learn when the next games are.
+- **What it reads.** The cheat sheet (free), the extra books when their last prices are running out, the injury
+  report, and up to 3 pages a day of PrizePicks lines at 1 credit each. A page is 100 standard lines of one
+  stat for games that start close together: the one where the books' prices have moved the most since they
+  opened, and only when that should turn up a good pick in at least one game.
+- **What it finds** is judged like any other line and shown on the Picks page: an entry of 2 to 6 picks from
+  different games with the least the app has to pay for it, or that there's nothing. Looking more doesn't
+  lower the bar. The good picks and the first entry are saved and scored the next day from box scores.
+
+It needs an extra-books key to judge picks by. **Settings → The check before games** sets the credits a day (0 to
+3; 0 sticks to free lines) and shows what it did. It never goes into your reserve, spreads what's left over the
+rest of the month, and counts a credit before asking, so a crash can't lead to one too many. `DESK_PREGAME=off`
+in `.env.local` turns it off.
+
+Replaying the evenings of Dec 1 to 14, 2026 (real closing prices and results, prices in between made up), it
+found 242 good picks, which hit 58.8% of the time where their chances said 58.1%, and an entry on 12 nights of
+14, for 32 credits. PrizePicks pays less than normal on many such lines, which the replay can't know, so check
+the payout.
+
+**Two desks on one PC.** `npm run dev` and `npm run phone` from two folders each keep their own saved data. Set
+`DESK_SHARED_DIR` in one to the other's `.cache` folder (`DESK_SHARED_DIR=../.cache`) and they share everything
+that comes out of a monthly allowance: lines, the sportsbooks' prices, the credit count and this check, which then
+runs once for both.
+
+## Recent games
+
+Wherever a pick shows how a player has done lately, the desk counted it from ESPN's box scores (NBA, NFL and NHL;
+other sports show nothing). It says what the player did first ("Went over 19.5 in 9 of the last 10 games"), then
+what that means for the pick, with the numbers themselves next to it, and points out a long absence among them. The
+cheat sheet's own counts aren't used: they only cover games PrizePicks graded for that stat, and on Dec 16, 2026, 86
+of 191 were off. The desk's matched SportsGameOdds' final results on 135 of the 136 lines both had, and one was a single save
+apart. All-Star and national-team games are left out.
 
 ## Before you play
 
@@ -319,7 +361,7 @@ The Free plan has 100 credits a month. One board page (100 priced props) costs 5
 coverage, the payout table and the public cheat sheet (`/prizepicks-plays-today`, used by
 Pick of the Day, read at most every 10 minutes) are free. Game lines come from Kalshi's and
 Polymarket's public market data (free, keyless, no credits; cached 3 minutes). Player game logs come
-from ESPN's public site JSON (free, keyless, unofficial; this season cached 3 hours, last season a month; grading a finished Pick of the Day refetches that player's log at most every 15 minutes). Game context (injury report, starting goalies, scoreboard with home/road records, player notes) also comes from ESPN: injuries and the scoreboard are cached 10 minutes per league (`/api/injuries` serves all three leagues at once), notes 30 minutes per player, and a copy up to 12 hours old is shown, with its time, if ESPN is down. So the desk never polls PrizePicks:
+from ESPN's public site JSON (free, keyless, unofficial; this season cached 3 hours, last season a month; grading a finished Pick of the Day refetches that player's log at most every 15 minutes). Game context (injury report, starting goalies, scoreboard with home/road records, player notes) also comes from ESPN: injuries and the scoreboard are cached 10 minutes per league (`/api/injuries` serves all three leagues at once), notes 30 minutes per player, and a copy up to 12 hours old is shown, with its time, if ESPN is down. So the desk doesn't poll PrizePicks, apart from the check before games (up to 3 credits a day):
 
 - Every response is cached in `.cache/` (gitignored); page loads read the cache.
 - Refreshes are manual, reuse ETags (unchanged answers are free), and are held
@@ -338,7 +380,7 @@ start to 15 after, so games starting together share one read) returns up to 100 
 rows carry no book prices, so only leagues the extra books cover can be loaded (NBA, NFL, NHL, CBB,
 CFB), and their fair price comes from those books, at PrizePicks' number or moved to it, once a read is
 recent enough to use. Further pages are 1 credit each (up to 5 per game time); reloading re-reads the same pages,
-and unchanged pages are free 304s. Loaded game times are kept until 6 hours after they start.
+and unchanged pages are free 304s. Loaded game times, and the pages the check before games loads, are kept until 6 hours after they start.
 The pages come in PrizePicks' own order, not game by game: the first live test (6:00 PM CT,
 Dec 14) returned 99 ORL vs PHI lines, 1 BKN vs DET and none for CHA vs TOR. So each game's header
 says how many of the loaded lines are its own, and when a game got few or none, it says so and

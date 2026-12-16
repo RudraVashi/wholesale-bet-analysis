@@ -1,49 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { EXTRA_LEAGUES } from "@/lib/extra-books";
-import { normalizeLeague, readBoard, refreshBoard } from "@/lib/server/board";
-import { extraBooksConfigured, extraBooksHealth, wantedLeagues, withBookQuotes } from "@/lib/server/extra-books";
-import { priceOptions } from "@/lib/server/learn";
+import { normalizeLeague, refreshBoard } from "@/lib/server/board";
+import { extraBooksConfigured } from "@/lib/server/extra-books";
 import { isSameOrigin } from "@/lib/server/same-origin";
-import { loadSlot, readSlots } from "@/lib/server/slots";
-import type { BoardPayload } from "@/lib/types";
-
-/**
- * Adds the extra books' prices to every row's quotes, the paid page's and each game time's,
- * and what the desk has learned about moving prices between numbers. The saved rows stay as
- * the API sent them.
- */
-async function withBooks(p: BoardPayload): Promise<BoardPayload> {
-  if (!extraBooksConfigured()) return p;
-  const now = Date.now();
-  const slots = p.slots ?? [];
-  const all = [...p.rows, ...slots.flatMap((s) => s.rows)];
-  const [priced, books] = await Promise.all([
-    all.length ? priceOptions().then((opts) => withBookQuotes(all, opts, now)) : Promise.resolve(all),
-    extraBooksHealth(wantedLeagues(all, now), now),
-  ]);
-  let i = p.rows.length;
-  return {
-    ...p,
-    rows: priced.slice(0, i),
-    slots: slots.map((s) => {
-      const rows = priced.slice(i, i + s.rows.length);
-      i += s.rows.length;
-      return { ...s, rows };
-    }),
-    books,
-  };
-}
-
-async function saved(league: string): Promise<BoardPayload> {
-  const [board, slots] = await Promise.all([readBoard(league), readSlots(league)]);
-  return { ...board, slots };
-}
+import { savedBoard, withBooks } from "@/lib/server/saved-board";
+import { loadSlot } from "@/lib/server/slots";
 
 /** GET reads the local cache only and never spends credits. */
 export async function GET(req: NextRequest) {
   const league = normalizeLeague(req.nextUrl.searchParams.get("league"));
   if (!league) return NextResponse.json({ error: { code: "bad_league", message: "Unsupported league" } }, { status: 400 });
-  return NextResponse.json(await withBooks(await saved(league)));
+  return NextResponse.json(await withBooks(await savedBoard(league)));
 }
 
 /**
@@ -67,7 +34,7 @@ export async function POST(req: NextRequest) {
   const force = body.force === true;
 
   if (body.action === "slot" || body.action === "slot-more") {
-    const base = await saved(league);
+    const base = await savedBoard(league);
     if (!extraBooksConfigured() || !EXTRA_LEAGUES.has(league)) {
       return NextResponse.json(
         await withBooks({
@@ -95,5 +62,6 @@ export async function POST(req: NextRequest) {
 
   const action = body.action === "more" ? "more" : "reload";
   const board = await refreshBoard(league, action, { reserve, force });
-  return NextResponse.json(await withBooks({ ...board, slots: await readSlots(league) }));
+  const { slots, pages } = await savedBoard(league);
+  return NextResponse.json(await withBooks({ ...board, slots, pages }));
 }

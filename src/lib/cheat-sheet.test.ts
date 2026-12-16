@@ -20,8 +20,6 @@ const row = (line: number, fair: number | null, over: Partial<CheatRow> = {}): C
       side: "over",
       fair,
       books: ["fanduel", "novig"],
-      lastGames: 10,
-      lastHits: 6,
       ...over,
     },
     [],
@@ -39,7 +37,6 @@ describe("a sheet's prices next to one another", () => {
     assert.deepEqual([goblin!.fair, goblin!.unused, demon!.fair, demon!.unused], [null, "order", null, "order"]);
     assert.deepEqual([goblin!.basis, goblin!.counted, goblin!.se], [undefined, undefined, undefined]);
     assert.equal(standard, rows[1]);
-    assert.equal(goblin!.lastHits, 6);
   });
 
   it("checks a standard line at what the desk counts of it, on the More side", () => {

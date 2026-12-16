@@ -12,6 +12,7 @@ import {
   callWords,
   entryTitle,
   gameBetWords,
+  inEntryWords,
   inHundred,
   judge,
   judgeAll,
@@ -21,17 +22,24 @@ import {
   overTime,
   payoutCall,
   payWords,
+  skipIf,
   plainPick,
   plainStat,
   pricedBy,
+  didWords,
+  eveningScore,
+  eveningWords,
+  lately,
   recentWords,
   resultWords,
   scoreWords,
   slipCall,
   sportName,
+  stillEarly,
   tally,
   tempting,
   tieWords,
+  togetherWords,
   tonightCall,
   wholeDollars,
   whyVerdict,
@@ -40,12 +48,14 @@ import {
   worthAt,
   type SlipFacts,
 } from "@/lib/plain";
+import type { PregameStatus } from "@/lib/pregame";
 import { evaluateEntry, FALLBACK_PAYOUTS, findEntry } from "@/lib/pricing/pickem";
+import type { Recent } from "@/lib/recent";
 
 const NOW = Date.parse("2026-12-16T18:00:00Z");
 const TIP = "2026-12-17T00:00:00Z"; // 6 hours out
 const FRESH = "2026-12-16T17:55:00Z";
-const bars = barsFrom(FALLBACK_PAYOUTS, 0.01);
+const bars = barsFrom(FALLBACK_PAYOUTS, 0.01, 0.02);
 const OPTS = { now: NOW, payouts: FALLBACK_PAYOUTS, minEdge: 0.01, minEv: 0.02 };
 
 /** A fresh, healthy line two books price, at the normal payout unless told otherwise. */
@@ -71,8 +81,6 @@ function cand(player: string, counted: number, over: Partial<PickCandidate> = {}
     source: "board",
     rowId: `row-${player}`,
     adjusted: false,
-    lastGames: null,
-    lastHits: null,
     ...over,
   };
   c.propKey = over.propKey ?? propKey(c.player, c.stat, c.line);
@@ -80,6 +88,9 @@ function cand(player: string, counted: number, over: Partial<PickCandidate> = {}
   c.gameKey = over.gameKey ?? gameKey(c.team, c.opponent, c.startsAt, c.player);
   return c;
 }
+
+/** Games Less than 11.5 would have won and lost. */
+const wins = (won: number, lost: number): Recent => ({ values: [...Array(won).fill(5), ...Array(lost).fill(20)], latest: "2026-12-10T00:00:00Z", gap: null });
 
 const hurt = (level: InjuryNote["level"], part: string | null = "Ankle"): InjuryNote => ({
   player: "x",
@@ -138,9 +149,11 @@ describe("plain words: chances", () => {
   });
 
   it("never rounds a chance across the bar it's held against", () => {
-    for (let p = 0.4; p < 0.75; p += 0.0007) {
-      const shown = inHundred(p, bars.need);
-      assert.equal(shown >= needInHundred(bars.need), p >= bars.need, `${p} shown as ${shown}`);
+    for (const bar of [bars.need, bars.trio]) {
+      for (let p = 0.4; p < 0.75; p += 0.0007) {
+        const shown = inHundred(p, bar);
+        assert.equal(shown >= needInHundred(bar), p >= bar, `${p} shown as ${shown} against ${bar}`);
+      }
     }
     assert.equal(inHundred(0.576, bars.need), 57);
     assert.equal(inHundred(0.5774, bars.need), 58);
@@ -150,7 +163,12 @@ describe("plain words: chances", () => {
   it("takes its bars from the payout table", () => {
     assert.equal(bars.need, 0.57735);
     assert.ok(Math.abs(bars.play - 0.58735) < 1e-9);
-    assert.equal(bars.least, 0.54206);
+    // Three picks right at the 3-pick bar return exactly the 2% asked for at 6×.
+    assert.ok(Math.abs(6 * bars.trio ** 3 - 1.02) < 1e-9);
+    assert.equal(needInHundred(bars.trio), 56);
+    // No 3-pick in the table: the 2-pick's bar is the only one.
+    const pairs = { ...FALLBACK_PAYOUTS, entries: FALLBACK_PAYOUTS.entries.filter((e) => e.picks === 2) };
+    assert.equal(barsFrom(pairs, 0.01, 0.02).trio, 0.57735);
   });
 });
 
@@ -161,9 +179,11 @@ describe("plain words: verdicts", () => {
     assert.equal(of(cand("Ann", 0.6)), "play");
     assert.equal(of(cand("Ann", 0.6, { adjusted: true })), "check");
     assert.equal(of(cand("Ann", 0.6, { adjusted: null })), "check");
-    assert.equal(of(cand("Ann", 0.58)), "close");
-    assert.equal(of(cand("Ann", 0.555)), "close");
-    assert.equal(of(cand("Ann", 0.555, { adjusted: true })), "skip");
+    // Short of what a 2-pick needs, but enough for a 3-pick, whatever PrizePicks may pay on it.
+    assert.equal(of(cand("Ann", 0.58)), "trio");
+    assert.equal(of(cand("Ann", 0.555)), "trio");
+    assert.equal(of(cand("Ann", 0.555, { adjusted: true })), "trio");
+    assert.equal(of(cand("Ann", 0.553)), "skip");
     assert.equal(of(cand("Ann", 0.53)), "skip");
     // The market's chance alone never earns a verdict.
     assert.equal(of(cand("Ann", 0.51, { fair: 0.62 })), "skip");
@@ -189,14 +209,44 @@ describe("plain words: verdicts", () => {
 
   it("explains a verdict without contradicting itself", () => {
     const said = (p: number, over: Partial<PickCandidate> = {}) => whyVerdict(judge(cand("Ann", p, over), bars, NOW), bars);
-    assert.match(said(0.61), /about 61 times in 100\. It needs 58/);
-    assert.match(said(0.511), /about 51 times in 100, a coin flip, and needs 58\. Over time it loses money\.$/);
-    assert.match(said(0.54), /about 54 times in 100 and needs 58\./);
+    assert.match(said(0.61), /about 61 times in 100\. It needs 58 in a 2-pick/);
+    assert.match(said(0.511), /about 51 times in 100, a coin flip\. Even in a 3-pick it needs 56, so over time it loses money\.$/);
+    assert.match(said(0.553), /about 55 times in 100\. Even in a 3-pick it needs 56/);
     assert.match(said(0.511, { adjusted: true }), /PrizePicks may also pay less/);
-    assert.match(said(0.581), /right around the 58 it needs/);
-    assert.match(said(0.581, { adjusted: true }), /right around the 58 it needs, and PrizePicks may pay less/);
-    assert.match(said(0.555), /needs 58\. It only pays off in a 5 or 6-pick Flex/);
+    assert.match(said(0.555), /about 56 times in 100\. That's good enough in a 3-pick if the other two are as good, but not in a 2-pick, where it needs 58\.$/);
+    assert.match(said(0.581), /in a 2-pick it only breaks even\.$/);
+    assert.match(said(0.555, { adjusted: true }), /PrizePicks may pay less than normal on it, so check the payout/);
     assert.match(said(0.6, { adjusted: null }), /can't see what PrizePicks pays/);
+  });
+
+  it("doesn't call a pick a loser when the entry it's in is worth playing", () => {
+    const entry = (key: string) => findEntry(FALLBACK_PAYOUTS, key)!;
+    const said = (p: number, key: string, over: Partial<PickCandidate> = {}, where?: string) => inEntryWords(judge(cand("Ann", p, over), bars, NOW), entry(key), bars, where);
+    // The chances multiply: 60, 60 and 54 make a better 3-pick than three at 57.
+    assert.deepEqual(said(0.54, "power-3"), {
+      word: "Only with the others",
+      why: "This hits about 54 times in 100. By itself that's short of the 56 it needs in a 3-pick, but the others in today's entry make up for it. Don't play it without them.",
+    });
+    assert.match(said(0.54, "power-3", { adjusted: null })!.why, /Don't play it without them\. PrizePicks may pay less than normal on it/);
+    const pair = said(0.56, "power-2", {}, "on this slip")!;
+    assert.equal(pair.word, "Only with the other");
+    assert.match(pair.why, /about 56 times in 100\. By itself that's short of the 58 it needs in a 2-pick, but the other pick on this slip makes up for it\. Don't play it without that one\.$/);
+    assert.match(said(0.58, "power-2")!.why, /only breaks even in a 2-pick, but the other pick in today's entry makes the two worth playing\.$/);
+    // A 6-pick pays more for its risk, so it asks a little less of each pick.
+    assert.equal(said(0.55, "power-6")!.word, "Good in a 6-pick");
+    assert.match(said(0.55, "power-6")!.why, /about 55 times in 100\. That's enough in a 6-pick/);
+    // Good enough by itself, or not one to judge: its own words do.
+    assert.equal(said(0.56, "power-3"), null);
+    assert.equal(said(0.6, "power-2"), null);
+    assert.equal(said(0.54, "power-3", { injury: hurt("questionable") }), null);
+  });
+
+  it("says when an entry leans on its stronger picks", () => {
+    const said = (key: string, ...ps: number[]) => togetherWords({ entry: findEntry(FALLBACK_PAYOUTS, key)!, legs: ps.map((p, i) => ({ c: cand(`P${i}`, p) })) } as Parameters<typeof togetherWords>[0], bars);
+    assert.equal(said("power-3", 0.6, 0.57, 0.56), null);
+    assert.equal(said("power-3", 0.6, 0.58, 0.54), "One of these is a little short by itself, and the stronger ones make up for it. So play all three or none.");
+    assert.equal(said("power-3", 0.62, 0.55, 0.54), "Two of these are a little short by themselves, and the stronger one makes up for it. So play all three or none.");
+    assert.equal(said("power-2", 0.68, 0.54), "One of these is a little short by itself, and the stronger one makes up for it. So play both or neither.");
   });
 });
 
@@ -232,36 +282,54 @@ describe("plain words: the night's list", () => {
     const games = byGame(list);
     assert.deepEqual(games.map((g) => g.title), ["DET vs PHX", "AAA vs BBB"]);
     assert.deepEqual(games[0]!.picks.map((j) => j.c.player), ["Bea", "Ann", "Cat"]);
-    assert.deepEqual(tally(list), { play: 2, check: 0, close: 0, skip: 1, sit: 1, unsure: 0, started: 0 });
+    assert.deepEqual(tally(list), { play: 2, check: 0, trio: 0, skip: 1, sit: 1, unsure: 0, started: 0 });
   });
 
   it("points out picks that are hot lately but not good enough", () => {
     const list = judgeAll(
       [
-        cand("Hot", 0.51, { lastGames: 10, lastHits: 8 }),
-        cand("Hotter", 0.52, { lastGames: 10, lastHits: 9 }),
-        cand("Hotter", 0.51, { propKey: "Hotter again", lastGames: 10, lastHits: 8 }),
-        cand("Good", 0.6, { lastGames: 10, lastHits: 10 }),
-        cand("Few", 0.51, { lastGames: 3, lastHits: 3 }),
-        cand("Cold", 0.51, { lastGames: 10, lastHits: 5 }),
+        // Less than 11.5 wins with 5 and loses with 20.
+        cand("Hot", 0.51, { recent: wins(8, 2) }),
+        cand("Hotter", 0.52, { recent: wins(9, 1) }),
+        cand("Hotter", 0.51, { propKey: "Hotter again", recent: wins(8, 2) }),
+        cand("Good", 0.6, { recent: wins(10, 0) }),
+        cand("Few", 0.51, { recent: wins(3, 0) }),
+        cand("Cold", 0.51, { recent: wins(5, 5) }),
+        cand("Unread", 0.51),
       ],
       bars,
       NOW,
     );
     assert.deepEqual(tempting(list).map((j) => j.c.player), ["Hotter", "Hot"]);
+    // Not a warning about a pick the page says to play.
+    const hot = list.find((j) => j.c.player === "Hot")!;
+    assert.deepEqual(tempting(list, new Set([hot.c.key])).map((j) => j.c.player), ["Hotter"]);
   });
 });
 
 describe("plain words: tonight's answer", () => {
-  it("says nothing is worth it when nothing is, with the closest", () => {
-    const call = tonightCall([cand("Ann", 0.511, { adjusted: true }), cand("Bea", 0.505), cand("Cat", 0.508)], OPTS);
+  const names = (c: ReturnType<typeof tonightCall>) => c.entry?.legs.map((l) => l.c.player) ?? [];
+
+  it("says nothing is worth it when nothing is, with the likeliest first", () => {
+    const call = tonightCall([cand("Ann", 0.511, { adjusted: true }), cand("Bea", 0.505), cand("Cat", 0.508), cand("Ann", 0.509, { stat: "Rebounds" })], OPTS);
     assert.equal(call.kind, "nothing");
     assert.equal(call.entry, null);
-    // Ann is likelier, but PrizePicks may pay less on it: the daily pick goes to a normal payout first, and so does this.
-    assert.deepEqual(call.closest.map((c) => c.player), ["Cat", "Bea", "Ann"]);
+    // One pick a player, whatever PrizePicks pays on it.
+    assert.deepEqual(call.closest.map((c) => c.player), ["Ann", "Cat", "Bea"]);
     const { title, why } = callWords(call, bars);
     assert.equal(title, "Nothing worth betting right now");
-    assert.match(why, /^3 picks checked\. The closest hits about 51 times in 100, and a pick needs about 58/);
+    assert.match(why, /^4 picks checked\. The closest hits about 51 times in 100, and even in a 3-pick it needs about 56/);
+    // Hours before the games, finding nothing isn't the last word.
+    assert.match(callWords(call, bars, true).title, /early/);
+    assert.match(callWords(call, bars, true).why, /so far\./);
+  });
+
+  it("counts a line once, however many sides of it there are", () => {
+    assert.equal(tonightCall([cand("Ann", 0.52), cand("Ann", 0.48, { side: "over" }), cand("Bea", 0.51)], OPTS).judged, 2);
+    // Listed on its less likely side only: the entry takes the other, as the list below it does.
+    const listed = [cand("Ann", 0.38, { side: "over" }), cand("Bea", 0.62)];
+    assert.deepEqual(tonightCall(listed, OPTS).entry!.legs.map((l) => l.c.side), ["under", "under"]);
+    assert.deepEqual(judgeAll(listed, bars, NOW).map((j) => j.c.side), ["under", "under"]);
   });
 
   it("plays the best entry of normal-payout picks, one per game", () => {
@@ -273,22 +341,63 @@ describe("plain words: tonight's answer", () => {
     assert.equal(call.needs, null);
   });
 
-  it("never calls it worth playing on picks that may pay less", () => {
-    const call = tonightCall([cand("Ann", 0.62, { adjusted: true }), cand("Bea", 0.61, { adjusted: null }), cand("Cat", 0.6, { adjusted: true })], OPTS);
+  it("finds a 3-pick in picks too weak for a 2-pick", () => {
+    const three = ["Ann", "Bea", "Cat"].map((n) => cand(n, 0.56, { adjusted: true }));
+    const call = tonightCall(three, OPTS);
     assert.equal(call.kind, "check");
-    assert.equal(call.entry!.entry.picks, 2);
+    assert.equal(call.entry!.entry.picks, 3);
+    assert.equal(call.normal, 6);
+    assert.ok(Math.abs(call.needs! - 1.02 / 0.56 ** 3) < 1e-9);
+    const { title, why } = callWords(call, bars);
+    assert.match(title, /three picks/);
+    assert.match(why, /^These three are good enough at PrizePicks' normal 6×/);
+    // Two of them aren't an entry, and the page says what's missing.
+    const two = tonightCall(three.slice(0, 2), OPTS);
+    assert.deepEqual([two.kind, two.good], ["short", 2]);
+    assert.match(callWords(two, bars).title, /Two good picks/);
+  });
+
+  it("never calls it worth playing on picks that may pay less", () => {
+    const call = tonightCall([cand("Ann", 0.64, { adjusted: true }), cand("Bea", 0.63, { adjusted: null }), cand("Cat", 0.51, { adjusted: true })], OPTS);
+    assert.equal(call.kind, "check");
+    // A third pick that's a coin flip adds a miss and nothing else.
+    assert.deepEqual(names(call), ["Ann", "Bea"]);
     assert.equal(call.normal, 3);
     // What two picks like these call for, plus the 2% margin.
-    assert.ok(Math.abs(call.needs! - 1.02 / (0.62 * 0.61)) < 1e-9);
-    assert.match(callWords(call, bars).why, /normal 3×/);
+    assert.ok(Math.abs(call.needs! - 1.02 / (0.64 * 0.63)) < 1e-9);
+    assert.match(callWords(call, bars).why, /^These two .* normal 3×/);
+  });
+
+  it("offers picks that may pay less as Power Plays only, with one payout to check", () => {
+    const six = ["Ann", "Bea", "Cat", "Dee", "Eve", "Fay"].map((n) => cand(n, 0.6, { adjusted: true }));
+    assert.equal(tonightCall(six, OPTS).entry!.entry.entryType, "power");
+  });
+
+  it("takes a bigger entry only when it's clearly better", () => {
+    const at = (p: number, n: number) => tonightCall(Array.from({ length: n }, (_, i) => cand(`P${i}`, p, { adjusted: true })), OPTS).entry?.entry.picks ?? 0;
+    // As good in threes as in sixes: fewer picks to miss, and fewer that may pay less.
+    assert.equal(at(0.57, 6), 3);
+    assert.equal(at(0.62, 6), 3);
+    // Good enough for a 6-pick and nothing smaller.
+    assert.equal(at(0.5535, 6), 6);
+    assert.equal(at(0.5535, 4), 0);
+    assert.equal(at(0.545, 6), 0);
   });
 
   it("says so when there's one good pick and nothing to go with it", () => {
-    assert.equal(tonightCall([cand("Ann", 0.6), cand("Bea", 0.505), cand("Cat", 0.5)], OPTS).kind, "one");
-    assert.equal(tonightCall([cand("Ann", 0.64)], OPTS).kind, "one");
+    const one = tonightCall([cand("Ann", 0.6), cand("Bea", 0.505), cand("Cat", 0.5)], OPTS);
+    assert.deepEqual([one.kind, one.good], ["short", 1]);
+    assert.match(callWords(one, bars).why, /^PrizePicks needs at least two/);
+    assert.equal(tonightCall([cand("Ann", 0.64)], OPTS).kind, "short");
     // The good one is named even when it's the kind that may pay less.
     const odd = tonightCall([cand("Ann", 0.6, { adjusted: true }), cand("Bea", 0.505)], OPTS);
-    assert.deepEqual([odd.kind, odd.closest[0]!.player], ["one", "Ann"]);
+    assert.deepEqual([odd.kind, odd.closest[0]!.player], ["short", "Ann"]);
+    assert.match(callWords(tonightCall([cand("Ann", 0.56)], OPTS), bars).why, /^It's good enough for a 3-pick, but nothing else/);
+    // Good picks that all sit in one game count as one: they'd win or lose together.
+    const same = ["Ann", "Bea", "Cat"].map((n) => cand(n, 0.57, { gameKey: "same" }));
+    const crowded = tonightCall(same, OPTS);
+    assert.deepEqual([crowded.kind, crowded.good, crowded.goodPlayers], ["short", 1, 3]);
+    assert.match(callWords(crowded, bars).title, /all in one game/);
   });
 
   it("never builds on a player who may not play", () => {
@@ -318,11 +427,82 @@ describe("plain words: where a chance comes from", () => {
   });
 
   it("explains recent games that disagree with the price, and only those", () => {
-    assert.match(recentWords(cand("Ann", 0.53, { lastGames: 10, lastHits: 1 }))!, /^1 of the last 10 would have won\. .* go by the price\.$/);
-    assert.match(recentWords(cand("Ann", 0.52, { lastGames: 10, lastHits: 9 }))!, /go by the price/);
-    assert.equal(recentWords(cand("Ann", 0.53, { lastGames: 10, lastHits: 6 })), "6 of the last 10 would have won.");
-    assert.equal(recentWords(cand("Ann", 0.53, { lastGames: 2, lastHits: 0 })), "0 of the last 2 would have won.");
+    const go = "The sportsbooks know all that, and count injuries, playing time and the opponent too, so go by the price.";
+    assert.equal(recentWords(cand("Ann", 0.53, { recent: wins(1, 9) })), `Went over 11.5 in 9 of the last 10 games, so Less would have won only 1. ${go}`);
+    assert.equal(recentWords(cand("Ann", 0.52, { recent: wins(9, 1) })), `Went under 11.5 in 9 of the last 10 games. ${go}`);
+    assert.equal(recentWords(cand("Ann", 0.53, { recent: wins(6, 4) })), "Went under 11.5 in 6 of the last 10 games.");
+    assert.equal(recentWords(cand("Ann", 0.53, { recent: wins(0, 2) })), "Went over 11.5 in all of the last 2 games, so Less would have won none.");
+    assert.equal(recentWords(cand("Ann", 0.53, { recent: wins(0, 1) })), "Went over 11.5 in the last game, so Less would have won nothing.");
     assert.equal(recentWords(cand("Ann", 0.53)), null);
+    assert.equal(recentWords(cand("Ann", 0.53, { recent: null })), null);
+  });
+
+  it("says what the player did, not only the pick's record, so a Less never reads backwards", () => {
+    // Dec 16, 2026: RJ Barrett's real last 10 in points + assists. The desk liked Less than 19.5 and said "1 of the last 9 would have won".
+    const recent = { values: [21, 20, 27, 20, 36, 19, 21, 31, 25, 29], latest: "2026-12-13T23:00:00Z", gap: { days: 23, since: 2, minutes: 26, before: 34.6 } };
+    const less = cand("RJ Barrett", 0.56, { stat: "Pts+Asts", line: 19.5, side: "under", recent });
+    assert.equal(didWords(less), "Went over 19.5 in 9 of the last 10 games");
+    assert.match(recentWords(less)!, /^Went over 19\.5 in 9 of the last 10 games, so Less would have won only 1\. Only 2 games back after 23 days off, playing 26 minutes a game \(35 before\)\. The sportsbooks know/);
+    const more = { ...less, side: "over" as const };
+    assert.equal(didWords(more), didWords(less));
+    assert.doesNotMatch(recentWords(more)!, /would have won/);
+    assert.deepEqual([lately(less)!.won, lately(more)!.won], [1, 9]);
+  });
+
+  it("names ties, and a player who hasn't played in a while", () => {
+    const tied = { values: [5, 6, 4, 5, 7, 8], latest: "2026-12-13T23:00:00Z", gap: null };
+    assert.equal(didWords({ line: 5, side: "over", recent: tied }), "Went over 5 in 3 of the last 6 games, under in 1 and landed on it in 2");
+    assert.equal(didWords({ line: 5, side: "over", recent: { ...tied, values: [5, 5] } }), "Landed on exactly 5 in all of the last 2 games");
+    const out = { values: [20, 21], latest: "2026-10-23T23:00:00Z", gap: { days: 54, since: 0, minutes: null, before: 30 } };
+    assert.match(recentWords(cand("Jalen Duren", 0.5, { side: "over", recent: out }))!, /Hasn't played in 54 days, since Oct 23\./);
+    // A league without playing time in its box scores.
+    const nfl = { ...out, gap: { days: 28, since: 1, minutes: null, before: null } };
+    assert.match(recentWords(cand("A", 0.5, { side: "over", recent: nfl }))!, /Only 1 game back after 28 days off\./);
+  });
+});
+
+describe("plain words: the check before games", () => {
+  const record: PregameStatus["record"] = { nights: 0, entries: 0, scored: 0, hit: 0, picks: { graded: 0, hits: 0, expected: 0 } };
+  // Games at 6 PM Central, so it looks from 4:30.
+  const waiting: PregameStatus = { off: null, cap: 3, left: 50, active: false, opensAt: "2026-12-16T22:30:00Z", firstGame: TIP, nextLookAt: "2026-12-16T22:30:00Z", today: null, record };
+  const at = (time: string) => Date.parse(`2026-12-16T${time}:00Z`);
+  const looked = (time: string, over: Partial<NonNullable<PregameStatus["today"]>> = {}): PregameStatus => ({
+    ...waiting,
+    active: true,
+    today: { looks: 3, lookedAt: `2026-12-16T${time}:00Z`, checked: 240, spent: 1, pages: [], entry: null, ...over },
+  });
+
+  it("says when it starts, and that nothing yet isn't the last word", () => {
+    assert.equal(eveningWords(waiting, NOW, false), "From Wed 4:30 PM the desk checks by itself every 10 minutes until the games start. Look again after that.");
+    assert.equal(stillEarly(waiting, NOW), true);
+    assert.equal(stillEarly(waiting, at("22:31")), false);
+  });
+
+  it("says it's on it, then when it last looked", () => {
+    assert.match(eveningWords(waiting, at("22:31"), false)!, /checking them now/);
+    // A look before noon's games says nothing about tonight's.
+    assert.match(eveningWords(looked("17:20"), at("22:31"), false)!, /checking them now/);
+    assert.equal(eveningWords(looked("23:10"), at("23:15"), true), "The desk is checking every 10 minutes until the games start: last at 5:10 PM. This page updates by itself.");
+  });
+
+  it("explains an entry that was here and isn't anymore", () => {
+    const gone = looked("23:10", { entry: { at: "2026-12-16T22:41:00Z", entry: "power-3" } });
+    assert.match(eveningWords(gone, at("23:15"), false)!, /The 3-pick it found at 4:41 PM isn't worth it anymore/);
+    assert.doesNotMatch(eveningWords(gone, at("23:15"), true)!, /anymore/);
+  });
+
+  it("says nothing when it's off or no games are left", () => {
+    assert.equal(eveningWords({ ...waiting, off: "no_books" }, NOW, false), null);
+    assert.equal(eveningWords({ ...waiting, opensAt: null, firstGame: null }, NOW, false), null);
+    assert.equal(stillEarly({ ...waiting, off: "switched_off" }, NOW), false);
+    assert.equal(stillEarly(undefined, NOW), false);
+  });
+
+  it("keeps score of what it found, against what the chances said", () => {
+    assert.equal(eveningScore(record), null);
+    const some = { ...record, picks: { graded: 12, hits: 8, expected: 6.9 } };
+    assert.equal(eveningScore(some), "Good picks from the check before games: 8 of 12 hit, and their chances said about 7. That's too few to prove anything yet.");
+    assert.doesNotMatch(eveningScore({ ...record, picks: { graded: 80, hits: 46, expected: 46.2 } })!, /too few/);
   });
 });
 
@@ -418,6 +598,13 @@ describe("plain words: money", () => {
     assert.equal(atLeast(2.64), "2.7×");
     assert.equal(atLeast(2.7), "2.7×");
     assert.equal(atLeast(233.21), "234×");
+  });
+
+  it("says when the app pays too little for a good entry", () => {
+    const skip = (key: string, pAll: number) => skipIf(findEntry(FALLBACK_PAYOUTS, key)!, pAll, 0.02);
+    assert.equal(skip("power-3", 0.172), "Skip it if the app shows less than 6×.");
+    assert.equal(skip("power-3", 0.244), "Skip it if the app shows less than 4.2×.");
+    assert.equal(skip("flex-5", 0.051), "Skip it if the app shows less than that.");
   });
 
   it("quotes a payout that really is worth playing", () => {

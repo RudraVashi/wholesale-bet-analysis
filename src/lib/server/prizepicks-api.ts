@@ -19,6 +19,7 @@ export const TASK = {
   cheatSheet: "Personal live player-props dashboard: read the free plays-today cheat sheet for a daily pick and payout flags",
   esports: "Personal live player-props dashboard: track where esports lines opened, how they move and how often they are picked",
   slot: "Personal live player-props dashboard: read the standard PrizePicks lines for one game time to price them against sportsbook odds",
+  pregame: "Personal live player-props dashboard: before tonight's games, read the standard PrizePicks lines for one stat to price them against sportsbook odds",
 } as const;
 
 export class PrizePicksApiError extends Error {
@@ -114,7 +115,8 @@ function toError(status: number, h: Headers, body: ErrorBody | null): PrizePicks
 
 export async function ppGet<T>(
   pathAndQuery: string,
-  opts: { task: string; auth: boolean; useEtag?: boolean },
+  /** `once`: no second try. A request whose answer got lost may have been charged, so a check on a budget asks once. */
+  opts: { task: string; auth: boolean; useEtag?: boolean; once?: boolean },
 ): Promise<{ body: T; notModified: boolean }> {
   const url = `${BASE}${pathAndQuery}`;
   const headers: Record<string, string> = {
@@ -137,7 +139,8 @@ export async function ppGet<T>(
   if (cached?.etag) headers["If-None-Match"] = cached.etag;
 
   let res: Response | null = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const tries = opts.once ? 1 : 2;
+  for (let attempt = 1; attempt <= tries; attempt += 1) {
     try {
       res = await fetch(url, {
         headers,
@@ -145,7 +148,7 @@ export async function ppGet<T>(
         signal: AbortSignal.timeout(25_000),
       });
     } catch (err) {
-      if (attempt === 1) {
+      if (attempt === tries) {
         throw new PrizePicksApiError(
           {
             code: "network",
@@ -156,7 +159,7 @@ export async function ppGet<T>(
       }
       continue;
     }
-    if (res.status !== 503 || attempt === 1) break;
+    if (res.status !== 503 || attempt === tries) break;
     await new Promise((r) => setTimeout(r, 800 + Math.random() * 800));
   }
   if (!res) throw new PrizePicksApiError({ code: "network", message: "No response" }, 0);

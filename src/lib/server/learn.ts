@@ -10,10 +10,9 @@ import {
   type Tuning,
 } from "@/lib/learn";
 import { canonStatKey } from "@/lib/research";
-import { mergeSettings, type DeskSettings } from "@/lib/settings";
 import { readJson, withLock, writeJson } from "@/lib/server/cache";
 import { extraBooksConfigured, readFinishedDay } from "@/lib/server/extra-books";
-import { readSyncedItem } from "@/lib/server/sync-store";
+import { syncedSettings } from "@/lib/server/sync-store";
 import { loadDays, saveCloses } from "@/lib/server/track";
 import { gameDay, type TrackLine } from "@/lib/track";
 
@@ -53,8 +52,7 @@ export async function readTuning(): Promise<Tuning> {
 
 /** How the desk prices: your weights, de-vig method and switches as last synced from your devices, plus what it has learned. */
 export async function priceOptions(): Promise<PriceOptions> {
-  const [item, tuning] = await Promise.all([readSyncedItem("desk.settings.v1").catch(() => null), readTuning()]);
-  const s = mergeSettings((item?.value ?? null) as Partial<DeskSettings> | null);
+  const [s, tuning] = await Promise.all([syncedSettings(), readTuning()]);
   return {
     weights: s.bookWeights,
     method: s.devigMethod,

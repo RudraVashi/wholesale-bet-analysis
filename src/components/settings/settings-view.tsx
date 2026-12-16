@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { BackupCard } from "@/components/settings/backup-card";
 import { ExtraBooksCard } from "@/components/settings/extra-books-card";
+import { PregameCard } from "@/components/settings/pregame-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
 import { useSettings, useStatus } from "@/lib/client/desk";
 import { useLimits } from "@/lib/client/limits";
+import { useHashTarget } from "@/lib/client/use-hash";
 import { useNow } from "@/lib/client/use-now";
 import { ago, ageSeconds, clock, lineFreshness, pct, signedMoney, startTime, utcDate } from "@/lib/format";
 import { entryKey, entryLabel } from "@/lib/pricing/pickem";
@@ -157,6 +159,7 @@ export function SettingsView() {
   const [cleared, setCleared] = useState<string | null>(null);
   const now = useNow(30_000);
   const set = (patch: Partial<DeskSettings>) => update(patch);
+  useHashTarget(hydrated);
 
   async function clearCache() {
     const res = await fetch("/api/status", { method: "DELETE" });
@@ -311,8 +314,9 @@ export function SettingsView() {
               <NumField label="Keep in reserve" value={settings.creditReserve} step="1" onCommit={(v) => set({ creditReserve: Math.round(v) })} />
             </div>
             <div className="text-[var(--fg-muted)]">
-              Each board page (100 priced props) costs 5 credits. Coverage and the payout table are free. Refreshes are manual and cached in{" "}
-              <code className="num">.cache/</code>; the app never polls. Free plan prices run 5–10 minutes behind.{" "}
+              Each board page (100 priced props) costs 5 credits, and 100 of a game time&apos;s lines cost 1. Coverage and the payout table are free.
+              Nothing is spent unless you press a button, apart from the check before games (below), which keeps to its own limit. Answers are
+              kept in <code className="num">.cache/</code>. Free plan prices run 5–10 minutes behind.{" "}
               <a className="link" href="https://prizepicksapi.com/pricing" target="_blank" rel="noreferrer">
                 Plans
               </a>
@@ -355,6 +359,8 @@ export function SettingsView() {
             </div>
           </CardBody>
         </Card>
+
+        <PregameCard />
 
         <ExtraBooksCard now={now} />
 

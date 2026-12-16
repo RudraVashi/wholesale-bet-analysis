@@ -40,8 +40,6 @@ function sheetRow(over: Partial<CheatRow> = {}): CheatRow {
     side: "over",
     fair: 0.62,
     books: ["fanduel", "novig", "draftkings"],
-    lastGames: 10,
-    lastHits: 7,
     ...over,
   };
 }

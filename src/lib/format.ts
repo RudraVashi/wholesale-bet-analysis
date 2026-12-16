@@ -110,6 +110,24 @@ export function dayLabel(iso: string | null | undefined): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" }).format(d);
 }
 
+const ET_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** The US Eastern date of a start time (YYYY-MM-DD): the game day it belongs to. */
+export function gameDay(iso: string): string {
+  return ET_DAY.format(new Date(iso));
+}
+
+/** Game days from one start time to a later one: 1 is the next day, whatever the hours between. */
+export const gameDaysBetween = (from: string, to: string): number => Math.round((Date.parse(gameDay(to)) - Date.parse(gameDay(from))) / 86_400_000);
+
+/** "Dec 13": the game day of a past game, by the desk time zone. */
+export function monthDay(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric" }).format(d);
+}
+
 /** Calendar date in UTC (the API's monthly reset is midnight UTC). */
 export function utcDate(iso: string | null | undefined): string {
   if (!iso) return "—";

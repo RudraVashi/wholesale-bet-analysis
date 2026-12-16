@@ -15,7 +15,7 @@ const CONCURRENCY = 4;
 export type LogsOrError = GameLogEntry[] | { error: string; retry: boolean };
 
 /** How logsFor keys its answers. */
-export const logsKey = (league: string, player: string) => `${researchLeague(league)}|${normName(player)}`;
+export const logsKey = (r: Pick<GradeRequest, "league" | "player" | "team">) => `${researchLeague(r.league)}|${normName(r.player)}|${r.team ?? ""}`;
 
 /** Game logs for every player whose game should be over: one ESPN lookup per player, however many records are waiting. */
 export async function logsFor(reqs: GradeRequest[], now = Date.now()): Promise<Map<string, LogsOrError>> {
@@ -23,7 +23,7 @@ export async function logsFor(reqs: GradeRequest[], now = Date.now()): Promise<M
   for (const r of reqs) {
     const rl = researchLeague(r.league);
     if (!rl || !readyToGrade(r, now)) continue;
-    const key = logsKey(rl, r.player);
+    const key = logsKey(r);
     const notBefore = Date.parse(r.startsAt!) + GAME_OVER_AFTER[rl];
     const prev = lookups.get(key);
     lookups.set(key, { league: rl, player: r.player, team: r.team, notBefore: Math.max(prev?.notBefore ?? 0, notBefore) });
@@ -55,5 +55,5 @@ export function gradeWith(r: GradeRequest, got: LogsOrError | undefined, now: nu
 
 export async function gradePicks(reqs: GradeRequest[], now = Date.now()): Promise<GradeOutcome[]> {
   const logs = await logsFor(reqs, now);
-  return reqs.map((r) => gradeWith(r, logs.get(logsKey(r.league, r.player)), now));
+  return reqs.map((r) => gradeWith(r, logs.get(logsKey(r)), now));
 }

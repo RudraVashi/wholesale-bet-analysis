@@ -5,6 +5,7 @@ import {
   canonTeam,
   parseStatCell,
   forSide,
+  normalizeGamelog,
   recentRate,
   researchLine,
   researchNotes,
@@ -61,6 +62,39 @@ describe("parsing and stats", () => {
   });
 });
 
+describe("ESPN game logs", () => {
+  const log = {
+    names: ["minutes", "points"],
+    events: {
+      a: { atVs: "vs", gameDate: "2026-02-20T00:30:00.000+00:00", gameResult: "W", homeTeamId: "28", awayTeamId: "2", opponent: { abbreviation: "BOS" }, eventNote: "NBA Cup - Group Play" },
+      b: { atVs: "@", gameDate: "2026-02-15T23:25:00.000+00:00", gameResult: "W", homeTeamId: "1", awayTeamId: "2", opponent: { abbreviation: "STRIPES" }, eventNote: "NBA All-Star - Round Robin" },
+      c: { atVs: "@", gameDate: "2026-02-11T00:30:00.000+00:00", gameResult: "L", homeTeamId: "9", awayTeamId: "28", opponent: { abbreviation: "GS" } },
+      d: { atVs: "vs", gameDate: "2025-10-10T00:30:00.000+00:00", gameResult: "L", homeTeamId: "28", awayTeamId: "9", opponent: { abbreviation: "GS" } },
+      e: { atVs: "@", gameDate: "2026-04-20T00:30:00.000+00:00", gameResult: "L", homeTeamId: "9", awayTeamId: "28", opponent: { abbreviation: "NY" }, eventNote: "East 1st Round - Game 1" },
+    },
+    seasonTypes: [
+      { displayName: "2025-26 Postseason", categories: [{ events: [{ eventId: "e", stats: ["38", "31"] }] }] },
+      { displayName: "2025-26 Regular Season", categories: [{ events: [{ eventId: "a", stats: ["34", "25"] }, { eventId: "b", stats: ["6", "4"] }, { eventId: "c", stats: ["33", "20"] }] }] },
+      { displayName: "2025-26 Preseason", categories: [{ events: [{ eventId: "d", stats: ["15", "8"] }] }] },
+    ],
+  };
+
+  it("keeps the games that count: no preseason, no All-Star game", () => {
+    const games = normalizeGamelog("NBA", log);
+    assert.deepEqual(games.map((g) => [g.gameId, g.opp, g.home, g.postseason, g.stats.points]), [
+      ["e", "NYK", false, true, 31],
+      ["a", "BOS", true, false, 25],
+      ["c", "GSW", false, false, 20],
+    ]);
+    assert.deepEqual([...new Set(games.map((g) => g.season))], ["2025-26"]);
+  });
+
+  it("leaves out games played for a country", () => {
+    const nhl = { ...log, names: ["goals"], events: { x: { gameDate: "2025-02-15T18:00:00Z", opponent: { abbreviation: "SWE" }, eventNote: "4 Nations Face-Off - Round Robin" }, y: { gameDate: "2025-02-22T18:00:00Z", opponent: { abbreviation: "BOS" }, eventNote: "Discover NHL Winter Classic" } }, seasonTypes: [{ displayName: "2024-25 Regular Season", categories: [{ events: [{ eventId: "x", stats: ["1"] }, { eventId: "y", stats: ["0"] }] }] }] };
+    assert.deepEqual(normalizeGamelog("NHL", nhl).map((g) => g.gameId), ["y"]);
+  });
+});
+
 describe("line research", () => {
   // This season: 10 games, points 14,12,9,15,11,8,13,10,16,7 (newest first). Last season: 20 games at 9 points.
   const pts = [14, 12, 9, 15, 11, 8, 13, 10, 16, 7];
@@ -86,6 +120,28 @@ describe("line research", () => {
     assert.equal(r.restDays, 1);
     close(r.minutes.last5, 36);
     close(r.minutes.season, 32);
+  });
+
+  it("counts rest by the calendar, not the hours", () => {
+    const last = (date: string, startsAt: string) => researchLine("NBA", "Points", 10.5, [{ ...logs[0]!, date }], null, startsAt);
+    // 9 PM Monday, then 6 PM Wednesday: 45 hours apart, with Tuesday off in between.
+    const off = last("2026-12-15T02:00:00Z", "2026-12-16T23:00:00Z");
+    assert.equal(off.restDays, 2);
+    assert.ok(!researchNotes(off, 10.5, null, "Minutes").bad.includes("Second game in two days"));
+    // 6 PM Tuesday, then 9:30 PM Wednesday: 27 hours, and back-to-back nights.
+    const tired = last("2026-12-15T23:00:00Z", "2026-12-17T02:30:00Z");
+    assert.equal(tired.restDays, 1);
+    assert.ok(researchNotes(tired, 10.5, null, "Minutes").bad.includes("Second game in two days"));
+  });
+
+  it("never counts the game a line is for, or a later one", () => {
+    const tonight = { ...logs[0]!, date: "2026-12-11T00:00:00Z", stats: { points: 50, minutes: 30 } };
+    const before = researchLine("NBA", "Points", 10.5, [tonight, ...logs], "MIL", "2026-12-11T00:00:00Z");
+    assert.deepEqual(before.last10Values, r.last10Values);
+    assert.equal(before.games, 30);
+    assert.equal(before.restDays, 1);
+    // Without a start time everything counts.
+    assert.equal(researchLine("NBA", "Points", 10.5, [tonight, ...logs], "MIL", null).games, 31);
   });
 
   it("weights recent games more and shrinks small samples", () => {

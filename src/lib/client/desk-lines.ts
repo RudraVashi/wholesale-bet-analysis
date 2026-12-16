@@ -47,7 +47,7 @@ export function useDeskLines() {
     cheat,
     lines,
     candidates: lines.candidates,
-    bars: useMemo(() => barsFrom(payouts, settings.minEdge), [payouts, settings.minEdge]),
+    bars: useMemo(() => barsFrom(payouts, settings.minEdge, settings.minEv), [payouts, settings.minEdge, settings.minEv]),
     now,
     /** Saved boards, the cheat sheet and the injury report have all answered (or failed): until then nothing is called missing. */
     ready: now > 0 && (lines.boardsReady || (!statusLoading && !status)) && (cheat.data != null || !cheat.loading) && !lines.availability.loading,

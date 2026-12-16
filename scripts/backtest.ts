@@ -13,9 +13,8 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { normalizeGamelog } from "../src/lib/server/espn";
 import { countChance, distChance, historyChance } from "../src/lib/model";
-import { statValue, supportedStat, type GameLogEntry, type ResearchLeague } from "../src/lib/research";
+import { normalizeGamelog, statValue, supportedStat, type GameLogEntry, type ResearchLeague } from "../src/lib/research";
 
 const STATS: Record<ResearchLeague, string[]> = {
   NBA: ["Points", "Rebounds", "Assists", "3-PT Made", "Pts+Rebs+Asts"],

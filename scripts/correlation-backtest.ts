@@ -21,8 +21,7 @@ import path from "node:path";
 import { blendRho, latentFromSpearman, pairKey, rankUnits, RHO_LIMIT, sharedValues, SHRINK_GAMES, spearman, type Relation } from "../src/lib/correlation";
 import { historyChance } from "../src/lib/model";
 import { bvn, normInv } from "../src/lib/mvn";
-import { normalizeGamelog } from "../src/lib/server/espn";
-import { canonStatKey, researchStats, statValue, type GameLogEntry, type ResearchLeague } from "../src/lib/research";
+import { canonStatKey, normalizeGamelog, researchStats, statValue, type GameLogEntry, type ResearchLeague } from "../src/lib/research";
 
 const LEAGUES: ResearchLeague[] = ["NBA", "NFL", "NHL"];
 /** Last season trains the pooled table; this season tests it. */

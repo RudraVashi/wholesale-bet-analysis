@@ -57,8 +57,6 @@ function cand(over: Partial<PickCandidate> & { player: string }): PickCandidate 
     source: "cheatsheet",
     rowId: null,
     adjusted: null,
-    lastGames: null,
-    lastHits: null,
     ...over,
   };
   c.propKey = propKey(c.player, c.stat, c.line);
