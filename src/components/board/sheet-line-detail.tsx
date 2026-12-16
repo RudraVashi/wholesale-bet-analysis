@@ -32,14 +32,14 @@ export function SheetLineDetail({ line, now, canLoad }: { line: BoardLine; now: 
         startsAt={r.startsAt}
         market={r.fair}
       />
-      <div className="space-y-1.5 rounded-md border border-[var(--border)] p-3 text-[12.5px]">
-        <div className="text-[12px] text-[var(--fg-muted)]">
+      <div className="space-y-1.5 rounded-lg bg-[var(--panel-2)] p-3 text-[13px]">
+        <div className="text-[13px] text-[var(--fg-muted)]">
           {books ? "Line from the free cheat sheet, priced by sportsbooks (no credits)" : "From the free cheat sheet (no credits)"}
         </div>
         {r.fair != null ? (
-          <div className="num text-[15px]">
+          <div className="num text-[16px]">
             {side} {pct(r.fair)}
-            <span className="ml-2 text-[12px] text-[var(--fg-muted)]">from {r.books.map(bookLabel).join(", ")}</span>
+            <span className="ml-2 text-[13px] text-[var(--fg-muted)]">from {r.books.map(bookLabel).join(", ")}</span>
           </div>
         ) : (
           <div className="text-[var(--fg-dim)]">No book prices this line, so there&apos;s no fair price.</div>
@@ -90,11 +90,11 @@ export function SheetLineDetail({ line, now, canLoad }: { line: BoardLine; now: 
             Last {r.lastGames} games: {r.lastHits} beat this line on {side}
           </div>
         ) : null}
-        <div className="text-[11.5px] text-[var(--fg-dim)]">
+        <div className="text-[12px] text-[var(--fg-dim)]">
           Sheet built {ago(ageSeconds(info.generatedAt, now))} · prices as of {clock(info.pricesAsOf)}
         </div>
       </div>
-      <div className="rounded-md border border-[var(--border)] p-3 text-[12px] leading-relaxed text-[var(--fg-muted)]">
+      <div className="rounded-lg bg-[var(--panel-2)] p-3 text-[13px] leading-relaxed text-[var(--fg-muted)]">
         The sheet lists top props only and prices the side the books favour, so that&apos;s the only side offered here.
         {canLoad
           ? " Load this game's start time to see every standard line, priced by the extra books."

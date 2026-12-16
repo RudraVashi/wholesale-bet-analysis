@@ -27,7 +27,7 @@ export function ResultBadge({
 }) {
   const l = LOOK[result];
   return (
-    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[12px] font-medium", className)} style={{ color: l.color }} title={title}>
+    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[13px] font-medium", className)} style={{ color: l.color }} title={title}>
       <l.Icon size={13} strokeWidth={2.5} aria-hidden />
       {l.word}
       {actual != null && result !== "open" ? <span className="num font-normal text-[var(--fg-muted)]">({fmt(actual)})</span> : null}

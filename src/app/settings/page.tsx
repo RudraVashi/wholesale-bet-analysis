@@ -1,5 +1,5 @@
-import { SettingsView } from "@/components/settings/settings-view";
+import { SettingsByView } from "@/components/layout/pages-by-view";
 
-export default function SettingsPage() {
-  return <SettingsView />;
+export default function Settings() {
+  return <SettingsByView />;
 }

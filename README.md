@@ -8,6 +8,31 @@ results by closing-line value.
 
 It is a research tool. It places nothing, and nothing here is betting advice.
 
+## Two views
+
+A switch at the top of every page picks how the desk talks to you. Each device remembers its own choice. The
+slip, results and settings behind the two are the same, so you can change over at any time.
+
+**Simple** (the default) is for deciding what to play and what to skip. It says "58 times in 100" and "for every
+$10 you'd get about $7.53 back", never EV, Kelly or de-vig:
+
+| Page | What it tells you |
+|------|-------------------|
+| **Picks** | One answer for right now: what's worth playing, or that nothing is and when to look again. Below it, every pick by game with a label (Worth playing, Check the payout, Close but skip, Skip, May not play, Can't tell) and the reason. Picks that look hot but aren't good bets are called out. |
+| **My slip** | Whether the picks are worth playing together, what they pay, how often they hit, what $10 comes back as on average, how much to put on it, and who to swap out. Builds a slip of 2 to 6 picks for you, and saves what you played so it can keep score. |
+| **Games** | How often each team should win, and the least your app has to pay for one bet, or several together, to be worth it. |
+| **Results** | Whether you're up or down, each bet, and how the desk's daily pick has done. |
+| **Look up a player** | Every pick on a player or team, and what the desk makes of each. |
+| **Goblins & demons** | How often each hits, and the least a set of them has to pay. |
+| **How it works**, **What the words mean**, **Settings** | A two-minute guide, the glossary, and the settings that matter to everyone. |
+
+**Analysis** is the full desk: every price, chance and edge, page by page below. Words with a dotted underline open
+their meaning in place.
+
+Both views read the same numbers (`src/lib/client/`), so they can't disagree: a label in Simple comes from the same
+counted chance and break-even Analysis shows (`src/lib/plain.ts`), and a word's pop-up is its glossary entry
+(`src/lib/glossary.ts`).
+
 ## How it prices
 
 1. **Fair value from the market, not from form.** For each line, every venue that
@@ -17,62 +42,89 @@ It is a research tool. It places nothing, and nothing here is betting advice.
    BetRivers 0.75) in log-odds. With three or more books, one whose price sits far from
    the rest (a book that hasn't moved, a mismatched market) keeps less of its weight the
    further out it is, and the line's detail names it. One-sided and stale prices never set
-   fair value. With the optional free keys, six more sportsbooks and Pinnacle join the
-   cheat sheet's prices (see Extra books below).
+   fair value. With the optional free keys, six sportsbooks and Pinnacle price the same
+   lines (see Extra books below). Where they do, the free cheat sheet's own chance is
+   ignored: on finished games it added nothing to theirs.
+   **Lopsided prices** (a margin over 8%: 0.5 threes, goalscorers) are read off the Less
+   side, because books pad More, the side people like to bet. On 2,238 graded props like
+   that, at margins of 16 to 25%, the usual method said 75.6% and they hit 65.3%; the Less
+   price said 63.9%.
    **Old prices don't count.** A price counts for a third of the time left before the game
-   when its book was last seen offering it, between 30 minutes and 3 hours (the rule the
-   extra books already used). A paid-page price is last seen when the page was fetched; an
-   extra-book price, when it was read. Prices past that are listed in the line's detail as
+   when its book was last seen offering it, between 30 minutes and 3 hours. A paid-page
+   price is last seen when the page was fetched; an extra-book price, when it was read. Prices past that are listed in the line's detail as
    "too old to count" and are left out of fair value and straight bets alike, so a
    6-hour-old paid page no longer sets a line's chance hours later.
-2. **Alt-line interpolation.** When no venue prices the exact PrizePicks line, fair
-   value is interpolated in log-odds between the nearest priced lines on either side.
-   It never extrapolates.
+2. **Priced at PrizePicks' number.** Books often hang another number than PrizePicks. Their
+   price still says what PrizePicks' number is worth: the desk finds the average that makes
+   it right at theirs, then reads the chance at PrizePicks' off the stat's usual spread
+   around that average. The spreads were fitted on the closing prices and final stats of 182
+   finished NBA, NFL and NHL games (Nov 26 to Dec 14, 2026). On games held back from the fit,
+   moved chances came true as priced: NBA said 62.5% and hit 61.8%, NFL 62.3% and 63.9%, NHL
+   85.3% and 87.4%. A price counts for less the further it's moved. Stats without a tested
+   spread (college, say) are read between the nearest priced numbers on either side, never
+   past them. A switch in Settings keeps the desk to prices at the exact number.
 3. **The counted chance.** PrizePicks sets standard lines near 50%, and the market agrees:
    across one day's 72 NBA standard lines its chance averaged 50.0%, give or take 1.7
-   points, while books pricing the same line sat about 1.2 points apart. So when a line
-   looks like it clears a 57.7% break-even, part of that is usually price noise, and
-   picking the best-looking lines picks the ones whose prices erred upward. Each chance
-   gets a noise estimate (how many books, how far apart, read at the line or between two
-   numbers; books copy each other, so at most four count as independent), and the desk
-   counts the expected true chance given that noise, with a heavy-tailed spread of true
-   chances around 50%. Near the break-even that takes off about half a point for a crowd
-   of books that agree and two or more for one or two that don't; a line many books put
-   far from 50% keeps most of its edge. The free cheat sheet names its books but not their
-   prices, so their spread is assumed (and measured against the extra books when they price
-   it too). Goblins and demons aren't set near 50%, so they count the market's chance. The
-   Board's edge, Pick of the Day, Best entry, same-game pairs, the slip's EV and the AI
-   analyst all judge picks by the counted chance and show it next to the market's; closing
-   line value and the Track record stay on the market's chance, since they test the market.
-4. **PrizePicks legs** are scored as the counted chance minus the per-leg break-even
+   points. So when a line looks like it clears a 57.7% break-even, part of that is usually
+   price noise, and picking the best-looking lines picks the ones whose prices erred
+   upward. Each chance gets a noise estimate (how many books, how far apart, at PrizePicks'
+   number or moved to it; books copy each other, so at most four count as independent), and
+   the desk counts the expected true chance given that noise, with a heavy-tailed spread of
+   true chances around 50%. Near the break-even that takes about a point off one book's
+   price, a quarter of a point off several that agree, and one to three points off a price
+   moved from another number. The sizes come from 13,000 closing prices on graded props;
+   lines at 57.7% or better there said 59.5% and hit 60.2%.
+   **A line only the free cheat sheet prices keeps about a quarter of its lean** from 50%:
+   58% counts as about 52%, so it can't clear a break-even on its own. The sheet lists the
+   day's best-looking props, and across 172 NBA and NFL lines the books' closing prices kept
+   23% of its lean. Goblins and demons aren't set near 50%, so their chance isn't discounted.
+   The Board's edge, Pick of the Day, Best entry, same-game pairs, the slip's EV, the AI
+   analyst and the Track record all go by the counted chance and show it next to the
+   market's; closing-line value stays on the market's.
+4. **PrizePicks behind.** Sportsbooks move a player's number, or the price on it, as news and
+   money come in, and PrizePicks' line can sit where it was for a while. The desk flags a
+   side worth 53% or more when the books hang a better number for it than PrizePicks does, or
+   the same number at a price that has moved 3 points or more toward it since they opened. In
+   the same 182 games the books' number moved a step or more on 31% of props; a line left at
+   the old number was then worth 57.7% or better 36% of the time, and those hit 64%. When
+   PrizePicks' number was read before the books' latest prices, the line says to check the
+   app first.
+5. **It learns nightly.** From 5 AM Eastern, while the desk is open, it reads the last game
+   day's closing prices and final stats (one of SportsGameOdds' 2,500 free monthly reads per
+   game, so it needs that key) and adjusts two things: each stat's spread, and how much of a
+   sheet-only chance counts. The starting values weigh as much as the games behind them, so
+   one odd night moves little. A night it misses is read later, up to a week back. The Track
+   record page shows what it has learned.
+6. **PrizePicks legs** are scored as the counted chance minus the per-leg break-even
    of the entry type you choose (official payout table: 2-pick Power 57.7%,
    6-pick Flex 54.2%). Goblin and demon payouts are unpublished, so those show a fair
    price but no edge. PrizePicks also marks many standard lines **odds-adjusted**
    (they pay differently from the table and the multiplier isn't published). Rows the
    free cheat sheet flags get an "adj. payout" marker; their edge assumes the standard
    payout, so check what the app pays.
-5. **Straight bets** at each venue are priced against a fair value that leaves that
+7. **Straight bets** at each venue are priced against a fair value that leaves that
    venue out, after exchange fees (Kalshi's `0.07 × p × (1 − p)` by default).
-6. **Entries** get exact Power/Flex EV and a multi-outcome Kelly stake. Picks from
+8. **Entries** get exact Power/Flex EV and a multi-outcome Kelly stake. Picks from
    different games are independent (Poisson-binomial); picks that share a game are
    priced with how they move together (see Same-game correlation below).
 
-## Pages
+## Analysis pages
 
 | Page | What it does |
 |------|--------------|
-| **Pick of the Day** (top of Board) | The standard line the market thinks is most likely to hit, among lines at or above the 2-pick break-even (57.7%) with two or more books agreeing and prices under an hour old. Plain-English reasons and risks, a best partner from another game, and the minimum 2-pick payout that makes the pair worth it (so odds-adjusted payouts can be judged). Standard-payout lines come first: an odds-adjusted line is picked only when no standard one qualifies. The card shows the player's history against the line (last 10, this season, last season, head-to-head, home and away) and **game context**: the player's injury-report listing (red when out or doubtful, amber when questionable), tonight's venue with both teams' home/road records, teammates and opponents out, the week's player notes, and news flags worth a second look (suspension, personal matter, illness, playing-time limit, rest, trade talk, role change). When nothing qualifies it shows a **lean** instead: the safest line two books agree on, marked as short of break-even. Each game day's first pick (and first lean) is locked into a track record; a pick replaces that day's lean if its game hasn't started. NBA, NFL and NHL picks grade themselves from ESPN box scores once the game is over (hit, miss, push, or void when the player didn't play); anything else, or a correction, you set by hand. A pick locked without a partner gets a live one from another game, flagged when it's below the bar. Lines only on the free cheat sheet can go in the slip too. When picks are scarce, a note says why: how many of the lines the books price PrizePicks has marked odds-adjusted, and how good the best standard one is. **Beat the market:** the last price the desk sees before each game is kept as the pick's close, and the track record shows how often the market moved toward the pick (an early sign of good picks that needs far fewer games than a win-loss record). When the pick's price has moved 3 points or more since the desk first saw the line that day, the card says so: toward the pick under "Why this pick", away from it under "Watch out". |
+| **Pick of the Day** (top of Board) | The standard line the market thinks is most likely to hit, among lines at or above the 2-pick break-even (57.7%) with two or more books agreeing, prices recent enough for the start time, and nobody the injury report says may miss the game. Plain-English reasons and risks, a best partner from another game, and the minimum 2-pick payout that makes the pair worth it (so odds-adjusted payouts can be judged). Standard-payout lines come first: an odds-adjusted line is picked only when no standard one qualifies. The card shows the player's history against the line (last 10, this season, last season, head-to-head, home and away) and **game context**: the player's injury-report listing (red when out or doubtful, amber when questionable), tonight's venue with both teams' home/road records, teammates and opponents out, the week's player notes, and news flags worth a second look (suspension, personal matter, illness, playing-time limit, rest, trade talk, role change). When nothing qualifies it shows a **lean** instead: the safest line two books agree on, marked as short of break-even. Each game day's first pick (and first lean) is locked into a track record once the sportsbooks' prices and the injury report have been read, since either could change it; a lean only the cheat sheet prices isn't locked. A pick replaces that day's lean if its game hasn't started. NBA, NFL and NHL picks grade themselves from ESPN box scores once the game is over (hit, miss, push, or void when the player didn't play); anything else, or a correction, you set by hand. A pick locked without a partner gets a live one from another game, flagged when it's below the bar. Lines only on the free cheat sheet can go in the slip too. When picks are scarce, a note says why: how many of the lines the books price PrizePicks has marked odds-adjusted, and how good the best standard one is. **Beat the market:** the last price the desk sees before each game is kept as the pick's close, and the track record shows how often the market moved toward the pick (an early sign of good picks that needs far fewer games than a win-loss record). When the pick's price has moved 3 points or more since the desk first saw the line that day, the card says so: toward the pick under "Why this pick", away from it under "Watch out". |
 | **AI analyst** (under Pick of the Day) | Optional. Gemini (free tier) or Claude reads the desk's numbers for today's 30 best-priced lines, plus each player's injury report, notes and venue, and gives a second opinion: ranked picks with reasons and risks, a 2-pick idea, traps, or a pass. Every pick it makes is kept and graded from box scores, so the card shows its track record against what the market expected. Off until you add a key (see below). |
 | **Game lines** | Winners, spreads and totals for NBA, NFL, NHL and college games. Winners are priced by Kalshi and Polymarket (vig removed, both venues shown); spreads and totals come from Kalshi's ladders ("wins by over 8.5", "over 226.5"), read at any line between two quoted strikes (never extrapolated), with pushes on whole-number lines. Tap picks to build a combo, type your app's line and payout (1.96x, +150, 51¢), and see the chance it all hits, the break-even payout, EV per $1, any combo boost, the weakest leg, how each price has moved since you added it, and a warning when legs share a game. **I placed this** saves it to the Ledger, where it grades itself from Kalshi's final scores. |
-| **Board** | Per league: source health (line age, price as-of time, credits), PrizePicks legs vs break-even, and +EV straight bets. **Grouped by game**, with a chip per game to show just that one: every game on the free cheat sheet is listed (top props, no credits), merged with the paid page and any game times you load into one line per prop (the newest number wins; a moved line says what it was). **Load every standard line · 1 cr** on a game reads up to 100 standard lines starting at its time, priced by the extra books (see API credits). Lines without a fair price are hidden unless you tick them in. Click a row for the player's two-season history against that line (for the side worth playing) and every price behind it. **Best entry** builds the strongest entry of your chosen type (e.g. 6-pick Flex) from every priced line (saved boards plus the free cheat sheet; two or more books, prices under an hour old, one pick per game by default; odds-adjusted lines left out unless you include them, since they pay less than the table), with its EV, chance of profit, the minimum payout that still makes it worth it when legs are odds-adjusted, and every entry type ranked. With one pick per game off, picks from the same game are priced with how they move together, and it never builds an entry with every pick on one team (PrizePicks needs two). The "legs clearing" tile filters the table to those legs. |
-| **Goblins & demons** | Every goblin (easier, pays less) and demon (harder, pays more) line from your saved boards and the cheat sheet, researched from two seasons of the player's game logs (ESPN, free): the desk's history chance (see below), last 10, this season, last season, head-to-head vs tonight's opponent, home and away, minutes or ice-time trend, rest, the same game context as Pick of the Day, plain-English reasons for and against, and a streak check against the streak study. The desk chance blends that history with the books' no-vig price for the exact line (the market counts twice as much). When no book prices the exact line but one prices another line for the same player and stat, the desk reads the market's view off that line (marked ≈) the way books price their own alternate lines: it finds the average the market implies there and applies it at the alt line with the player's own spread (counted 1.5 times history). Pick up to six and it shows the chance all hit and the smallest Power payout worth taking, since PrizePicks doesn't publish goblin and demon payouts. |
+| **Board** | Per league: source health (line age, price as-of time, credits), PrizePicks legs vs break-even, and +EV straight bets. **Grouped by game**, with a chip per game to show just that one: every game on the free cheat sheet is listed (top props, no credits), merged with the paid page and any game times you load into one line per prop (the newest number wins; a moved line says what it was). **Load every standard line · 1 cr** on a game reads up to 100 standard lines starting at its time, priced by the extra books (see API credits). Lines without a fair price are hidden unless you tick them in. Players who may not play are marked with their listing. Click a row for the player's two-season history against that line (for the side worth playing) and every price behind it. **PrizePicks behind the books** counts the lines it hasn't moved yet, with a filter to show only those. **Best entry** builds the strongest entry of your chosen type (e.g. 6-pick Flex) from every priced line (saved boards plus the free cheat sheet) with two or more books, recent prices and nobody who may sit out. Lines at the standard payout in different games come first; spots those can't fill go to odds-adjusted lines from other games, then to a second pick from a game already used, and it says so. It shows the EV, the chance of profit, who it left out and why, the minimum payout that still makes it worth it when legs are odds-adjusted, and every entry type ranked. Picks from the same game are priced with how they move together, and it never builds an entry with every pick on one team (PrizePicks needs two). The "legs clearing" tile filters the table to those legs. |
+| **Goblins & demons** | Every goblin (easier, pays less) and demon (harder, pays more) line from your saved boards and the cheat sheet, priced by the books and researched from two seasons of the player's game logs (ESPN, free): the desk's history chance (see below), last 10, this season, last season, head-to-head vs tonight's opponent, home and away, minutes or ice-time trend, rest, the same game context as Pick of the Day, plain-English reasons for and against, and a streak check against the streak study. The desk chance is the books' no-vig price for that number, or for the number they hang moved to it. When none of them is on the line, the desk reads it off another line priced for the same player and stat (marked ≈). History is shown beside it and counts only when there's no price at all (marked "history only" and listed last): on finished games, adding it to a book's price didn't make the price any better. Pick up to six and it shows the chance all hit and the smallest Power payout worth taking, since PrizePicks doesn't publish goblin and demon payouts. |
 | **Esports** | CS2, Valorant and other esports lines. No book prices esports props, so this doesn't price them: it tracks PrizePicks itself. For each line, where it opened, where it is now, how many times it moved, and the pick count PrizePicks reports (and its change over the last hour), with a summary of how many lines moved and whether the moved ones drew more picks. "Watch" flags lines drawing as many picks as the ones already moved, still at their opening number (the count doesn't say which side). Every check is kept for two weeks, so you can see how lines closed. Checks are manual: 1 credit per game with lines, nothing when there are none. |
-| **Slip** | Re-prices your legs (from saved boards or the cheat sheet), compares every entry type, shows the hit distribution and a Kelly stake. **Results:** once games start, each leg grades itself from ESPN box scores (NBA, NFL, NHL; free) with the player's number, and a Results card shows hits so far, what the entry pays as Flex or Power (voided legs shrink it the way PrizePicks does), whether it's still alive, and buttons to log the result to the ledger or clear the slip. Pregame numbers fold away once every game has started. **Payout check:** type the payout the PrizePicks app shows for the same picks as a Power play and it says whether that's worth it (and the smallest payout that is), since PrizePicks doesn't publish what odds-adjusted lines pay. **Build best N** fills it with the N most likely priced picks for any sport, one per game by default, standard-payout lines only unless you include odds-adjusted ones. **Same-game links:** picks that share a game are priced with how they move together, and a card shows each linked pair's both-hit chance next to the unrelated one. A warning shows if every pick is on one team, which PrizePicks doesn't allow. |
-| **Ledger** | Logs bets with the fair value at placement; tracks EV, CLV, actual vs expected profit, CSV export. Game-line combos saved from Game lines grade themselves (leg by leg) from Kalshi's final scores; a pushed leg is flagged so you can enter what the app actually paid. PrizePicks entries logged from the slip grade themselves too, leg by leg, from ESPN box scores. Synced between your devices. |
-| **Track record** | Every line the free cheat sheet prices is saved while the desk is open and graded from ESPN box scores after the game (NBA, NFL, NHL; free, no credits), to check the number everything else rests on: do the market's chances come true? A calibration chart and table by price band, with 95% ranges; how often lines priced at the 2-pick break-even or better hit; whether lines the market moved on keep going; whether the player's own history adds anything to the market; and breakdowns by league, side, books behind the price, payout type and stat. Filter by days, league, books and standard payout. See below. |
-| **Same-game pairs** | Pairs of picks from one game that tend to hit together, priced with how they move together. Opponents make a 2-pick Power on their own; teammates come with the likeliest pick from another game, since PrizePicks needs two teams. Each shows the both-hit chance next to the unrelated one, the payout the entry needs to be worth playing, and its EV at the standard payout. One player's stats together (Stacks) are listed apart without an EV, because PrizePicks sets their payout. Free (ESPN box scores). |
+| **Slip** | Re-prices your legs (from saved boards or the cheat sheet), compares every entry type, shows the hit distribution and a Kelly stake. **Results:** once games start, each leg grades itself from ESPN box scores (NBA, NFL, NHL; free) with the player's number, and a Results card shows hits so far, what the entry pays as Flex or Power (voided legs shrink it the way PrizePicks does: any 3-pick with one void pays as a 2-pick Power), whether it's still alive, and buttons to log the result to the ledger or clear the slip. Pregame numbers fold away once every game has started. **Payout check:** type the payout the PrizePicks app shows for the same picks as a Power play and it says whether that's worth it (and the smallest payout that is), since PrizePicks doesn't publish what odds-adjusted lines pay. **Build best N** fills it with the N likeliest picks for any sport, by the same rules as Best entry: standard payouts and different games first, then whatever it takes to fill the rest, and it says which picks went against a preference and who was left out because they may not play. **Before you play** checks the slip before you enter it: who may sit, which numbers PrizePicks moved and which chances dropped, with a swap for each (see below). Swaps, removals, Clear and Build best can be undone for 10 seconds. **Same-game links:** picks that share a game are priced with how they move together, and a card shows each linked pair's both-hit chance next to the unrelated one. A warning shows if every pick is on one team, which PrizePicks doesn't allow. |
+| **Ledger** | Logs bets with the fair value at placement; tracks EV, CLV, actual vs expected profit, CSV export. Game-line combos saved from Game lines grade themselves (leg by leg) from Kalshi's final scores; a pushed leg is flagged so you can enter what the app actually paid. PrizePicks entries logged from the slip grade themselves too, leg by leg, from ESPN box scores. Deleting a bet can be undone for 10 seconds. Synced between your devices. |
+| **Track record** | Every line the free cheat sheet prices is saved while the desk is open and graded from ESPN box scores after the game (NBA, NFL, NHL; free, no credits), to check what everything else rests on: do the desk's chances come true? A calibration chart and table by band, with 95% ranges; how often lines counted at the 2-pick break-even or better hit; whether lines the market moved on keep going; whether the books closed where the desk had them; what finished games have taught the desk; whether the player's own history adds anything to the price; and breakdowns by league, who priced the line, side, books behind it, payout type and stat. Filter by days, league, books and standard payout. See below. |
+| **Same-game pairs** | Pairs of picks from one game that tend to hit together, priced with how they move together. Opponents make a 2-pick Power on their own; teammates come with the likeliest pick from another game, since PrizePicks needs two teams. Each shows the both-hit chance next to the unrelated one, the payout the entry needs to be worth playing, and its EV at the standard payout. Pairs at the standard payout come first; ones with an odds-adjusted pick follow, to be judged by the payout they need. One player's stats together (Stacks) are listed apart without an EV, because PrizePicks sets their payout. Free (ESPN box scores). |
 | **Players** | Search anyone with a line up, across every saved board, the cheat sheet, goblins and demons, and esports. One page per player: every prop with both sides priced and add-to-slip buttons, two seasons of history against any line, their goblins and demons, and their esports lines. Free. |
-| **Guide** | A two-minute start for new users: the one number that matters, a routine, what costs credits, and honest expectations. The Board shows a dismissible pointer to it on each device's first visit. |
+| **How it works** | The Simple guide, plus the numbers behind it, what costs credits and what every page is for. The Board shows a dismissible pointer to it on each device's first visit. |
+| **What the words mean** | The glossary: every betting term the desk uses, in plain words. The same meanings pop up from dotted words on the other pages. |
 | **Calculators** | Odds converter, two-way de-vig, EV/Kelly with fees, pick'em entry pricer. |
 | **Settings** | Bankroll, Kelly multiplier, caps, de-vig method, venue weights, fees, credit reserve, cache. **Your limits:** a weekly loss limit, a daily cap on bets logged, and breaks (24 hours to 30 days); a banner on every page warns when you're close or past one, and logging more asks first. **Backup:** download everything the desk keeps in the browser as a file, or restore one (checked before anything is replaced; your current data downloads first). |
 | **Since your last visit** (top of Board) | What settled while you were away: Pick of the Day results, ledger bets with their net, and slip legs that finished. Each device keeps its own "last visit". |
@@ -117,8 +169,8 @@ Wi-Fi is set to a Private network, and use the address the script marks "try thi
 
 ## Extra books (optional, free keys)
 
-The free cheat sheet usually prices a line with one or two books. Two free APIs add more for the same
-PrizePicks lines:
+The free cheat sheet usually prices a line with one or two books, and its chances run high. Two free APIs
+price the same PrizePicks lines properly:
 
 | Source | Key | Books | Free plan |
 |--------|-----|-------|-----------|
@@ -128,14 +180,15 @@ PrizePicks lines:
 Add either key to `.env.local` and restart. Both plans stop at their limit and never charge.
 
 **How they're used.** NBA, NFL, NHL and college football props (SportsGameOdds), and NBA, NFL, NHL and
-college basketball (OddsPapi; Pinnacle rarely prices college props). Only a book's price at the exact
-PrizePicks number counts, with both sides quoted, from a game that hasn't started; names and stats are
-matched to PrizePicks' (NHL "Goals" is SportsGameOdds' `points`, "any touchdown" is over 0.5, and so on).
-Each book is de-vigged like the others and weighted by your venue weights (Pinnacle 3, DraftKings 2,
-Caesars, BetMGM and ESPN BET 1, Bovada 0.75 by default; the server uses the weights last synced from your
-devices). Books the cheat sheet already used aren't counted twice. On a standard line the side with the
-higher combined chance is shown; goblins and demons stay More. A line the free sheet doesn't price can
-be priced by the extra books alone, and then it shows their read time, not the sheet's. The Board adds
+college basketball (OddsPapi; Pinnacle rarely prices college props). A book's price counts when it quotes
+both sides and the game hasn't started; at another number than PrizePicks' it's moved there (see How it
+prices). Names and stats are matched to PrizePicks' (NHL "Goals" is SportsGameOdds' `points`, "any
+touchdown" is over 0.5, and so on). Each book is de-vigged like the others and weighted by your venue
+weights (Pinnacle 3, DraftKings 2, Caesars, BetMGM and ESPN BET 1, Bovada 0.75 by default; the server uses
+the weights last synced from your devices). When they price a cheat-sheet line they alone set its chance,
+and it shows their read time; the sheet's own chance is kept only to compare on the Track record page. A
+standard line shows the side they favour; goblins and demons stay More. One or two books putting a standard
+line past 80% usually hang a different market, so that price isn't used. The Board adds
 their quotes to its own (marked SGO or OddsPapi in a row's prices) and counts them toward fair value, but
 never offers them as straight bets, since they're read every 30 minutes to 3 hours; a book the PrizePicks
 API already quotes for the row (FanDuel) keeps the API's price.
@@ -144,19 +197,48 @@ API already quotes for the row (FanDuel) keeps the API's price.
 cheat-sheet lines for games in the next 12 hours, and only when the last read has gone stale: a read counts
 for a third of the time left before the game, between 30 minutes and 3 hours. Reads are at least 20
 minutes apart, one at a time, and paced so the month lasts: each day gets an even share of what's left,
-with a reserve (100 SportsGameOdds objects, 10 OddsPapi requests) held back. **Settings → Data: extra
+with a reserve (100 SportsGameOdds objects, 10 OddsPapi requests) held back. Up to a quarter of a day's
+SportsGameOdds share goes to the nightly lesson, one object per finished game. **Settings → Data: extra
 books** shows each source's usage (read from the source itself), when each league was read, the next
 read, and errors, and has **Read now** (skips anything read in the last 10 minutes). Reads are cached in
 `.cache/books-*.json`; clearing the API cache keeps them.
 
 **Checking they help.** Books copy each other, so seven books aren't seven opinions. The Track record
 keeps the sheet's chance and the extra books' apart for every line both priced and, once graded, compares
-them and the combined price on log loss. Market moves (Pick of the Day's note, the Track record's moved
-lines) compare the sheet's own books only, so books joining never reads as a move.
+the sheet alone, the extra books alone (the desk's price) and the two averaged on log loss. Its moved lines
+compare like with like: the extra books when the same number of them priced both readings, else the sheet's
+own books, so books joining never reads as a move.
+
+## Before you play
+
+An entry can go stale between building it and entering it. The Slip's **Before you play** card checks every
+pick against the latest free reads and says what to do:
+
+| It checks | With | Fix it | Look again |
+|-----------|------|--------|------------|
+| Is the player expected to play? | ESPN's injury report (NBA, NFL, NHL); for goalie saves, ESPN's starting goalie | Out, doubtful or on injured reserve and not due back by game day, or another goalie is confirmed | Questionable or day-to-day, or another goalie is expected |
+| Does PrizePicks still have that number? | The cheat sheet and your saved boards, whichever saw it last | It has another number now (with the chance there) | The line can't be found any more |
+| Has the chance dropped? | The same prices as everywhere else | | Down 2 points or more since you added it |
+
+Each flagged pick comes with buttons: use the new number, swap in the next-best pick (chosen the way Build
+best does, and never a worse one for a pick that can still be played), or remove it. What the desk can't
+check is listed as that, never as fine: a sport with no injury report, a goalie not confirmed yet, prices too
+old for the start time. With nothing to fix it still says when the entry loses money on average. Once the
+entry is logged only the injury news stays, and the card goes away when every game has started. **Check
+again** re-reads the cheat sheet and the injury report for free (ESPN at most every 2 minutes).
+
+**When someone doesn't play.** PrizePicks takes that pick out and pays the entry as the next size down: any
+3-pick becomes a 2-pick Power, and a 2-pick is refunded, as is an entry whose remaining picks are all on one
+team ([their rule](https://www.prizepicks.com/help-center/dnps-reboots-and-ties)). The card says what that
+would mean for your entry, and the Slip's results and the Ledger pay voided picks that way.
+
+**Everywhere else.** The same report keeps players who may sit out of Pick of the Day, Best entry, Build
+best, Same-game pairs and the AI analyst's lines, and marks them on the Board and Goblins & demons. On Dec
+15, 2026, the best 5-pick would have had a questionable player in it.
 
 ## AI analyst (optional)
 
-The **AI analyst** card under Pick of the Day sends today's 30 best-priced lines to an AI: Gemini
+The **AI analyst** card under Pick of the Day sends today's 30 best-priced lines (nobody who may sit) to an AI: Gemini
 (`gemini-3.8-flash`) or Claude (Claude Opus 5.5). It sends the desk's own numbers for each line: market
 chance, books, payout type, two seasons of history (with the home/away split), minutes, rest, the current
 streak, the streak study, and for NBA, NFL and NHL each player's **context** from ESPN: injury-report
@@ -225,7 +307,7 @@ The Free plan has 100 credits a month. One board page (100 priced props) costs 5
 coverage, the payout table and the public cheat sheet (`/prizepicks-plays-today`, used by
 Pick of the Day, read at most every 10 minutes) are free. Game lines come from Kalshi's and
 Polymarket's public market data (free, keyless, no credits; cached 3 minutes). Player game logs come
-from ESPN's public site JSON (free, keyless, unofficial; this season cached 3 hours, last season a month; grading a finished Pick of the Day refetches that player's log at most every 15 minutes). Game context (injury report, scoreboard with home/road records, player notes) also comes from ESPN: injuries and the scoreboard are cached 20 minutes per league, notes 30 minutes per player, and a copy up to 12 hours old is shown, with its time, if ESPN is down. So the desk never polls PrizePicks:
+from ESPN's public site JSON (free, keyless, unofficial; this season cached 3 hours, last season a month; grading a finished Pick of the Day refetches that player's log at most every 15 minutes). Game context (injury report, starting goalies, scoreboard with home/road records, player notes) also comes from ESPN: injuries and the scoreboard are cached 10 minutes per league (`/api/injuries` serves all three leagues at once), notes 30 minutes per player, and a copy up to 12 hours old is shown, with its time, if ESPN is down. So the desk never polls PrizePicks:
 
 - Every response is cached in `.cache/` (gitignored); page loads read the cache.
 - Refreshes are manual, reuse ETags (unchanged answers are free), and are held
@@ -242,8 +324,8 @@ time instead: `/api/v1/projections?tier=standard&start_after=…&start_before=�
 start to 15 after, so games starting together share one read) returns up to 100 standard lines for
 1 credit, held there with `max_credits=1` (a read that would cost more is refused, unbilled). Those
 rows carry no book prices, so only leagues the extra books cover can be loaded (NBA, NFL, NHL, CBB,
-CFB), and their fair price comes from those books at the exact number, once a read is recent enough
-to use. Further pages are 1 credit each (up to 5 per game time); reloading re-reads the same pages,
+CFB), and their fair price comes from those books, at PrizePicks' number or moved to it, once a read is
+recent enough to use. Further pages are 1 credit each (up to 5 per game time); reloading re-reads the same pages,
 and unchanged pages are free 304s. Loaded game times are kept until 6 hours after they start.
 The pages come in PrizePicks' own order, not game by game: the first live test (6:00 PM CT,
 Dec 14) returned 99 ORL vs PHI lines, 1 BKN vs DET and none for CHA vs TOR. So each game's header
@@ -265,7 +347,8 @@ cached in `.cache/`, predicting each game from the games before it at a main lin
 last 10) and goblin- and demon-like lines, and scores each method. On 74,000 predictions the blend
 beat the old hit count alone in every league (log loss 1.3% better in the NBA, 0.8% NHL, 0.3% NFL)
 and fixed its habit of overrating demons (lines it called 25% hit 21% of the time; now 23%). History
-is still weak evidence next to a market price, which is why the market counts more wherever there is one.
+is still weak evidence next to a market price: on 78 finished NBA games, mixing it in made the books'
+price no more accurate. So it's shown beside the price and counts only where there isn't one.
 
 ## Same-game correlation (backtested)
 
@@ -296,8 +379,8 @@ rather than assuming the standard one. `--write` rebuilds the pooled table from 
 
 ## Track record (is the market right?)
 
-Everything on the desk assumes the books' no-vig chances are honest. The Track record tests that on lines
-you could actually play. Each time the desk reads the cheat sheet (at most every 10 minutes, free), every
+Everything on the desk assumes its chances are honest. The Track record tests that on lines you could
+actually play. Each time the desk reads the cheat sheet (at most every 10 minutes, free), every
 priced NBA, NFL and NHL line is saved to `.cache/track-YYYY-MM-DD.json` with its first and last price
 before the game, how many times it was read, the books behind it and its payout type. Nothing is saved
 after a game starts, and a price the desk has already read isn't counted twice. When PrizePicks moves a
@@ -309,20 +392,24 @@ NFL 4), one ESPN lookup per player, 60 lines per request, until none are left. A
 down, say). Lines are graded as More, so a hit means the over won, and a line on the number is a push (left
 out of hit rates).
 
-What it shows, always from the side the market favoured:
+What it shows, always from the side the desk favoured and by its counted chance:
 
-- **Calibration:** lines in price bands (50–52.5%, 52.5–55% and so on), what the market said and how
-  often they hit, with a 95% range (Wilson). On the diagonal, the market is right.
-- **Priced at 57.7% or better:** the lines Pick of the Day and Best entry look for. If they hit at least
-  57.7%, a standard 2-pick Power is profitable.
+- **Calibration:** lines in bands (50–52.5%, 52.5–55% and so on), what the desk said and how often they
+  hit, with a 95% range (Wilson). On the diagonal, the desk is right.
+- **Worth playing:** lines counted at 57.7% or better, the ones Pick of the Day and Best entry look for. If
+  they hit at least that often, a standard 2-pick Power is profitable.
 - **Moved lines:** lines whose price moved 3 points or more between the first and last reading. If they hit
-  more often than their last price, late moves keep going.
+  more often than the desk said, late moves keep going.
+- **Did the books end up agreeing?** Their closing price on the same number, read with the nightly lesson,
+  next to what the desk said: for lines the sportsbooks priced and for ones only the cheat sheet did. A close
+  well below the desk's chance means the edge was never there, which shows long before results do.
+- **What finished games have taught the desk:** the days read so far, and what they changed.
+- **Sportsbooks or the cheat sheet:** on lines both priced, each alone and the two averaged, on log loss, and
+  how often the favoured side hit when they agreed and when they didn't.
 - **Player history:** when a line is graded, the desk also saves what the player's earlier games said (the
-  history model above, from games before that one). The page compares the market alone, the desk's blend
-  and history alone on log loss, and shows how often the favoured side hit when history agreed and when it
-  didn't. This tests the blend's weights on real lines, not just the backtest.
-- **Extra books:** with the optional keys, the cheat sheet's books alone, the extra books alone and both
-  together, on log loss, and how often the favoured side hit when the two agreed and when they didn't.
+  history model above, from games before that one). The page compares the price alone, the price with history
+  mixed in and history alone on log loss, and shows how often the favoured side hit when history agreed and
+  when it didn't. If history ever helps, this is where it will show.
 
 A hit rate needs a few hundred lines before it means much, which takes a couple of weeks of opening the
 desk. Clearing the API cache keeps the saved lines.

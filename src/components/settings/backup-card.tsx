@@ -66,8 +66,8 @@ export function BackupCard() {
 
   return (
     <Card>
-      <CardHeader className="text-[13px] font-medium">Backup</CardHeader>
-      <CardBody className="space-y-3 text-[12.5px]">
+      <CardHeader className="text-[16px] font-semibold">Backup</CardHeader>
+      <CardBody className="space-y-3 text-[13px]">
         <p className="text-[var(--fg-muted)]">
           Your ledger, slip, Pick of the Day record and settings live in this browser and sync through the desk on your PC. A backup file is a
           copy you keep yourself: clearing the browser or losing the PC won&apos;t take it with it.
@@ -90,7 +90,7 @@ export function BackupCard() {
               if (f) void restore(f);
             }}
           />
-          <span className="text-[11.5px] text-[var(--fg-dim)]">{last ? `Last backup ${stamp(last)}` : "No backup yet"}</span>
+          <span className="text-[12px] text-[var(--fg-dim)]">{last ? `Last backup ${stamp(last)}` : "No backup yet"}</span>
         </div>
         {msg ? (
           <p role="status" className={msg.ok ? "text-[var(--good-text)]" : "text-[var(--neg)]"}>

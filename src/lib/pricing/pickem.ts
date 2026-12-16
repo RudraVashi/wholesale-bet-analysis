@@ -37,6 +37,18 @@ export function findEntry(table: PayoutTable, key: string): PayoutEntry | undefi
   return table.entries.find((e) => entryKey(e) === key);
 }
 
+/**
+ * What an entry pays as with `left` picks still counting, after a player didn't play or a stat landed on
+ * its number: one size down for each, and a Flex that falls to 2 picks pays as a 2-pick Power. Null under
+ * 2 picks, when PrizePicks refunds it. From its help center ("DNPs, Reboots, and Ties", Oct 19 2026).
+ */
+export function entryWith(key: string, left: number): string | null {
+  const [type, picks] = key.split("-");
+  if (left >= Number(picks)) return key;
+  if (left < 2) return null;
+  return left === 2 ? "power-2" : `${type}-${left}`;
+}
+
 /** P(exactly k legs hit), k = 0..n, for independent legs (Poisson-binomial). */
 export function hitDistribution(probs: number[]): number[] {
   let dist = [1];

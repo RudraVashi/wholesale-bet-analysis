@@ -13,7 +13,7 @@ export function Card({
     <div
       id={id}
       className={cn(
-        "rounded-lg border border-[var(--border)] bg-[var(--panel)]",
+        "rounded-xl border border-transparent bg-[var(--panel)]",
         className,
       )}
     >
@@ -30,7 +30,7 @@ export function CardHeader({
   children: React.ReactNode;
 }) {
   return (
-    <div className={cn("border-b border-[var(--border)] px-4 py-3", className)}>
+    <div className={cn("border-b border-[var(--grid)] px-4 py-3.5", className)}>
       {children}
     </div>
   );

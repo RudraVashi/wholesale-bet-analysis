@@ -1,4 +1,4 @@
-import type { CheatRow, Side, Tier } from "@/lib/types";
+import { isExchange, type CheatRow, type Side, type Tier } from "@/lib/types";
 
 /**
  * The API's free public cheat sheet. Keyless, costs no credits, refreshed
@@ -29,7 +29,10 @@ export function normalizeCheatRow(r: Record<string, unknown>): CheatRow | null {
   const side = sideOf(r.side);
   const league = str(r.league);
   if (!player || !stat || line == null || !side || !league) return null;
+  const books = (str(r.books) ?? "").split("|").map((b) => b.trim()).filter(Boolean);
   const fair = num(r.fair_probability);
+  // An exchange nobody has traded on sits at exactly 50/50, which says nothing about the pick.
+  const untraded = fair === 0.5 && books.length > 0 && books.every(isExchange);
   return {
     section: str(r.section) ?? "unknown",
     adjustedPayout: typeof r.adjusted_payout === "boolean" ? r.adjusted_payout : null,
@@ -42,8 +45,8 @@ export function normalizeCheatRow(r: Record<string, unknown>): CheatRow | null {
     line,
     tier: tierOf(r.tier),
     side,
-    fair: fair != null && fair > 0 && fair < 1 ? fair : null,
-    books: (str(r.books) ?? "").split("|").map((b) => b.trim()).filter(Boolean),
+    fair: fair != null && fair > 0 && fair < 1 && !untraded ? fair : null,
+    books,
     lastGames: num(r.last_games),
     lastHits: num(r.last_hits),
   };

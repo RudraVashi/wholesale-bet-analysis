@@ -16,12 +16,15 @@ import {
   marketSummary,
   withClose,
   mergeCandidates,
+  otherSide,
   propKey,
   recordFrom,
   trackRecord,
+  usableCandidates,
   type PickCandidate,
   type PickRecord,
 } from "@/lib/pick";
+import type { InjuryLevel, InjuryNote } from "@/lib/context";
 import type { CheatRow, CheatSheet } from "@/lib/types";
 
 const close = (a: number, b: number, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
@@ -64,6 +67,16 @@ describe("pick of the day", () => {
   it("normalizes names so both sources match", () => {
     assert.equal(propKey("Nikola Jokić", "Pts+Rebs", 40.5), propKey("nikola jokic", "pts rebs", 40.5));
     assert.equal(gameKey("SAS", "BOS", SOON, "a"), gameKey("BOS", "SAS", SOON, "b"));
+  });
+
+  it("doesn't take an untraded exchange's 50/50 for a price", () => {
+    const row = (fair: number, books: string) =>
+      normalizeCheatRow({ player: "Daniss Jenkins", stat: "Steals", line: 2.5, side: "more", league: "NBA", tier: "demon", fair_probability: fair, books })!.fair;
+    assert.equal(row(0.5, "polymarket"), null);
+    assert.equal(row(0.5, "polymarket|kalshi"), null);
+    assert.equal(row(0.501, "polymarket"), 0.501);
+    assert.equal(row(0.5, "polymarket|fanduel"), 0.5);
+    assert.equal(row(0.5, ""), 0.5);
   });
 
   it("reads cheat-sheet rows and maps more/less to over/under", () => {
@@ -109,6 +122,32 @@ describe("pick of the day", () => {
     assert.equal(out.eligible, 2);
     assert.equal(out.considered, 5); // the started game is outside the window
     close(out.pick!.cushion, 0.62 - 0.57735);
+  });
+
+  it("never picks a player the injury report says may sit, or a goalie who isn't starting", () => {
+    const listed = (level: InjuryLevel): InjuryNote => ({ player: "x", team: "SAS", position: null, level, status: level, part: null, note: null, updated: null, returnDate: null });
+    const cands = [
+      cand({ player: "Questionable", fair: 0.66, injury: listed("questionable") }),
+      cand({ player: "Backup", fair: 0.65, stat: "Goalie Saves", goalie: { starter: "Someone Else", starts: false, confirmed: false } }),
+      cand({ player: "Probable", fair: 0.62, injury: listed("probable") }),
+      cand({ player: "Starter", fair: 0.6, stat: "Goalie Saves", goalie: { starter: "Starter", starts: true, confirmed: true } }),
+    ];
+    const out = choosePick(cands, OPTS);
+    assert.equal(out.pick?.player, "Probable");
+    assert.equal(out.misses.may_not_play, 2);
+    assert.deepEqual(usableCandidates(cands, OPTS).map((c) => c.player), ["Probable", "Starter"]);
+    assert.equal(usableCandidates(cands, { ...OPTS, anyHealth: true }).length, 4, "to see who was passed over");
+    const none = choosePick(cands.slice(0, 1), OPTS);
+    assert.deepEqual([none.pick, none.lean, none.nearMissReason], [null, null, "may_not_play"]);
+  });
+
+  it("reads a line's other side off the one the sheet lists", () => {
+    const o = otherSide(cand({ player: "A", side: "under", fair: 0.58, counted: 0.55, lastGames: 10, lastHits: 7 }));
+    assert.equal(o.side, "over");
+    assert.ok(o.key.endsWith("|over"));
+    close(o.fair, 0.42);
+    close(o.counted!, 0.45);
+    assert.equal(o.lastHits, null);
   });
 
   it("prefers a standard-payout line to a likelier odds-adjusted one", () => {
@@ -317,6 +356,7 @@ describe("pick of the day", () => {
     assert.equal(lockWait({ kind: "pick", basis: "books" }, ready), null);
     assert.equal(lockWait({ kind: "pick", basis: "books" }, { ...ready, loaded: false }), null);
     assert.equal(lockWait({ kind: "pick", basis: "books" }, { ...ready, booksReading: true }), "books_reading");
+    assert.equal(lockWait({ kind: "pick", basis: "books" }, { ...ready, injuriesReading: true }), "injuries_reading");
     assert.equal(lockWait({ kind: "lean", basis: "books" }, ready), null);
     assert.equal(lockWait({ kind: "lean", basis: "books" }, { ...ready, loaded: false }), "loading");
     assert.equal(lockWait({ kind: "lean", basis: "sheet" }, ready), "sheet_only");

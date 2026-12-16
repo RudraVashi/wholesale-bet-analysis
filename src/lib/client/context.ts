@@ -13,7 +13,7 @@ export interface ContextRequest {
   startsAt: string | null;
 }
 
-/** Asked-for context this session; the server caches ESPN too (injuries 20 min, news 30). */
+/** Asked-for context this session; the server caches ESPN too (injuries 10 min, news 30). */
 const memo = new Map<string, { at: number; p: Promise<PlayerContext | null> }>();
 const FRESH_MS = 10 * 60_000;
 

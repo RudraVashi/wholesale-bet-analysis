@@ -1,0 +1,153 @@
+"use client";
+
+import { X } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useMemo, useState } from "react";
+import { SinceLastVisit } from "@/components/board/since-last-visit";
+import { AnswerCard } from "@/components/simple/answer-card";
+import { GamePicks } from "@/components/simple/game-picks";
+import { Heading, LabelKey, LookUpBox, Panel } from "@/components/simple/parts";
+import { PickWords } from "@/components/simple/pick-row";
+import { UndoBar, type Undoable } from "@/components/ui/undo-bar";
+import { candidateSlipLeg } from "@/lib/client/candidates";
+import { useSlip } from "@/lib/client/desk";
+import { useDeskLines } from "@/lib/client/desk-lines";
+import { usePickOfDay } from "@/lib/client/pick-of-day";
+import { useStored } from "@/lib/client/store";
+import { countedOf, type ScoredPick } from "@/lib/pick";
+import { byGame, inHundred, judgeAll, needInHundred, scoreWords, tally, tempting, tonightCall } from "@/lib/plain";
+
+/** Kept on this device only: each device gets the welcome once. */
+const WELCOME_KEY = "desk.intro.simple.v1";
+
+/** The Simple view's home: what to play right now, what to skip, and why. */
+export function PicksView() {
+  const desk = useDeskLines();
+  const { settings, payouts, candidates, bars, now, ready, cheat, lines } = desk;
+  const slip = useSlip();
+  const [change, setChange] = useState<Undoable | null>(null);
+  const forget = useCallback(() => setChange(null), []);
+  const day = usePickOfDay({
+    cheat: cheat.data,
+    cheatLoading: cheat.loading,
+    payouts,
+    candidates,
+    boardsReady: lines.boardsReady,
+    availability: lines.availability,
+    now,
+  });
+
+  const { minEdge, minEv } = settings;
+  const call = useMemo(() => tonightCall(candidates, { now, payouts, minEdge, minEv }), [candidates, now, payouts, minEdge, minEv]);
+  const judged = useMemo(() => judgeAll(candidates, bars, now), [candidates, bars, now]);
+  const games = useMemo(() => byGame(judged), [judged]);
+  const hot = useMemo(() => tempting(judged).slice(0, 3), [judged]);
+  const inPlay = useMemo(() => new Set(call.entry?.legs.map((l) => l.c.key) ?? []), [call]);
+  const counts = tally(judged);
+  const note = [
+    `${counts.play + counts.check + counts.close + counts.skip} checked`,
+    counts.sit ? `${counts.sit} may not play` : null,
+    counts.unsure ? `${counts.unsure} too early to judge` : null,
+  ];
+
+  const fill = (picks: ScoredPick[]) => {
+    const before = slip.legs;
+    slip.fill(picks.map(candidateSlipLeg));
+    setChange({ text: `Put ${picks.length} picks on your slip.`, undo: () => slip.fill(before) });
+  };
+
+  return (
+    <div className="mx-auto grid max-w-[1120px] gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="space-y-6">
+        {ready ? <AnswerCard call={call} desk={desk} slip={slip} onFill={fill} /> : <Waiting />}
+        <Welcome />
+        <SinceLastVisit now={now} plain />
+        {ready && games.length ? (
+          <section className="space-y-3" aria-labelledby="by-game">
+            <Heading note={note.filter(Boolean).join(", ")}>
+              <span id="by-game">Every pick, by game</span>
+            </Heading>
+            <p className="max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
+              Tap a game to see its picks, and a pick to see why. Each needs to hit about {needInHundred(bars.need)} times in 100 to make money.
+            </p>
+            <div className="space-y-2.5">
+              {games.map((g) => (
+                <GamePicks key={g.key} game={g} bars={bars} slip={slip} inPlay={inPlay} />
+              ))}
+            </div>
+          </section>
+        ) : null}
+      </div>
+
+      <aside className="space-y-4" aria-label="More help">
+        <LookUpBox />
+        {ready && hot.length ? (
+          <Panel className="px-4 py-3.5">
+            <h2 className="text-[15px] font-medium text-[var(--fg)]">Don&apos;t get talked into these</h2>
+            <p className="mt-1 text-[14px] leading-relaxed text-[var(--fg-muted)]">
+              They&apos;ve hit a lot lately, and the sportsbooks know it. Their prices still don&apos;t make them good bets.
+            </p>
+            <ul className="mt-3 space-y-3">
+              {hot.map(({ c }) => (
+                <li key={c.propKey} className="text-[14px] leading-snug text-[var(--fg-muted)]">
+                  <div className="font-medium text-[var(--fg)]">{c.player}</div>
+                  <PickWords pick={c} className="block" />
+                  <div className="mt-0.5 text-[var(--fg-dim)]">
+                    Hit in {c.lastHits} of the last {c.lastGames}, but priced at {inHundred(countedOf(c), bars.need)} in 100
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ) : null}
+        <LabelKey />
+        <Panel className="px-4 py-3.5">
+          <h2 className="text-[15px] font-medium text-[var(--fg)]">How the desk is doing</h2>
+          <p className="mt-1 text-[14px] leading-relaxed text-[var(--fg-muted)]">{scoreWords(day.record, day.leanRecord)}</p>
+        </Panel>
+      </aside>
+
+      {change ? <UndoBar change={change} onClose={forget} /> : null}
+    </div>
+  );
+}
+
+/** Three lines for someone new. Dismissed for good with one tap. */
+function Welcome() {
+  const [seen, setSeen, hydrated] = useStored<boolean>(WELCOME_KEY, false);
+  if (!hydrated || seen) return null;
+  return (
+    <Panel className="relative px-4 py-4 pr-12 sm:px-6 sm:pr-14" aria-label="Welcome">
+      <h2 className="text-[16px] font-semibold text-[var(--fg)]">How this page works</h2>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-[15px] leading-relaxed text-[var(--fg-muted)] marker:text-[var(--fg-dim)]">
+        <li>The desk reads what sportsbooks charge on each PrizePicks pick and works out how often it should hit.</li>
+        <li>It tells you which picks are worth playing and which to skip. Most nights it&apos;s nearly all skips, and that saves you money.</li>
+        <li>When something is worth it, put it on your slip here, then enter the same picks in the PrizePicks app yourself.</li>
+      </ol>
+      <p className="mt-2.5 text-[14px] text-[var(--fg-muted)]">
+        Want every number behind it? Switch to Analysis at the top.{" "}
+        <Link className="link" href="/guide">
+          More on how it works
+        </Link>
+      </p>
+      <button
+        type="button"
+        onClick={() => setSeen(true)}
+        className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-lg text-[var(--fg-dim)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)]"
+        aria-label="Got it, hide this"
+      >
+        <X size={18} />
+      </button>
+    </Panel>
+  );
+}
+
+function Waiting() {
+  return (
+    <Panel className="px-4 py-5 sm:px-6" role="status">
+      <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">Checking today&apos;s picks…</h1>
+      <p className="mt-1.5 text-[15px] text-[var(--fg-muted)]">Reading prices, lines and injury reports. This takes a few seconds.</p>
+      <div className="mt-5 h-2.5 w-full animate-pulse rounded-full bg-[var(--panel-3)]" />
+    </Panel>
+  );
+}

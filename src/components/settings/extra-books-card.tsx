@@ -93,14 +93,14 @@ export function ExtraBooksCard({ now }: { now: number }) {
 
   return (
     <Card>
-      <CardHeader className="flex items-center justify-between text-[13px] font-medium">
+      <CardHeader className="flex items-center justify-between text-[16px] font-semibold">
         <span>Data: extra books</span>
         <StatusPill
           state={!health ? "unknown" : configured.length === 0 || failed ? "warn" : age == null ? "unknown" : age <= 30 * 60 ? "fresh" : age <= 3 * 3600 ? "aging" : "stale"}
           label={!health ? "Checking" : configured.length === 0 ? "No keys" : newest ? `Read ${ago(age)}` : "Not read yet"}
         />
       </CardHeader>
-      <CardBody className="space-y-3 text-[12.5px]">
+      <CardBody className="space-y-3 text-[13px]">
         <p className="text-[var(--fg-muted)]">
           Sportsbooks for the same PrizePicks lines: six US books from SportsGameOdds and Pinnacle (the sharpest book) from OddsPapi. They set the
           price of every cheat-sheet line they cover, and join the venues on loaded boards, weighted by the venue weights above. A price at another

@@ -1,5 +1,5 @@
-import { AltsView } from "@/components/research/alts-view";
+import { AltsPage } from "@/components/layout/pages-by-view";
 
-export default function AltsPage() {
-  return <AltsView />;
+export default function Alts() {
+  return <AltsPage />;
 }

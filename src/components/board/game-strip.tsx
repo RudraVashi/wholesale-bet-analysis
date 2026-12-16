@@ -31,16 +31,14 @@ export function GameChips({
 }) {
   const chip = (active: boolean) =>
     cn(
-      "flex shrink-0 flex-col items-start rounded border px-2.5 py-1 text-left text-[12.5px] leading-tight",
-      active
-        ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--fg)]"
-        : "border-[var(--border)] text-[var(--fg-muted)] hover:text-[var(--fg)]",
+      "flex shrink-0 flex-col items-start gap-0.5 rounded-lg px-3 py-1.5 text-left text-[13px] leading-tight transition-colors",
+      active ? "bg-[var(--accent)]/30 font-medium text-[var(--fg)]" : "bg-[var(--panel)] text-[var(--fg-muted)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)]",
     );
   return (
     <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Game">
       <button type="button" role="tab" aria-selected={selected === "all"} onClick={() => onSelect("all")} className={chip(selected === "all")}>
         <span>All games</span>
-        <span className="num text-[11px] text-[var(--fg-dim)]">
+        <span className="num text-[12px] text-[var(--fg-dim)]">
           {views.length} game{views.length === 1 ? "" : "s"} · {total}
         </span>
       </button>
@@ -54,7 +52,7 @@ export function GameChips({
           className={chip(selected === v.game.key)}
         >
           <span className="whitespace-nowrap">{v.game.label}</span>
-          <span className="num whitespace-nowrap text-[11px] text-[var(--fg-dim)]">
+          <span className="num whitespace-nowrap text-[12px] text-[var(--fg-dim)]">
             {v.game.started ? "Started" : startTime(v.game.startsAt)} · {v.shown.length}
             {v.clearing ? <span className="text-[var(--accent)]"> · {v.clearing} clear</span> : null}
           </span>
@@ -97,12 +95,12 @@ export function GameHeader({
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2">
       <div className="min-w-0">
-        <div className="text-[13.5px] text-[var(--fg)]">{game.label}</div>
-        <div className="num text-[11.5px] text-[var(--fg-dim)]">
+        <div className="text-[14px] text-[var(--fg)]">{game.label}</div>
+        <div className="num text-[12px] text-[var(--fg-dim)]">
           {game.started ? "Started" : `${startTime(game.startsAt)}${now && game.startsAt ? ` · in ${until(game.startsAt, now)}` : ""}`}
         </div>
       </div>
-      <div className="text-[11.5px] text-[var(--fg-muted)]">
+      <div className="text-[12px] text-[var(--fg-muted)]">
         {shown.length} shown
         {(Object.keys(counts) as (keyof typeof counts)[])
           .filter((k) => counts[k] > 0)
@@ -120,7 +118,7 @@ export function GameHeader({
           read ? (
             <>
               <span
-                className="text-[11.5px] text-[var(--fg-dim)]"
+                className="text-[12px] text-[var(--fg-dim)]"
                 title={`${read.rows.length} standard line${read.rows.length === 1 ? "" : "s"} across the games starting at ${startTime(slot.startsAt)}${read.nextCursor ? ", with more left to load" : ""}`}
               >
                 Loaded {loadedAgo} · <span className="num">{mine}</span> of this game&apos;s
@@ -154,17 +152,17 @@ export function GameHeader({
         ) : null}
       </div>
       {slot && canLoad && together.length ? (
-        <div className="basis-full text-[11.5px] text-[var(--fg-dim)]">
+        <div className="basis-full text-[12px] text-[var(--fg-dim)]">
           One load covers every game starting at {startTime(slot.startsAt)}: it also reads {together.map((g) => g.label).join(", ")}.
         </div>
       ) : null}
       {slot && canLoad && read && missed ? (
-        <div className="basis-full text-[11.5px] text-[var(--fg-muted)]">
+        <div className="basis-full text-[12px] text-[var(--fg-muted)]">
           {mine === 0 ? "None" : `Only ${mine}`} of the {read.rows.length} lines loaded for {startTime(slot.startsAt)} {mine === 1 ? "is" : "are"} this
           game&apos;s: PrizePicks sends lines in its own order, not game by game. Next 100 reads further.
         </div>
       ) : null}
-      {pricing ? <div className="basis-full text-[11.5px] text-[var(--fg-muted)]">{pricing}</div> : null}
+      {pricing ? <div className="basis-full text-[12px] text-[var(--fg-muted)]">{pricing}</div> : null}
     </div>
   );
 }

@@ -12,8 +12,9 @@ import { invLogit, logit } from "@/lib/pricing/odds";
  * 2026), each judged by the books left out of it. One book alone said 59.5% where the others
  * said 58.8%; three said 59.5% where the others said 59.2%. Results agree: lines at 57.7% or
  * better, all books in, said 59.5% and hit 60.2% (give or take 1.6) at the books' own number,
- * and said 61.9% and hit 63.2% (1.8) when moved to another one. So the discount is small: about
- * 0.8 points for one book, 0.3 for several that agree, around 1 for a price moved far.
+ * and said 61.9% and hit 63.2% (1.8) when moved to another one. So the discount is small: near the
+ * 2-pick break-even, about 1 point for one book, 0.2 to 0.4 for several that agree, and 1 to 3 for a
+ * price moved from another number.
  */
 
 /** One book's scatter around the others, log-odds (0.06 to 0.07 measured). */

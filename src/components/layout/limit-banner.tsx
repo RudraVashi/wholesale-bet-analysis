@@ -18,7 +18,7 @@ export function LimitBanner() {
     <div
       role="status"
       className={cn(
-        "mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-2.5 text-[12.5px]",
+        "mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-2.5 text-[13px]",
         warn ? "border-[var(--warn)]/50 bg-[var(--warn)]/10" : "border-[var(--border)] bg-[var(--panel)]",
       )}
     >

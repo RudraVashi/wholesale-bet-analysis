@@ -15,6 +15,7 @@ import {
   realizedProfit,
   summarize,
   type LedgerBet,
+  type LegResult,
   type PropRef,
 } from "@/lib/ledger";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
@@ -89,6 +90,24 @@ describe("pick'em entries", () => {
   });
 });
 
+describe("entries at the payout the app showed", () => {
+  const entry = (results: LegResult[]): LedgerBet => ({
+    id: "p", placedAt: "2026-12-16T00:00:00Z", kind: "pickem", venue: "prizepicks", label: "x", stake: 10, entryKey: `power-${results.length}`, allHitPays: 4.2,
+    legs: results.map((result) => ({ label: "x", fair: 0.5, result })), result: "open",
+  });
+
+  it("pays it only when every pick hits", () => {
+    assert.deepEqual(pickemOutcome(entry(["hit", "hit", "hit"]), FALLBACK_PAYOUTS), { result: "won", multiplier: 4.2 });
+    assert.equal(realizedProfit(entry(["hit", "hit", "hit"]), FALLBACK_PAYOUTS), 32);
+    assert.deepEqual(pickemOutcome(entry(["hit", "hit", "miss"]), FALLBACK_PAYOUTS), { result: "lost", multiplier: 0 });
+    assert.equal(pickemOutcome(entry(["hit", "hit", "open"]), FALLBACK_PAYOUTS).result, "open");
+  });
+
+  it("falls back to the standard table once a pick is taken out", () => {
+    assert.deepEqual(pickemOutcome(entry(["hit", "hit", "void"]), FALLBACK_PAYOUTS), { result: "won", multiplier: 3 });
+  });
+});
+
 describe("game-line combos", () => {
   const combo = (over: Partial<LedgerBet> = {}): LedgerBet =>
     straight({
@@ -149,6 +168,11 @@ describe("PrizePicks entry results", () => {
     assert.equal(r.counted, 4);
     assert.equal(r.multiplier, pays("flex", 4, 4));
     assert.deepEqual(entryPayout(["hit", "void"], "power-2", P), { result: "push", multiplier: 1, hits: 1, counted: 1 });
+    // A 3-pick Flex down to 2 picks pays as a 2-pick Power: both must hit.
+    assert.equal(entryPayout(["hit", "hit", "void"], "flex-3", P).multiplier, pays("power", 2, 2));
+    assert.equal(entryPayout(["hit", "miss", "void"], "flex-3", P).multiplier, 0);
+    // An entry played as a 2-pick Flex stays one.
+    assert.equal(entryPayout(["hit", "miss"], "flex-2", P).multiplier, pays("flex", 2, 1));
   });
 
   it("grades legs logged from the slip and leaves graded ones alone", () => {

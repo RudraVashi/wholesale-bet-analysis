@@ -1,10 +1,11 @@
 import { Suspense } from "react";
-import { PlayersView } from "@/components/players/players-view";
+import { PageSkeleton } from "@/components/layout/page-skeleton";
+import { PlayerPage } from "@/components/layout/pages-by-view";
 
-export default function PlayersPage() {
+export default function Players() {
   return (
-    <Suspense fallback={<div className="text-[13px] text-[var(--fg-dim)]">Loading players…</div>}>
-      <PlayersView />
+    <Suspense fallback={<PageSkeleton />}>
+      <PlayerPage />
     </Suspense>
   );
 }

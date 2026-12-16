@@ -39,7 +39,9 @@ export function EquityChart({ points }: { points: Point[] }) {
   }, []);
 
   const height = 240;
-  const pad = { top: 16, right: 150, bottom: 28, left: 64 };
+  // A phone has no room for names at the line ends: the legend above carries the numbers there.
+  const narrow = width < 520;
+  const pad = { top: 16, right: narrow ? 14 : 150, bottom: 28, left: narrow ? 52 : 64 };
   const data: Point[] = [{ index: 0, date: "", label: "Start", actual: 0, expected: 0 }, ...points];
   const values = data.flatMap((d) => [d.actual, d.expected]);
   const ticks = niceTicks(Math.min(0, ...values), Math.max(0, ...values));
@@ -71,27 +73,28 @@ export function EquityChart({ points }: { points: Point[] }) {
 
   return (
     <div ref={ref} className="relative">
-      <div className="mb-2 flex gap-4 text-[12px] text-[var(--fg-muted)]" aria-hidden>
+      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-[var(--fg-muted)]" aria-hidden>
         {SERIES.map((s) => (
           <span key={s.key} className="inline-flex items-center gap-1.5">
             <span className="inline-block h-0.5 w-4 rounded" style={{ background: s.color }} />
             {s.name}
+            {narrow ? <span className="num text-[var(--fg)]">{signedMoney(last[s.key])}</span> : null}
           </span>
         ))}
       </div>
-      <svg width={width} height={height} role="img" aria-label="Cumulative actual and expected profit by settled bet">
+      <svg width={width} height={height} className="block max-w-full" role="img" aria-label="Cumulative actual and expected profit by settled bet">
         {ticks.map((t) => (
           <g key={t}>
             <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? "var(--axis)" : "var(--grid)"} strokeWidth={1} />
-            <text x={pad.left - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--fg-muted)" className="num">
+            <text x={pad.left - 8} y={y(t) + 4} textAnchor="end" fontSize={12} fill="var(--fg-muted)" className="num">
               {money(t, Math.abs(yMax - yMin) < 20 ? 2 : 0)}
             </text>
           </g>
         ))}
-        <text x={pad.left} y={height - 8} fontSize={11} fill="var(--fg-muted)">
+        <text x={pad.left} y={height - 8} fontSize={12} fill="var(--fg-muted)">
           Settled bets, oldest first
         </text>
-        <text x={width - pad.right} y={height - 8} textAnchor="end" fontSize={11} fill="var(--fg-muted)" className="num">
+        <text x={width - pad.right} y={height - 8} textAnchor="end" fontSize={12} fill="var(--fg-muted)" className="num">
           {n}
         </text>
         {SERIES.map((s) => (
@@ -100,9 +103,11 @@ export function EquityChart({ points }: { points: Point[] }) {
         {SERIES.map((s, i) => (
           <g key={`end-${s.key}`}>
             <circle cx={x(n)} cy={y(last[s.key])} r={4} fill={s.color} stroke="var(--panel)" strokeWidth={2} />
-            <text x={x(n) + 10} y={endY[i]! + 4} fontSize={11.5} fill="var(--fg)" className="num">
-              {s.key === "actual" ? "Actual" : "Expected"} {signedMoney(last[s.key])}
-            </text>
+            {narrow ? null : (
+              <text x={x(n) + 10} y={endY[i]! + 4} fontSize={12} fill="var(--fg)" className="num">
+                {s.key === "actual" ? "Actual" : "Expected"} {signedMoney(last[s.key])}
+              </text>
+            )}
           </g>
         ))}
         {h ? (
@@ -125,7 +130,7 @@ export function EquityChart({ points }: { points: Point[] }) {
       </svg>
       {h ? (
         <div
-          className="pointer-events-none absolute z-10 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2.5 py-1.5 text-[11.5px] shadow-lg"
+          className="pointer-events-none absolute z-10 rounded-md border border-[var(--border)] bg-[var(--panel-2)] px-2.5 py-1.5 text-[12px] shadow-lg"
           style={{ left: Math.min(x(hover!) + 12, width - 200), top: 28 }}
         >
           <div className="text-[var(--fg-muted)]">

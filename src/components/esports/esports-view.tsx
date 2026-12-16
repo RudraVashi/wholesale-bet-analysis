@@ -4,9 +4,13 @@ import { ArrowDown, ArrowUp, Flame } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { chip } from "@/components/ui/chip";
+import { Fold } from "@/components/ui/fold";
+import { PageHead } from "@/components/ui/page-head";
 import { Select } from "@/components/ui/select";
 import { StatTile } from "@/components/ui/stat-tile";
 import { StatusPill } from "@/components/ui/status";
+import { Term } from "@/components/ui/term";
 import { useSettings } from "@/lib/client/desk";
 import { useNow } from "@/lib/client/use-now";
 import {
@@ -25,7 +29,6 @@ import {
 } from "@/lib/esports";
 import { ageSeconds, ago, clock, lineFreshness, startTime } from "@/lib/format";
 import type { EsportsPayload } from "@/lib/server/esports";
-import { cn } from "@/lib/utils";
 
 type Filter = "all" | "moved" | "still" | "watch";
 type Sort = "picks" | "picks1h" | "move" | "soon";
@@ -143,14 +146,10 @@ export function EsportsView() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-[18px] font-semibold">Esports lines</h1>
-        <p className="max-w-3xl text-[12.5px] text-[var(--fg-muted)]">
-          No book prices esports player props, so the desk can&apos;t tell you what&apos;s likely to hit. What it can watch is PrizePicks: where each line
-          opened, where it is now, and how many people are picking it. A line PrizePicks moves was usually off when it opened, and the crowd tends to find
-          those first.
-        </p>
-      </div>
+      <PageHead title="Esports lines">
+        No sportsbook prices esports props, so the desk can&apos;t say what&apos;s likely to hit. It can watch PrizePicks: where each line opened, where it is
+        now, and how many people are picking it.
+      </PageHead>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Game">
@@ -160,15 +159,10 @@ export function EsportsView() {
               role="tab"
               aria-selected={t.league === league}
               onClick={() => setPicked(t.league)}
-              className={cn(
-                "rounded border px-2.5 py-1 text-[12.5px]",
-                t.league === league
-                  ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--fg)]"
-                  : "border-[var(--border)] text-[var(--fg-muted)] hover:text-[var(--fg)]",
-              )}
+              className={chip(t.league === league)}
             >
               {ESPORTS_LABEL[t.league]}
-              <span className="num ml-1.5 text-[11px] text-[var(--fg-dim)]">{t.onBoard ?? "?"}</span>
+              <span className="num text-[12px] text-[var(--fg-dim)]">{t.onBoard ?? "?"}</span>
             </button>
           ))}
         </div>
@@ -176,14 +170,14 @@ export function EsportsView() {
           {busy ? "Checking…" : cost === 0 && data ? "Nothing to check" : `Check now · ${cost || 1} credit${cost === 1 || !cost ? "" : "s"}`}
         </Button>
         {data?.usage.creditsRemaining != null ? (
-          <span className="text-[12px] text-[var(--fg-dim)]">
+          <span className="text-[13px] text-[var(--fg-dim)]">
             <span className="num">{data.usage.creditsRemaining}</span> credits left
           </span>
         ) : null}
       </div>
 
       {err ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--warn)]/40 bg-[var(--warn)]/10 px-4 py-2.5 text-[12.5px]">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--warn)]/40 bg-[var(--warn)]/10 px-4 py-2.5 text-[13px]">
           <span>{err.message}</span>
           {err.code === "budget_guard" ? (
             <Button size="sm" variant="ghost" onClick={() => void check(true)} disabled={busy}>
@@ -192,11 +186,11 @@ export function EsportsView() {
           ) : null}
         </div>
       ) : data?.note ? (
-        <div className="text-[12px] text-[var(--fg-dim)]">{data.note}</div>
+        <div className="text-[13px] text-[var(--fg-dim)]">{data.note}</div>
       ) : null}
 
       {info?.read ? (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4 py-2.5 text-[12px]">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-[var(--panel)] px-4 py-2.5 text-[13px]">
           <StatusPill
             state={lineFreshness(asOfAge)}
             label={`PrizePicks lines ${info.read.asOf ? ago(asOfAge) : "time unknown"}`}
@@ -211,13 +205,13 @@ export function EsportsView() {
       ) : null}
 
       {!loading && !tabs.length ? (
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4 py-6 text-[13px] text-[var(--fg-muted)]">
+        <div className="rounded-xl bg-[var(--panel)] px-4 py-6 text-[14px] text-[var(--fg-muted)]">
           No esports lines on PrizePicks right now. When matches are posted they&apos;ll show up here; checking costs nothing while there are none.
         </div>
       ) : null}
 
       {league && !info?.read && !loading ? (
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4 py-6 text-[13px] text-[var(--fg-muted)]">
+        <div className="rounded-xl bg-[var(--panel)] px-4 py-6 text-[14px] text-[var(--fg-muted)]">
           {ESPORTS_LABEL[league]} has {info?.onBoard ?? "some"} lines on PrizePicks. Press Check now to start tracking them (1 credit per game with lines).
         </div>
       ) : null}
@@ -257,19 +251,19 @@ export function EsportsView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Select value={filter} onChange={(e) => setFilter(e.target.value as Filter)} className="h-8 w-auto text-[12.5px]" aria-label="Show">
+            <Select value={filter} onChange={(e) => setFilter(e.target.value as Filter)} className="h-9 w-auto md:h-8 text-[13px]" aria-label="Show">
               <option value="all">All open lines</option>
               <option value="moved">Moved since opening</option>
               <option value="still">Still at the opening line</option>
               <option value="watch">Crowd building, unmoved</option>
             </Select>
-            <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-8 w-auto text-[12.5px]" aria-label="Sort">
+            <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-9 w-auto md:h-8 text-[13px]" aria-label="Sort">
               <option value="picks">Most picked first</option>
               <option value="picks1h">Most picked in the last hour</option>
               <option value="move">Biggest move first</option>
               <option value="soon">Starting soonest</option>
             </Select>
-            <span className="text-[12px] text-[var(--fg-dim)]">{shown.length} lines</span>
+            <span className="text-[13px] text-[var(--fg-dim)]">{shown.length} lines</span>
           </div>
 
           {/* Phone: cards */}
@@ -277,13 +271,13 @@ export function EsportsView() {
             {shown.map((l) => {
               const watch = isWatch(l, rule);
               return (
-                <div key={l.id} className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2.5">
+                <div key={l.id} className="rounded-xl bg-[var(--panel)] px-3 py-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="truncate text-[14px] font-medium">
                         {l.player} <span className="font-normal text-[var(--fg-muted)]">{l.stat}</span>
                       </div>
-                      <div className="text-[11px] text-[var(--fg-dim)]">
+                      <div className="text-[12px] text-[var(--fg-dim)]">
                         {l.team ?? "?"} vs {l.opponent ?? "?"} · {startTime(l.startsAt)}
                       </div>
                     </div>
@@ -293,7 +287,7 @@ export function EsportsView() {
                       </Badge>
                     ) : null}
                   </div>
-                  <div className="mt-2 grid grid-cols-4 gap-2 text-[11px]">
+                  <div className="mt-2 grid grid-cols-4 gap-2 text-[12px]">
                     {(
                       [
                         ["Opened", <span key="o" className="num">{fmt(l.openingLine)}</span>],
@@ -304,11 +298,11 @@ export function EsportsView() {
                     ).map(([k, v]) => (
                       <div key={k}>
                         <div className="text-[var(--fg-dim)]">{k}</div>
-                        <div className="text-[13px]">{v}</div>
+                        <div className="text-[14px]">{v}</div>
                       </div>
                     ))}
                   </div>
-                  {why(l, rule) ? <div className="mt-1.5 text-[11px] text-[var(--fg-dim)]">{why(l, rule)}</div> : null}
+                  {why(l, rule) ? <div className="mt-1.5 text-[12px] text-[var(--fg-dim)]">{why(l, rule)}</div> : null}
                 </div>
               );
             })}
@@ -316,19 +310,19 @@ export function EsportsView() {
 
           {/* Desktop: table */}
           <div className="hidden overflow-x-auto rounded-lg border border-[var(--border)] md:block">
-            <table className="w-full text-[12.5px]">
-              <thead className="bg-[var(--panel-2)] text-left text-[11px] text-[var(--fg-dim)]">
+            <table className="w-full text-[13px]">
+              <thead className="bg-[var(--panel-2)] text-left text-[12px] text-[var(--fg-dim)]">
                 <tr>
                   <th className="px-3 py-2 font-medium">Player</th>
                   <th className="px-3 py-2 font-medium">Stat</th>
                   <th className="px-3 py-2 text-right font-medium">Opened</th>
                   <th className="px-3 py-2 text-right font-medium">Now</th>
                   <th className="px-3 py-2 text-right font-medium">Move</th>
-                  <th className="px-3 py-2 text-right font-medium" title="Times the API saw the line change">
-                    Moves
+                  <th className="px-3 py-2 text-right font-medium">
+                    <Term text="How many times the line has been seen to change.">Moves</Term>
                   </th>
-                  <th className="px-3 py-2 text-right font-medium" title="Pick count PrizePicks reports; what it counts is unverified">
-                    Picks
+                  <th className="px-3 py-2 text-right font-medium">
+                    <Term text="The number of picks PrizePicks reports on this line. It doesn't say exactly what it counts, or which side they're on.">Picks</Term>
                   </th>
                   <th className="px-3 py-2 text-right font-medium">Last hour</th>
                   <th className="px-3 py-2 font-medium">What it means</th>
@@ -341,7 +335,7 @@ export function EsportsView() {
                     <tr key={l.id} className="border-t border-[var(--border)] bg-[var(--panel)]">
                       <td className="px-3 py-2">
                         <div className="font-medium">{l.player}</div>
-                        <div className="text-[11px] text-[var(--fg-dim)]">
+                        <div className="text-[12px] text-[var(--fg-dim)]">
                           {l.team ?? "?"} vs {l.opponent ?? "?"} · {startTime(l.startsAt)}
                         </div>
                       </td>
@@ -354,7 +348,7 @@ export function EsportsView() {
                       <td className="num px-3 py-2 text-right text-[var(--fg-muted)]">{l.lineMoves}</td>
                       <td className="num px-3 py-2 text-right">{count(l.picks)}</td>
                       <td className="num px-3 py-2 text-right text-[var(--fg-muted)]">{l.picks1h == null ? "—" : `+${count(l.picks1h)}`}</td>
-                      <td className="px-3 py-2 text-[11.5px] text-[var(--fg-muted)]">
+                      <td className="px-3 py-2 text-[12px] text-[var(--fg-muted)]">
                         {watch ? (
                           <Badge tone="accent" className="mr-1.5">
                             <Flame size={12} aria-hidden /> Watch
@@ -372,12 +366,12 @@ export function EsportsView() {
       ) : null}
 
       {league && closed.length ? (
-        <details className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4 py-3 text-[12.5px]">
-          <summary className="cursor-pointer text-[var(--fg)]">
-            How {ESPORTS_LABEL[league]} lines closed: {closedSummary.moved} of {closedSummary.lines} moved after opening ({closedSummary.raised} raised,{" "}
-            {closedSummary.lowered} lowered)
-          </summary>
-          <p className="mt-2 max-w-3xl text-[var(--fg-muted)]">
+        <Fold
+          className="rounded-xl bg-[var(--panel)] px-4 py-2 text-[13px]"
+          label={`How ${ESPORTS_LABEL[league]} lines closed`}
+          aside={`${closedSummary.moved} of ${closedSummary.lines} moved after opening (${closedSummary.raised} raised, ${closedSummary.lowered} lowered)`}
+        >
+          <p className="max-w-3xl text-[var(--fg-muted)]">
             The last line before each match started, against where it opened, from your checks over the last two weeks. There&apos;s no free source for{" "}
             {ESPORTS_LABEL[league]} results yet, so these aren&apos;t graded; they show how much PrizePicks adjusts after opening.
           </p>
@@ -393,10 +387,10 @@ export function EsportsView() {
               </div>
             ))}
           </div>
-        </details>
+        </Fold>
       ) : null}
 
-      <div className="grid gap-3 text-[12px] leading-relaxed text-[var(--fg-muted)] md:grid-cols-3">
+      <div className="grid gap-3 text-[13px] leading-relaxed text-[var(--fg-muted)] md:grid-cols-3">
         <p>
           <span className="text-[var(--fg)]">Raised or lowered.</span> PrizePicks raises a line when More looks too easy and lowers it when Less does,
           usually after people pile on. By then the easy side is gone, so a move tells you about the opening line, not today&apos;s.

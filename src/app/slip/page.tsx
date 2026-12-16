@@ -1,5 +1,5 @@
-import { SlipView } from "@/components/slip/slip-view";
+import { SlipPage } from "@/components/layout/pages-by-view";
 
-export default function SlipPage() {
-  return <SlipView />;
+export default function Slip() {
+  return <SlipPage />;
 }

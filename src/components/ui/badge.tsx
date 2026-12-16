@@ -1,3 +1,4 @@
+import { Children, isValidElement } from "react";
 import { cn } from "@/lib/utils";
 
 export function Badge({
@@ -12,21 +13,21 @@ export function Badge({
   children: React.ReactNode;
 }) {
   const tones = {
-    default: "border-[var(--border)] text-[var(--fg-muted)] bg-[var(--panel-2)]",
-    accent: "border-[var(--accent)]/50 text-[var(--fg)] bg-[var(--accent)]/15",
-    muted: "border-transparent text-[var(--fg-dim)] bg-transparent",
+    default: "border-transparent text-[var(--fg)] bg-[var(--panel-3)]",
+    accent: "border-transparent text-[var(--fg)] bg-[var(--accent)]/25",
+    muted: "border-transparent px-0 text-[var(--fg-dim)] bg-transparent",
     outline: "border-[var(--border)] text-[var(--fg-muted)] bg-transparent",
   };
   return (
     <span
       title={title}
       className={cn(
-        "inline-flex items-center gap-1 rounded border px-1.5 py-px text-[10.5px] font-medium uppercase tracking-wide",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-px text-[12px] font-medium leading-[18px]",
         tones[tone],
         className,
       )}
     >
-      {children}
+      {Children.toArray(children).some((c) => isValidElement(c)) ? children : <span className="inline-block first-letter:uppercase">{children}</span>}
     </span>
   );
 }

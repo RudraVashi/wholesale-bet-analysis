@@ -21,6 +21,8 @@ export interface PairLeg extends CorrLeg {
   /** The chance it's judged by: the market's, less price noise (see countedOf). */
   counted?: number;
   gameKey: string;
+  /** PrizePicks marks the line odds-adjusted, so it may not pay the standard table. Null when not known. */
+  adjusted?: boolean | null;
 }
 
 export interface PairIdea<T extends PairLeg> {
@@ -75,11 +77,25 @@ export function priceIdea<T extends PairLeg>(
   };
 }
 
+/** An odds-adjusted pick is in it (the one from another game counts too), so the app may pay less than the standard table. */
+export const usesAdjusted = (i: PairIdea<PairLeg>): boolean => [i.a, i.b, i.third].some((l) => l?.adjusted === true);
+
+/** The same two players, whichever of their lines are paired. */
+const whoIn = (i: PairIdea<PairLeg>) => [normName(i.a.player), normName(i.b.player)].sort().join("+");
+
+/** Best value first; with `standardFirst`, after putting pairs with an odds-adjusted pick last: their value isn't what the app pays. */
+export const byPairValue =
+  (standardFirst: boolean) =>
+  (x: PairIdea<PairLeg>, y: PairIdea<PairLeg>): number =>
+    (standardFirst ? Number(usesAdjusted(x)) - Number(usesAdjusted(y)) : 0) || y.ev - x.ev;
+
 export interface PairOptions {
   relations?: Relation[];
   /** Only links at least this strong (the point is picks that hit together). */
   minRho?: number;
   limit?: number;
+  /** List pairs at the standard payout before any with an odds-adjusted pick. */
+  standardFirst?: boolean;
 }
 
 /**
@@ -87,6 +103,20 @@ export interface PairOptions {
  * box scores needed), best value first, one per pair of players.
  */
 export function findPairs<T extends PairLeg>(cands: T[], payouts: PayoutTable, opts: PairOptions = {}): PairIdea<T>[] {
+  const limit = opts.limit ?? 40;
+  if (!opts.standardFirst) return pairsAmong(cands, payouts, opts).slice(0, limit);
+  // Found on their own, so an odds-adjusted line never takes the place of a standard one in a pair that could do without it.
+  const standard = pairsAmong(
+    cands.filter((c) => c.adjusted !== true),
+    payouts,
+    opts,
+  );
+  const found = new Set(standard.map(whoIn));
+  const rest = pairsAmong(cands, payouts, opts).filter((i) => !found.has(whoIn(i)));
+  return [...standard, ...rest].slice(0, limit);
+}
+
+function pairsAmong<T extends PairLeg>(cands: T[], payouts: PayoutTable, opts: PairOptions): PairIdea<T>[] {
   const relations = opts.relations ?? ["opponents", "teammates"];
   const minRho = opts.minRho ?? 0.03;
   const usable = cands.filter((c) => {
@@ -121,11 +151,11 @@ export function findPairs<T extends PairLeg>(cands: T[], payouts: PayoutTable, o
         if (rho < minRho) continue;
         const idea = priceIdea(a, b, relation, rho, relation === "opponents" ? null : thirdFor(a, b), payouts);
         if (!idea) continue;
-        const who = [normName(a.player), normName(b.player)].sort().join("+");
+        const who = whoIn(idea);
         const prev = best.get(who);
         if (!prev || idea.ev > prev.ev) best.set(who, idea);
       }
     }
   }
-  return [...best.values()].sort((x, y) => y.ev - x.ev).slice(0, opts.limit ?? 40);
+  return [...best.values()].sort(byPairValue(false));
 }

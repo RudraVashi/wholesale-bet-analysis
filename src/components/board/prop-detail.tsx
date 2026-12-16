@@ -4,6 +4,7 @@ import { PlayerHistory } from "@/components/research/player-history";
 import { behindOf, behindStory } from "@/lib/behind";
 import { Badge } from "@/components/ui/badge";
 import { EdgeBar } from "@/components/ui/edge-bar";
+import { Term } from "@/components/ui/term";
 import { ago, ageSeconds, american, americanFromDecimal, clock, pct, signedPct } from "@/lib/format";
 import { dedupeQuotes } from "@/lib/pricing/fair";
 import { isCurrent } from "@/lib/pricing/fresh";
@@ -49,7 +50,7 @@ export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow;
         market={fair ? (side === "over" ? fair.over : fair.under) : null}
       />
       <div className="overflow-x-auto">
-        <div className="mb-2 text-[12px] text-[var(--fg-muted)]">
+        <div className="mb-2 text-[13px] text-[var(--fg-muted)]">
           Every matched price. EV uses a fair value built <em>without</em> that venue (leave-one-out), after fees. Prices marked SGO or
           OddsPapi come from the extra books: they count toward fair value but get no EV, since they&apos;re read every 30 minutes to 3 hours.
           A price its book was last seen offering too long ago for this game (a third of the time left, between 30 minutes and 3 hours) doesn&apos;t
@@ -61,10 +62,18 @@ export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow;
               <th>Venue</th>
               <th>Side</th>
               <th className="r">Line</th>
-              <th className="r">Quoted</th>
-              <th className="r">All-in</th>
-              <th className="r">Fair</th>
-              <th className="r">EV</th>
+              <th className="r">
+                <Term id="odds">Odds</Term>
+              </th>
+              <th className="r">
+                <Term text="The odds once the venue's fees are taken out.">After fees</Term>
+              </th>
+              <th className="r">
+                <Term id="fair">Fair</Term>
+              </th>
+              <th className="r">
+                <Term id="ev">EV</Term>
+              </th>
               <th>Price set</th>
             </tr>
           </thead>
@@ -75,9 +84,9 @@ export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow;
                 <tr key={`${q.book}-${q.side}-${q.line}`}>
                   <td>
                     {bookLabel(q.book)}
-                    {isExchange(q.book) ? <span className="ml-1 text-[10.5px] text-[var(--fg-dim)]">exch</span> : null}
+                    {isExchange(q.book) ? <span className="ml-1 text-[12px] text-[var(--fg-dim)]">exch</span> : null}
                     {q.via ? (
-                      <span className="ml-1 text-[10.5px] text-[var(--fg-dim)]" title={`Read from ${SOURCE_LABEL[q.via]}`}>
+                      <span className="ml-1 text-[12px] text-[var(--fg-dim)]" title={`Read from ${SOURCE_LABEL[q.via]}`}>
                         {q.via === "sgo" ? "SGO" : "OddsPapi"}
                       </span>
                     ) : null}
@@ -85,7 +94,7 @@ export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow;
                   <td>{q.side === "over" ? "Over" : "Under"}</td>
                   <td className="r num">
                     {q.line}
-                    {q.line === row.line ? <span className="ml-1 text-[10px] text-[var(--fg-dim)]">PP</span> : null}
+                    {q.line === row.line ? <span className="ml-1 text-[12px] text-[var(--fg-dim)]">PP</span> : null}
                   </td>
                   <td className="r num">
                     {q.contract != null ? `${(q.contract * 100).toFixed(1)}¢` : american(q.american)}
@@ -100,7 +109,7 @@ export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow;
                     )}
                   </td>
                   <td
-                    className="text-[11.5px] text-[var(--fg-muted)]"
+                    className="text-[12px] text-[var(--fg-muted)]"
                     title={q.confirmedAt ? `Set ${clock(q.observedAt)} · last seen ${clock(q.confirmedAt)}` : `Set ${clock(q.observedAt)}`}
                   >
                     {q.stale ? <span className="text-[var(--fg)]">stale · </span> : null}
@@ -121,12 +130,12 @@ export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow;
         </table>
       </div>
 
-      <div className="space-y-3 text-[12.5px]">
-        <div className="rounded-md border border-[var(--border)] p-3">
-          <div className="mb-1 text-[12px] text-[var(--fg-muted)]">Fair value at {row.line}</div>
+      <div className="space-y-3 text-[13px]">
+        <div className="rounded-lg bg-[var(--panel-2)] p-3">
+          <div className="mb-1 text-[13px] text-[var(--fg-muted)]">Fair value at {row.line}</div>
           {fair ? (
             <>
-              <div className="num text-[15px]">
+              <div className="num text-[16px]">
                 Over {pct(fair.over)} · Under {pct(fair.under)}
               </div>
               <div className="mt-1 flex flex-wrap gap-1">
@@ -183,31 +192,31 @@ export function PropDetail({ priced, now, loaded = false }: { priced: PricedRow;
           )}
         </div>
         {loaded ? (
-          <div className="rounded-md border border-[var(--border)] p-3 text-[var(--fg-muted)]">
-            <div className="mb-1 text-[12px]">Loaded by game time</div>
+          <div className="rounded-lg bg-[var(--panel-2)] p-3 text-[var(--fg-muted)]">
+            <div className="mb-1 text-[13px]">Loaded by game time</div>
             <div>
               PrizePicks&apos; line came without book prices (1 credit per 100 lines); every price here is an extra
               book&apos;s, read every 30 minutes to 3 hours.
             </div>
-            <div className="mt-2 text-[11.5px]">
+            <div className="mt-2 text-[12px]">
               Line observed {ago(ageSeconds(row.observedAt, now))} · {row.id}
             </div>
           </div>
         ) : (
-        <div className="rounded-md border border-[var(--border)] p-3 text-[var(--fg-muted)]">
-          <div className="mb-1 text-[12px]">API cross-check</div>
+        <div className="rounded-lg bg-[var(--panel-2)] p-3 text-[var(--fg-muted)]">
+          <div className="mb-1 text-[13px]">API cross-check</div>
           <div className="num">
             Consensus no-vig:{" "}
             {row.api.noVig ? `${pct(row.api.noVig.over)} over (${row.api.noVig.books ?? "?"} books)` : "—"}
           </div>
           <div className="num">Novig mid: {row.api.novigFair ? `${pct(row.api.novigFair.over)} over` : "—"}</div>
-          <div className="mt-2 text-[11.5px]">
+          <div className="mt-2 text-[12px]">
             Line observed {ago(ageSeconds(row.observedAt, now))} · {row.id}
           </div>
         </div>
         )}
         {row.tier !== "standard" ? (
-          <div className="rounded-md border border-[var(--border)] p-3 text-[var(--fg-muted)]">
+          <div className="rounded-lg bg-[var(--panel-2)] p-3 text-[var(--fg-muted)]">
             {row.tier === "unknown" ? "Tier unknown" : `${row.tier[0]!.toUpperCase()}${row.tier.slice(1)} line`}: PrizePicks
             does not publish this payout multiplier, so no edge is computed. Compare the fair price with the multiplier
             shown in the app before playing it.

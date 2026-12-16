@@ -64,9 +64,19 @@ export function useSlip() {
     [setLegs],
   );
   const remove = useCallback((id: string) => setLegs((prev) => prev.filter((l) => l.id !== id)), [setLegs]);
+  /** Puts a pick in another's place. If the new one's line is on the slip already, that copy makes way. */
+  const replace = useCallback(
+    (id: string, leg: SlipLeg) =>
+      setLegs((prev) =>
+        prev.some((l) => l.id === id) ? prev.filter((l) => l.id === id || l.rowId !== leg.rowId).map((l) => (l.id === id ? leg : l)) : prev,
+      ),
+    [setLegs],
+  );
+  /** Puts a whole slip in place of this one. */
+  const fill = useCallback((next: SlipLeg[]) => setLegs(next.slice(0, MAX_LEGS)), [setLegs]);
   const clear = useCallback(() => setLegs([]), [setLegs]);
   const has = useCallback((id: string) => legs.some((l) => l.id === id), [legs]);
-  return { legs, add, remove, clear, has, hydrated };
+  return { legs, add, remove, replace, fill, clear, has, hydrated };
 }
 
 export function useLedger() {
@@ -78,8 +88,10 @@ export function useLedger() {
     [setBets],
   );
   const remove = useCallback((id: string) => setBets((prev) => prev.filter((b) => b.id !== id)), [setBets]);
+  /** Puts a removed bet back where it was. */
+  const putBack = useCallback((bet: LedgerBet, at: number) => setBets((prev) => [...prev.slice(0, at), bet, ...prev.slice(at)]), [setBets]);
   const replaceAll = useCallback((next: LedgerBet[]) => setBets(next), [setBets]);
-  return { bets, add, update, remove, replaceAll, hydrated };
+  return { bets, add, update, remove, putBack, replaceAll, hydrated };
 }
 
 /** Status (credits, coverage, payout table). Free to load. */

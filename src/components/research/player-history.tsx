@@ -67,8 +67,8 @@ export const hitText = (h: Pick<HitCount, "hits" | "n" | "pushes">) => (h.n - h.
 function Stat({ label, children, strong }: { label: string; children: React.ReactNode; strong?: boolean }) {
   return (
     <div className="min-w-0">
-      <div className={cn("text-[10.5px] uppercase tracking-wide", strong ? "text-[var(--accent)]" : "text-[var(--fg-dim)]")}>{label}</div>
-      <div className="num text-[13px] text-[var(--fg)]">{children}</div>
+      <div className={cn("text-[12px]", strong ? "text-[var(--accent)]" : "text-[var(--fg-dim)]")}>{label}</div>
+      <div className="num text-[14px] text-[var(--fg)]">{children}</div>
     </div>
   );
 }
@@ -87,9 +87,9 @@ const heading = (list: InjuryNote[]) => (list.every((i) => i.level === "out") ? 
  * second look, and where tonight's game is. From ESPN; missing pieces say so.
  */
 export function GameContext({ ctx, className }: { ctx: PlayerContext | null | undefined; className?: string }) {
-  if (ctx === undefined) return <div className={cn("text-[11.5px] text-[var(--fg-dim)]", className)}>Checking the injury report and news…</div>;
+  if (ctx === undefined) return <div className={cn("text-[12px] text-[var(--fg-dim)]", className)}>Checking the injury report and news…</div>;
   if (ctx === null) {
-    return <div className={cn("text-[11.5px] text-[var(--fg-dim)]", className)}>Injury report and news unavailable right now: check them before you play.</div>;
+    return <div className={cn("text-[12px] text-[var(--fg-dim)]", className)}>Injury report and news unavailable right now: check them before you play.</div>;
   }
   const inj = ctx.injury;
   const serious = inj != null && ["out", "ir", "doubtful"].includes(inj.level);
@@ -109,7 +109,7 @@ export function GameContext({ ctx, className }: { ctx: PlayerContext | null | un
   const oppWhere = ctx.venue === "home" ? "road" : ctx.venue === "away" ? "home" : null;
   const records = [rec(team, ctx.teamRecord, myWhere), rec(opp, ctx.oppRecord, oppWhere)].filter(Boolean);
   return (
-    <div className={cn("space-y-1 text-[12px] text-[var(--fg-muted)]", className)}>
+    <div className={cn("space-y-1 text-[13px] text-[var(--fg-muted)]", className)}>
       {inj ? (
         <div
           role="status"
@@ -135,11 +135,11 @@ export function GameContext({ ctx, className }: { ctx: PlayerContext | null | un
         <div className="text-[var(--warn)]">News to check: {ctx.flags.join(", ")}</div>
       ) : null}
       {ctx.news.slice(0, 2).map((n) => (
-        <div key={n.at + n.headline} className="text-[11.5px]">
+        <div key={n.at + n.headline} className="text-[12px]">
           <span className="text-[var(--fg-dim)]">{dayLabel(n.at)}:</span> {n.headline}
         </div>
       ))}
-      <div className="text-[11px] text-[var(--fg-dim)]">
+      <div className="text-[12px] text-[var(--fg-dim)]">
         Injuries, news and records: ESPN
         {ctx.asOf.injuries ? `, read ${stamp(ctx.asOf.injuries)}` : ""}. A listing can change right up to tip-off.
       </div>
@@ -183,14 +183,14 @@ export function PlayerHistory({
   const study = useStreakStudy(rl != null);
   const word = side === "over" ? "More" : "Less";
   const head = (
-    <div className="mb-2 text-[12px] text-[var(--fg-muted)]">
+    <div className="mb-2 text-[13px] text-[var(--fg-muted)]">
       Player history · {word} {line} {stat}
     </div>
   );
   if (!rl) return null;
   if (!logs) {
     return (
-      <div className={cn("rounded-md border border-[var(--border)] p-3 text-[12.5px]", className)}>
+      <div className={cn("rounded-lg bg-[var(--panel-2)] p-3 text-[13px]", className)}>
         {head}
         <GameContext ctx={ctx} className="mb-2" />
         <div className="text-[var(--fg-dim)]">Reading two seasons of game logs…</div>
@@ -199,7 +199,7 @@ export function PlayerHistory({
   }
   if ("error" in logs) {
     return (
-      <div className={cn("rounded-md border border-[var(--border)] p-3 text-[12.5px]", className)}>
+      <div className={cn("rounded-lg bg-[var(--panel-2)] p-3 text-[13px]", className)}>
         {head}
         <GameContext ctx={ctx} className="mb-2" />
         <div className="text-[var(--fg-dim)]">{logs.error}. History isn&apos;t available for this player.</div>
@@ -209,7 +209,7 @@ export function PlayerHistory({
   const r = forSide(researchLine(rl, stat, line, logs.logs, opponent, startsAt), side);
   if (!r.supported) {
     return (
-      <div className={cn("rounded-md border border-[var(--border)] p-3 text-[12.5px]", className)}>
+      <div className={cn("rounded-lg bg-[var(--panel-2)] p-3 text-[13px]", className)}>
         {head}
         <GameContext ctx={ctx} className="mb-2" />
         <div className="text-[var(--fg-dim)]">ESPN&apos;s game logs don&apos;t have {stat}.</div>
@@ -225,13 +225,13 @@ export function PlayerHistory({
   const { good, bad } = notes;
   const last10 = recentRate(r.last10);
   return (
-    <div className={cn("rounded-md border border-[var(--border)] p-3 text-[12.5px]", className)}>
+    <div className={cn("rounded-lg bg-[var(--panel-2)] p-3 text-[13px]", className)}>
       {head}
       <GameContext ctx={ctx} className="mb-2.5" />
       <div className="grid grid-cols-4 gap-x-3 gap-y-2 sm:grid-cols-8">
         <Stat label="Last 10">
           {last10.decided ? `${last10.hits}/${last10.decided}` : "—"}
-          {last10.ties ? <span className="block text-[10.5px] leading-tight text-[var(--fg-dim)]">{last10.ties} tied</span> : null}
+          {last10.ties ? <span className="block text-[12px] leading-tight text-[var(--fg-dim)]">{last10.ties} tied</span> : null}
         </Stat>
         <Stat label={r.thisSeason.label ?? "This season"}>{hitText(r.thisSeason)}</Stat>
         <Stat label={r.lastSeason.label ?? "Last season"}>{hitText(r.lastSeason)}</Stat>
@@ -247,10 +247,10 @@ export function PlayerHistory({
       </div>
       <div className="mt-2 flex items-center gap-2">
         <Strip marks={r.last10} values={r.last10Values} />
-        <span className="num text-[11px] text-[var(--fg-dim)]">{[...r.last10Values].reverse().join(" · ")}</span>
+        <span className="num text-[12px] text-[var(--fg-dim)]">{[...r.last10Values].reverse().join(" · ")}</span>
       </div>
       {good.length || bad.length || run ? (
-        <ul className="mt-2 space-y-0.5 text-[12px] text-[var(--fg-muted)]">
+        <ul className="mt-2 space-y-0.5 text-[13px] text-[var(--fg-muted)]">
           {good.slice(0, 3).map((s) => (
             <li key={s}>+ {s}</li>
           ))}
@@ -260,7 +260,7 @@ export function PlayerHistory({
           {run ? <StreakCheck study={study} league={rl} run={run} played={side} /> : null}
         </ul>
       ) : null}
-      <div className="mt-2 text-[11px] text-[var(--fg-dim)]">
+      <div className="mt-2 text-[12px] text-[var(--fg-dim)]">
         {r.games} games from ESPN ({logs.seasons.join(", ")}). History is evidence, not a price: it can&apos;t see injuries or role changes.
       </div>
     </div>

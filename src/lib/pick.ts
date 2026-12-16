@@ -1,8 +1,13 @@
+import { mayNotPlay, type GoalieCheck } from "@/lib/availability";
+import type { InjuryNote } from "@/lib/context";
 import { dayKey } from "@/lib/format";
+import { normName } from "@/lib/names";
 import { ageShare, isCurrent } from "@/lib/pricing/fresh";
 import { fairAsOf, type PricedRow } from "@/lib/pricing/price-row";
 import { SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
 import type { CheatSheet, OpenedPrice, Side } from "@/lib/types";
+
+export { normName };
 
 /**
  * Pick of the Day: the single standard PrizePicks line most likely to hit, among
@@ -10,8 +15,8 @@ import type { CheatSheet, OpenedPrice, Side } from "@/lib/types";
  * prices that still count for the game. Lines are judged by their counted chance: the
  * sportsbooks', discounted for how noisy their prices are (see pricing/trust), so a line
  * one book prices high doesn't beat one six books agree on. A line only the cheat sheet
- * prices keeps about a quarter of its lean, so it never gets there on its own. Some days
- * nothing qualifies; then the card shows a "lean": the safest line, clearly marked as short
+ * prices keeps about a quarter of its lean, so it never gets there on its own. Nobody the
+ * injury report says may miss the game is picked. Some days nothing qualifies; then the card shows a "lean": the safest line, clearly marked as short
  * of break-even, so there is still something to track.
  */
 
@@ -62,21 +67,33 @@ export interface PickCandidate {
   open?: { fair: number; at: string; to?: number } | null;
   /** Cheat-sheet lines the books price: the sheet's own chance of this side, only to compare. */
   sheetFair?: number | null;
+  /** The player's listing on ESPN's injury report, when they have one. */
+  injury?: InjuryNote | null;
+  /** A goalie's stats: who ESPN has in goal for the team, when it says. */
+  goalie?: GoalieCheck | null;
 }
 
 export type PriceBasis = "books" | "sheet";
 
+/** The same line's other side: the cheat sheet lists only the one it leans to, and the two chances add to 1. */
+export function otherSide(c: PickCandidate): PickCandidate {
+  const side = c.side === "over" ? "under" : "over";
+  return {
+    ...c,
+    key: `${c.propKey}|${side}`,
+    side,
+    fair: 1 - c.fair,
+    counted: c.counted != null ? 1 - c.counted : undefined,
+    // Recent results and first prices were for the side it listed; whole-number lines can tie, so they don't turn over.
+    lastGames: null,
+    lastHits: null,
+    open: null,
+    sheetFair: c.sheetFair != null ? 1 - c.sheetFair : c.sheetFair,
+  };
+}
+
 /** The chance a line is chosen and judged by: its counted chance, or the market's where there's none. */
 export const countedOf = (c: { fair: number; counted?: number | null }): number => c.counted ?? c.fair;
-
-export function normName(s: string): string {
-  return s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
 
 export function propKey(player: string, stat: string, line: number): string {
   return `${normName(player)}|${normName(stat)}|${line}`;
@@ -267,6 +284,8 @@ export interface PickOptions {
   pairMultiplier: number;
   minBooks?: number;
   horizonHours?: number;
+  /** Keep players who may not play, to see who was passed over. */
+  anyHealth?: boolean;
 }
 
 export interface ScoredPick extends PickCandidate {
@@ -293,6 +312,8 @@ export type MissReason =
   | "price_time_unknown"
   /** The books hang another number, and PrizePicks' was last seen too long ago to say it still has this one. */
   | "old_line"
+  /** The injury report says the player may miss the game, or another goalie starts. */
+  | "may_not_play"
   | "below_threshold";
 
 export interface PickOutcome {
@@ -326,7 +347,7 @@ export function confidenceOf(books: number, cushion: number, age: number | null)
 /** Sportsbooks behind a chance, for confidence: none when only the cheat sheet prices it. */
 export const booksBehind = (c: Pick<PickCandidate, "basis" | "books">): number => (c.basis === "sheet" ? 0 : c.books.length);
 
-/** Lines that pass every check except the bar: two or more books, recent prices, starting in the window. Most likely first. */
+/** Lines that pass every check except the bar: two or more books, recent prices, starting in the window, nobody who may not play. Most likely first. */
 export function usableCandidates(candidates: PickCandidate[], opts: PickOptions): ScoredPick[] {
   const out = choosePickInternals(candidates, opts);
   return out.scored.filter((c) => {
@@ -335,15 +356,27 @@ export function usableCandidates(candidates: PickCandidate[], opts: PickOptions)
   });
 }
 
-function choosePickInternals(candidates: PickCandidate[], opts: PickOptions) {
-  const minBooks = opts.minBooks ?? PICK_DEFAULTS.minBooks;
-  const horizonMs = (opts.horizonHours ?? PICK_DEFAULTS.horizonHours) * 3600_000;
+/** Starts after now and inside the window. */
+export function inWindow(c: Pick<PickCandidate, "startsAt">, opts: Pick<PickOptions, "now" | "horizonHours">): boolean {
+  const start = Date.parse(c.startsAt ?? "");
+  return Number.isFinite(start) && start > opts.now && start <= opts.now + (opts.horizonHours ?? PICK_DEFAULTS.horizonHours) * 3600_000;
+}
 
+/** The first check a line fails, or null when it passes them all. */
+export function missReason(c: PickCandidate, opts: Omit<PickOptions, "pairMultiplier">): MissReason | null {
+  if (c.books.length < (opts.minBooks ?? PICK_DEFAULTS.minBooks)) return c.books.length === 0 ? "no_books" : "one_book";
+  if (!Number.isFinite(Date.parse(c.pricesAsOf ?? ""))) return "price_time_unknown";
+  const fresh = { now: opts.now, startsAt: c.startsAt };
+  if (!isCurrent(c.pricesAsOf, fresh)) return "stale_prices";
+  if (c.number != null && c.number !== c.line && (!c.lineAsOf || !isCurrent(c.lineAsOf, fresh))) return "old_line";
+  if (!opts.anyHealth && mayNotPlay(c)) return "may_not_play";
+  if (countedOf(c) < opts.threshold) return "below_threshold";
+  return null;
+}
+
+function choosePickInternals(candidates: PickCandidate[], opts: PickOptions) {
   const scored: ScoredPick[] = candidates
-    .filter((c) => {
-      const start = Date.parse(c.startsAt ?? "");
-      return Number.isFinite(start) && start > opts.now && start <= opts.now + horizonMs;
-    })
+    .filter((c) => inWindow(c, opts))
     .map((c) => {
       const t = Date.parse(c.pricesAsOf ?? "");
       const priceAgeSec = Number.isFinite(t) ? Math.max(0, Math.round((opts.now - t) / 1000)) : null;
@@ -361,16 +394,7 @@ function choosePickInternals(candidates: PickCandidate[], opts: PickOptions) {
         time(a.startsAt) - time(b.startsAt),
     );
 
-  const failure = (c: ScoredPick): MissReason | null => {
-    if (c.books.length < minBooks) return c.books.length === 0 ? "no_books" : "one_book";
-    if (c.priceAgeSec == null) return "price_time_unknown";
-    const fresh = { now: opts.now, startsAt: c.startsAt };
-    if (!isCurrent(c.pricesAsOf, fresh)) return "stale_prices";
-    if (c.number != null && c.number !== c.line && (!c.lineAsOf || !isCurrent(c.lineAsOf, fresh))) return "old_line";
-    if (countedOf(c) < opts.threshold) return "below_threshold";
-    return null;
-  };
-  return { scored, failure };
+  return { scored, failure: (c: ScoredPick) => missReason(c, opts) };
 }
 
 export function choosePick(candidates: PickCandidate[], opts: PickOptions): PickOutcome {
@@ -382,6 +406,7 @@ export function choosePick(candidates: PickCandidate[], opts: PickOptions): Pick
     stale_prices: 0,
     price_time_unknown: 0,
     old_line: 0,
+    may_not_play: 0,
     below_threshold: 0,
   };
   const reasons = new Map<ScoredPick, MissReason | null>();
@@ -557,18 +582,21 @@ export interface LockState {
   /** Sportsbook prices are set up, and being read right now. */
   booksOn: boolean;
   booksReading: boolean;
+  /** The injury report's first answer is still on its way. */
+  injuriesReading?: boolean;
 }
 
-export type LockWait = "loading" | "books_reading" | "sheet_only";
+export type LockWait = "loading" | "books_reading" | "injuries_reading" | "sheet_only";
 
 /**
  * What a pick or lean has to wait for before it's locked, or null when it can be. Both wait for
- * the sportsbooks to finish being read: their new prices could change it seconds later. A lean
+ * the sportsbooks and the injury report to finish being read: either could change it seconds later. A lean
  * also waits for every source, since it's only the best line once they're all in, and one
  * only the cheat sheet prices isn't locked while the sportsbooks may still price a better one.
  */
 export function lockWait(rec: Pick<PickRecord, "kind" | "basis">, s: LockState): LockWait | null {
   if (s.booksReading) return "books_reading";
+  if (s.injuriesReading) return "injuries_reading";
   if (kindOf(rec) === "pick") return null;
   if (!s.loaded) return "loading";
   return s.booksOn && rec.basis === "sheet" ? "sheet_only" : null;
