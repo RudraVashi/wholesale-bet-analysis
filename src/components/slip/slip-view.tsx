@@ -203,6 +203,7 @@ export function SlipView() {
       );
     }
     if (line.moved) return <StatusPill state="warn" label={`Now ${line.moved.line}`} />;
+    if (line.only) return <StatusPill state="warn" label={line.only === "over" ? "More only" : "Less only"} />;
     return line.listed ? <StatusPill state="unknown" label="No price" /> : <StatusPill state="warn" label="Not found" />;
   }
 

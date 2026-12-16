@@ -8,7 +8,7 @@ import {
   inWindow,
   missReason,
   normName,
-  otherSide,
+  onLikelierSide,
   usableCandidates,
   type MissReason,
   type PickCandidate,
@@ -129,6 +129,10 @@ export function winsWith(p: PickLike): string | null {
 /** A whole number can be hit exactly, which neither wins nor loses. */
 export const tieWords = (p: PickLike): string | null =>
   Number.isInteger(p.line) && !UNEVEN.test(statKey(p.stat)) ? `Exactly ${p.line} is a tie: PrizePicks takes the pick out and pays the entry as a smaller one.` : null;
+
+/** Why a line is shown on its less likely side. */
+export const oneWayWords = (c: PickCandidate): string | null =>
+  c.oneWay && countedOf(c) < 0.5 ? `${pressWord(c.side === "over" ? "under" : "over")} is likelier, but the desk only sees ${pressWord(c.side)} offered on this one.` : null;
 
 // ---------------------------------------------------------------------------
 // Is a pick good enough?
@@ -346,7 +350,7 @@ export function judgeAll<T extends PickCandidate>(candidates: T[], bars: Bars, n
   for (const c of candidates) {
     if (!inWindow(c, { now })) continue;
     // The cheat sheet lists one side, and the sportsbooks may like the other.
-    const better = countedOf(c) < 0.5 ? (otherSide(c) as T) : c;
+    const better = onLikelierSide(c);
     const prev = best.get(c.propKey);
     if (!prev || countedOf(better) > countedOf(prev)) best.set(c.propKey, better);
   }

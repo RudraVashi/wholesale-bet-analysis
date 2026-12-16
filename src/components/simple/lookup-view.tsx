@@ -101,7 +101,7 @@ export function SimpleLookup() {
             )}
             {picks.length ? (
               <p className="max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-dim)]">
-                Each shows the likelier side. The other side hits the rest of the time: if Less is 52 in 100, More is about 48.
+                Each shows the likelier side, or the only one offered. The other side hits the rest of the time: if Less is 52 in 100, More is about 48.
               </p>
             ) : null}
             {selected.alts.length ? <AltList alts={selected.alts} chances={alts.chances} /> : null}

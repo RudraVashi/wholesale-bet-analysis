@@ -175,6 +175,19 @@ describe("pick of the day", () => {
     assert.deepEqual(likelierSides(both), both);
   });
 
+  it("never offers the side of a line PrizePicks doesn't", () => {
+    const seen = "2026-12-11T03:00:00Z";
+    const more = cand({ player: "Ann", side: "over", fair: 0.42, counted: 0.43, source: "board", rowId: "pp_1", lineAsOf: seen, oneWay: true });
+    assert.deepEqual(likelierSides([more]), [more]);
+    assert.equal(choosePick([more], OPTS).pick, null);
+    // The free sheet lists the likelier side whether or not it's offered: the board knows, however much older it is.
+    const sheet = cand({ player: "Ann", side: "under", counted: 0.58, lineAsOf: FRESH });
+    for (const lists of [[[more], [sheet]], [[sheet], [more]]]) assert.deepEqual(mergeCandidates(lists).map((c) => c.side), ["over"]);
+    const both = (["over", "under"] as const).map((side) => cand({ player: "Ann", side, fair: 0.5, source: "board", lineAsOf: FRESH, oneWay: false }));
+    assert.equal(mergeCandidates([[more], both]).length, 2, "offered both ways since");
+    assert.equal(mergeCandidates([both, [{ ...more, lineAsOf: "2026-12-11T03:58:00Z" }]]).length, 1, "and back to one");
+  });
+
   it("prefers a standard-payout line to a likelier odds-adjusted one", () => {
     const out = choosePick(
       [
