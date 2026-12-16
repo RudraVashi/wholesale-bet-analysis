@@ -40,6 +40,9 @@ const alt = (player: string, stat: string, line: number): AltLine => ({
   gameKey: "g",
   market: null,
   books: [],
+  basis: null,
+  number: null,
+  moved: false,
   pricesAsOf: null,
   source: "board",
 });

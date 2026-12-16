@@ -1,5 +1,6 @@
 import { evFromDecimal, kellyFraction, netDecimal } from "@/lib/pricing/ev";
 import {
+  believable,
   dedupeQuotes,
   fairAtLine,
   fairPoints,
@@ -7,7 +8,10 @@ import {
   type FairOptions,
   type FairPoint,
 } from "@/lib/pricing/fair";
+import { isCurrent, type FreshAt } from "@/lib/pricing/fresh";
+import { spreadFor, type Spread } from "@/lib/pricing/move";
 import { findEntry } from "@/lib/pricing/pickem";
+import { counted } from "@/lib/pricing/trust";
 import type { DeskSettings } from "@/lib/settings";
 import type { PayoutTable, PropRow, Quote, Side } from "@/lib/types";
 
@@ -25,8 +29,14 @@ export interface Opportunity {
 
 export interface PickemLeg {
   side: Side;
+  /** The market's no-vig chance. */
   fair: number;
-  /** Fair minus break-even, in probability units. Null when the payout is unpublished (goblin/demon). */
+  /**
+   * The chance the desk counts: the market's, discounted for how noisy its prices are (see
+   * pricing/trust). Goblins and demons count the market's chance: their lines aren't set at 50%.
+   */
+  counted: number;
+  /** Counted chance minus break-even, in probability units. Null when the payout is unpublished (goblin/demon). */
   edge: number | null;
 }
 
@@ -41,23 +51,52 @@ export interface PricedRow {
   started: boolean;
 }
 
-export function fairOptions(settings: DeskSettings): FairOptions {
+/** `fresh`: the game's start and the time now, to leave out prices too old for it. */
+export function fairOptions(settings: DeskSettings, fresh?: FreshAt): FairOptions {
   return {
     method: settings.devigMethod,
     weights: settings.bookWeights,
     includeStale: settings.includeStale,
     allowInterpolation: settings.allowInterpolation,
+    ...(fresh ? { fresh } : {}),
   };
+}
+
+/** Halves, quarters and other parts of a game have their own prices; the extra books and the fitted spreads are for full games. */
+export const isFullGame = (period: string) => /^(full )?game$/i.test(period.trim());
+
+/** The spread for moving prices to this row's number: the server's (with what it has learned), or the one the desk ships with. */
+export function rowSpread(row: Pick<PropRow, "league" | "stat" | "period" | "spread">): Spread | null {
+  if (!isFullGame(row.period)) return null;
+  return row.spread !== undefined ? row.spread : spreadFor(row.league, row.stat);
+}
+
+/**
+ * When the prices behind a row's fair value were read: the oldest one that counted. Null when
+ * it has no fair value or their times aren't known.
+ */
+export function fairAsOf(p: Pick<PricedRow, "row" | "fair">): string | null {
+  if (!p.fair) return null;
+  const used = new Set(p.fair.sources.map((s) => `${s.book}|${s.line}`));
+  return dedupeQuotes(p.row.quotes)
+    .filter((q) => used.has(`${q.book}|${q.line}`))
+    .map((q) => q.confirmedAt)
+    .filter((t): t is string => Boolean(t))
+    .reduce<string | null>((old, t) => (!old || Date.parse(t) < Date.parse(old) ? t : old), null);
 }
 
 function opportunitiesFor(
   quotes: Quote[],
   points: FairPoint[],
   settings: DeskSettings,
+  fresh: FreshAt,
+  spread: Spread | null,
 ): Opportunity[] {
   const out: Opportunity[] = [];
   for (const q of dedupeQuotes(quotes)) {
     if (q.stale && !settings.includeStale) continue;
+    // A price its book was last seen offering hours ago may be gone.
+    if (!isCurrent(q.confirmedAt, fresh)) continue;
     // Extra-book prices are read every 30 minutes to 3 hours: good for fair value, too old to bet into.
     if (q.via) continue;
     const net = netDecimal(q, settings.fees);
@@ -66,7 +105,7 @@ function opportunitiesFor(
     const fair = fairAtLine(
       points.filter((p) => p.book !== q.book),
       q.line,
-      { allowInterpolation: settings.allowInterpolation },
+      { allowInterpolation: settings.allowInterpolation, spread },
     );
     if (!fair) continue;
     const p = q.side === "over" ? fair.over : fair.under;
@@ -108,29 +147,31 @@ export function priceRow(
   payouts: PayoutTable,
   now: number,
 ): PricedRow {
-  const points = fairPoints(row.quotes, fairOptions(settings));
-  const fair = fairAtLine(points, row.line, {
-    allowInterpolation: settings.allowInterpolation,
-  });
-  const entry = findEntry(payouts, settings.entryKey);
+  const fresh: FreshAt = { now, startsAt: row.startsAt };
+  const points = fairPoints(row.quotes, fairOptions(settings, fresh));
+  const spread = rowSpread(row);
   const standard = row.tier === "standard";
+  const read = fairAtLine(points, row.line, { allowInterpolation: settings.allowInterpolation, spread });
+  const fair = read && standard && !believable(read) ? null : read;
+  const entry = findEntry(payouts, settings.entryKey);
   const breakEven = standard && entry ? entry.breakEven : null;
 
   const legs: PickemLeg[] = [];
   if (fair) {
+    const c = standard ? counted(fair.over, fair.se) : { over: fair.over, under: fair.under };
     if (row.canMore) {
-      legs.push({ side: "over", fair: fair.over, edge: breakEven != null ? fair.over - breakEven : null });
+      legs.push({ side: "over", fair: fair.over, counted: c.over, edge: breakEven != null ? c.over - breakEven : null });
     }
     if (row.canLess) {
-      legs.push({ side: "under", fair: fair.under, edge: breakEven != null ? fair.under - breakEven : null });
+      legs.push({ side: "under", fair: fair.under, counted: c.under, edge: breakEven != null ? c.under - breakEven : null });
     }
   }
   const bestLeg =
     legs.length === 0
       ? null
-      : legs.reduce((a, b) => ((b.edge ?? b.fair) > (a.edge ?? a.fair) ? b : a));
+      : legs.reduce((a, b) => ((b.edge ?? b.counted) > (a.edge ?? a.counted) ? b : a));
 
-  const opportunities = opportunitiesFor(row.quotes, points, settings);
+  const opportunities = opportunitiesFor(row.quotes, points, settings, fresh, spread);
   const started = row.startsAt ? Date.parse(row.startsAt) <= now : false;
 
   return {

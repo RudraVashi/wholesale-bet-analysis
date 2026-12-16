@@ -8,16 +8,22 @@ import {
   ODDSPAPI_BOOK,
   ODDSPAPI_TOURNAMENTS,
   oddsPapiProps,
+  openedPrice,
   SGO_BOOKS,
   SGO_LEAGUES,
   sgoEventProps,
+  sgoFinishedProps,
   sgoOddIds,
   SOURCE_LABEL,
   withExtraQuotes,
   type ExtraFeed,
   type ExtraIndex,
+  type FinishedProp,
   type OddsPapiCatalogue,
+  type PriceOptions,
 } from "@/lib/extra-books";
+import { spreadFor } from "@/lib/pricing/move";
+import { isFullGame } from "@/lib/pricing/price-row";
 import { readJson, withLock, writeJson } from "@/lib/server/cache";
 import { gameDay } from "@/lib/track";
 import type { ApiErrorInfo, ExtraBooksHealth, ExtraSource, ExtraSourceHealth, PropRow } from "@/lib/types";
@@ -38,6 +44,12 @@ export const HORIZON_MS = 12 * 3600_000;
 /** Kept back from automatic reads so "Read now" still works late in the month. */
 const RESERVE: Record<ExtraSource, number> = { sgo: 100, oddspapi: 10 };
 const DEFAULT_LIMIT: Record<ExtraSource, number> = { sgo: 2500, oddspapi: 250 };
+/** Finished games (one unit each, see readFinishedDay) may take this share of a day's units, and none once fewer than this are left. */
+const LEARN_SHARE = 0.25;
+const LEARN_KEEP = 200;
+/** SportsGameOdds' free plan allows 10 requests a minute; finished games are read slowly, to leave room for live prices. */
+const SGO_PER_MINUTE = 9;
+const FINISHED_SPACING_MS = 10_000;
 /** "Read now" waits this long after the last read: SportsGameOdds' free plan updates every 10 minutes. */
 const MANUAL_MIN_MS = 10 * 60_000;
 /** OddsPapi wants half a second between calls; a 429 still counts against the month. */
@@ -59,9 +71,12 @@ interface SourceState {
   used: number | null;
   limit: number | null;
   usageMonth: string | null;
-  /** Spent today (US Eastern day), counted here. */
+  /** The last day (US Eastern) the source's own count was taken. */
+  usageDay?: string | null;
+  /** Spent today (US Eastern day), counted here; and how much of it read finished games. */
   day: string | null;
   spentToday: number;
+  learnedToday?: number;
   error: ApiErrorInfo | null;
   retryAfter: string | null;
   /** OddsPapi: the catalogue looked out of date. */
@@ -110,6 +125,7 @@ function roll(st: SourceState, now: number) {
   if (st.day !== day) {
     st.day = day;
     st.spentToday = 0;
+    st.learnedToday = 0;
   }
   if (st.usageMonth && st.usageMonth !== monthOf(now)) {
     st.used = 0;
@@ -126,15 +142,17 @@ function spend(st: SourceState, units: number, now: number) {
 
 /**
  * Takes the source's own count. Anything it counted that the desk didn't (the same key used
- * elsewhere, or a source counting differently) joins today's spend too, so pacing stays
- * honest. Returns that difference.
+ * elsewhere, or a source counting differently) joins today's spend too, when the last count
+ * was also today: older use can't be dated, and only lowers what's left for the month.
+ * Returns that difference.
  */
 function settleUsage(st: SourceState, actual: number, now: number): number {
   roll(st, now);
   const extra = st.used != null && st.usageMonth === monthOf(now) ? Math.max(0, actual - st.used) : 0;
-  st.spentToday += extra;
+  if (st.usageDay === st.day) st.spentToday += extra;
   st.used = actual;
   st.usageMonth = monthOf(now);
+  st.usageDay = st.day;
   return extra;
 }
 
@@ -162,7 +180,24 @@ class SourceError extends Error {
   }
 }
 
+/** Times of the last minute's SportsGameOdds requests. */
+const sgoCalls: number[] = [];
+
+/** Waits until another SportsGameOdds request fits in the minute. */
+async function sgoTurn() {
+  for (;;) {
+    const now = Date.now();
+    while (sgoCalls.length && now - sgoCalls[0]! >= 60_000) sgoCalls.shift();
+    if (sgoCalls.length < SGO_PER_MINUTE) {
+      sgoCalls.push(now);
+      return;
+    }
+    await sleep(60_050 - (now - sgoCalls[0]!));
+  }
+}
+
 async function getJson(source: ExtraSource, url: string, key: string, headers: Record<string, string> = {}): Promise<unknown> {
+  if (source === "sgo") await sgoTurn();
   let res: Response;
   try {
     res = await fetch(url, { headers: { accept: "application/json", ...headers }, cache: "no-store", signal: AbortSignal.timeout(45_000) });
@@ -200,11 +235,19 @@ export async function extraIndex(now = Date.now()): Promise<ExtraIndex> {
   return indexFeeds(await allFeeds(), now);
 }
 
-/** Board rows with every usable extra-book price added to their quotes (see withExtraQuotes). */
-export async function withBookQuotes(rows: PropRow[], now = Date.now()): Promise<PropRow[]> {
+/**
+ * Board rows with every usable extra-book price added to their quotes (see withExtraQuotes),
+ * the spread that moves prices to their number, and where those books opened. Full-game
+ * lines only: the extra books' prices are all for full games.
+ */
+export async function withBookQuotes(rows: PropRow[], opts: PriceOptions = {}, now = Date.now()): Promise<PropRow[]> {
   const index = await extraIndex(now);
-  if (index.size === 0) return rows;
-  return rows.map((r) => withExtraQuotes(r, findPrices(index, r)));
+  return rows.map((r) => {
+    if (!isFullGame(r.period)) return r;
+    const spread = spreadFor(r.league, r.stat, opts.spreads);
+    const prices = findPrices(index, r);
+    return { ...withExtraQuotes(r, prices), spread, opened: openedPrice(prices, r.line, { ...opts, spread }) };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +343,8 @@ async function readSgo(st: SourceState, wanted: Map<string, number>, now: number
           startsBefore: new Date(now + HORIZON_MS).toISOString(),
           oddID: sgoOddIds(l.sport).join(","),
           includeOpposingOdds: "true",
+          // Each book's opening number comes free with its price, and shows which lines have moved.
+          includeOpenCloseOdds: "true",
           bookmakerID: SGO_BOOKS.join(","),
           limit: "50",
         });
@@ -407,7 +452,110 @@ async function readOddsPapi(st: SourceState, wanted: Map<string, number>, now: n
   }
 }
 
+/** How many finished games may be read now without eating into the day's live prices. */
+function learnRoom(st: SourceState, now: number): number {
+  const left = remaining("sgo", st, false);
+  if (left == null) return 0;
+  const daysLeft = Math.max(1, (monthEnd(now) - now) / 86_400_000);
+  const share = LEARN_SHARE * ((left + st.spentToday) / daysLeft) - (st.learnedToday ?? 0);
+  return Math.floor(Math.min(left - LEARN_KEEP, share));
+}
+
+export type FinishedRead =
+  | { status: "read"; games: number; props: FinishedProp[] }
+  /** Nothing was read: no room left today, another program has the read lock, or the source failed. */
+  | { status: "no_room" | "busy" | "failed" | "not_configured" };
+
+/**
+ * One league's finished games for one game day (US Eastern), with each book's opening and
+ * closing price and the players' numbers: one unit per game, and SportsGameOdds keeps past
+ * games, so a day missed can be read later. `games` is how many to expect; a day is read
+ * whole or not at all, since reading part of it would pay for those games twice. A read of
+ * live prices already under way finishes first.
+ */
+export function readFinishedDay(league: string, day: string, games: number): Promise<FinishedRead> {
+  const key = keyFor("sgo");
+  const l = SGO_LEAGUES.find((x) => x.league === league);
+  if (!key || !l) return Promise.resolve({ status: "not_configured" });
+  if (finishing) return Promise.resolve({ status: "busy" });
+  const run = (async () => {
+    await inflight;
+    return readFinished(key, l, day, games);
+  })().finally(() => {
+    finishing = null;
+  });
+  finishing = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+async function readFinished(key: string, l: (typeof SGO_LEAGUES)[number], day: string, games: number): Promise<FinishedRead> {
+  let out: FinishedRead = { status: "busy" };
+  await withLock("books-read", 15 * 60_000, async () => {
+    const state = await readState();
+    const st = state.sgo;
+    const now = Date.now();
+    roll(st, now);
+    if (st.retryAfter && Date.parse(st.retryAfter) > now) {
+      out = { status: "failed" };
+      return;
+    }
+    // The source's own count first (free), so use elsewhere this month counts before deciding.
+    await sgoUsage(st, key, now);
+    if (learnRoom(st, now) < Math.max(1, games)) {
+      out = { status: "no_room" };
+      await writeJson(STATE_KEY, state);
+      return;
+    }
+    // Midnight to midnight, US Eastern standard time; the odd game listed across it is dropped below.
+    const from = Date.parse(`${day}T05:00:00.000Z`);
+    const props: FinishedProp[] = [];
+    let read = 0;
+    try {
+      let cursor: string | null = null;
+      for (let page = 0; page < 6; page++) {
+        const q = new URLSearchParams({
+          leagueID: l.id,
+          finalized: "true",
+          startsAfter: new Date(from - 1).toISOString(),
+          startsBefore: new Date(from + 86_400_000).toISOString(),
+          oddID: sgoOddIds(l.sport).join(","),
+          includeOpposingOdds: "true",
+          includeOpenCloseOdds: "true",
+          bookmakerID: SGO_BOOKS.join(","),
+          limit: "10",
+        });
+        if (cursor) q.set("cursor", cursor);
+        const body = (await getJson("sgo", `${SGO_BASE}/events?${q}`, key, { "x-api-key": key })) as { data?: unknown[]; nextCursor?: string | null };
+        const events = Array.isArray(body?.data) ? body.data : [];
+        const units = Math.max(1, events.length);
+        spend(st, units, now);
+        st.learnedToday = (st.learnedToday ?? 0) + units;
+        for (const e of events) {
+          const got = sgoFinishedProps(e, l.league, l.sport).filter((p) => p.startsAt && gameDay(p.startsAt) === day);
+          if (got.length) read += 1;
+          props.push(...got);
+        }
+        cursor = typeof body?.nextCursor === "string" && body.nextCursor && events.length >= 10 ? body.nextCursor : null;
+        if (!cursor) break;
+        await sleep(FINISHED_SPACING_MS);
+      }
+      out = { status: "read", games: read, props };
+    } catch (err) {
+      if (!(err instanceof SourceError)) throw err;
+      if (err.status === 429) st.retryAfter = new Date(now + (err.retryAfterMs ?? 15 * 60_000)).toISOString();
+      out = { status: "failed" };
+    }
+    await writeJson(STATE_KEY, state);
+  });
+  return out;
+}
+
 let inflight: Promise<void> | null = null;
+/** A read of finished games under way: live reads wait for it, since both take the same lock. */
+let finishing: Promise<void> | null = null;
 
 /**
  * Reads whatever is due (or, with `manual`, everything wanted that wasn't read in the
@@ -420,6 +568,7 @@ export function refreshExtraBooks(wanted: Map<string, number>, opts: { manual?: 
   if (!extraBooksConfigured() || wanted.size === 0) return Promise.resolve();
   inflight = (async () => {
     try {
+      await finishing;
       // A read is a handful of requests with 45-second timeouts; a lock older than 15 minutes is a crashed run.
       await withLock("books-read", 15 * 60_000, async () => {
         const state = await readState();

@@ -1,5 +1,5 @@
-import { GamesView } from "@/components/games/games-view";
+import { GamesPage } from "@/components/layout/pages-by-view";
 
-export default function GamesPage() {
-  return <GamesView />;
+export default function Games() {
+  return <GamesPage />;
 }

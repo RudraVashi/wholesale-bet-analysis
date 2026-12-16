@@ -4,7 +4,9 @@ import { useState } from "react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EdgeBar } from "@/components/ui/edge-bar";
 import { Input } from "@/components/ui/input";
+import { PageHead } from "@/components/ui/page-head";
 import { Select } from "@/components/ui/select";
+import { Term } from "@/components/ui/term";
 import { useSettings, useStatus } from "@/lib/client/desk";
 import { americanFromDecimal, money, pct, signedPct } from "@/lib/format";
 import { devig, overround } from "@/lib/pricing/devig";
@@ -25,7 +27,7 @@ function toDecimal(raw: string, fmt: Fmt): number | null {
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block text-[11.5px] text-[var(--fg-muted)]">
+    <label className="block text-[12px] text-[var(--fg-muted)]">
       {label}
       <div className="mt-1">{children}</div>
     </label>
@@ -48,7 +50,7 @@ function PriceInput({ value, fmt, onValue, onFmt, label }: { value: string; fmt:
 }
 
 const Out = ({ k, v }: { k: string; v: React.ReactNode }) => (
-  <div className="flex justify-between gap-4 border-b border-[var(--grid)] py-1 text-[12.5px] last:border-0">
+  <div className="flex justify-between gap-4 border-b border-[var(--grid)] py-1 text-[13px] last:border-0">
     <span className="text-[var(--fg-muted)]">{k}</span>
     <span className="num">{v}</span>
   </div>
@@ -88,13 +90,10 @@ export function CalcView() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-[18px] font-semibold">Calculators</h1>
-        <p className="text-[12.5px] text-[var(--fg-muted)]">For markets the board doesn&apos;t carry: game lines, futures, any Kalshi or Polymarket contract.</p>
-      </div>
+      <PageHead title="Calculators">For bets the Board doesn&apos;t carry: game lines, futures, any Kalshi or Polymarket contract.</PageHead>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader className="text-[13px] font-medium">Odds converter</CardHeader>
+          <CardHeader className="text-[16px] font-semibold">Odds converter</CardHeader>
           <CardBody className="space-y-3">
             <PriceInput label="Price" value={conv} fmt={convFmt} onValue={setConv} onFmt={setConvFmt} />
             <div>
@@ -107,7 +106,7 @@ export function CalcView() {
         </Card>
 
         <Card>
-          <CardHeader className="text-[13px] font-medium">De-vig a two-way market</CardHeader>
+          <CardHeader className="text-[16px] font-semibold">De-vig a two-way market</CardHeader>
           <CardBody className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <Field label="Side A (American)">
@@ -132,16 +131,18 @@ export function CalcView() {
                 })}
               </div>
             ) : (
-              <div className="text-[12px] text-[var(--fg-dim)]">Enter both sides as American odds, e.g. -125 and +105.</div>
+              <div className="text-[13px] text-[var(--fg-dim)]">Enter both sides as American odds, e.g. -125 and +105.</div>
             )}
           </CardBody>
         </Card>
 
         <Card>
-          <CardHeader className="text-[13px] font-medium">EV and stake</CardHeader>
+          <CardHeader className="text-[16px] font-semibold">EV and stake</CardHeader>
           <CardBody className="space-y-3">
-            <div className="grid grid-cols-3 gap-2">
-              <PriceInput label="Your price" value={price} fmt={priceFmt} onValue={setPrice} onFmt={setPriceFmt} />
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="col-span-2 sm:col-span-1">
+                <PriceInput label="Your price" value={price} fmt={priceFmt} onValue={setPrice} onFmt={setPriceFmt} />
+              </div>
               <Field label="Venue (fees)">
                 <Select className="h-8" value={venue} onChange={(e) => setVenue(e.target.value)}>
                   <option value="sportsbook">Sportsbook</option>
@@ -167,14 +168,14 @@ export function CalcView() {
                 />
               </div>
             ) : (
-              <div className="text-[12px] text-[var(--fg-dim)]">Enter a price and your fair probability (from a de-vigged sharp market, not a hunch).</div>
+              <div className="text-[13px] text-[var(--fg-dim)]">Enter a price and your fair probability (from a de-vigged sharp market, not a hunch).</div>
             )}
             {priceFormat(priceFmt)}
           </CardBody>
         </Card>
 
         <Card>
-          <CardHeader className="text-[13px] font-medium">PrizePicks entry pricer</CardHeader>
+          <CardHeader className="text-[16px] font-semibold">PrizePicks entry pricer</CardHeader>
           <CardBody className="space-y-3">
             <Field label="Fair probability of each leg, in % (2 to 6 legs)">
               <Input className="h-8" value={legsRaw} onChange={(e) => setLegsRaw(e.target.value)} />
@@ -184,17 +185,23 @@ export function CalcView() {
                 <thead>
                   <tr>
                     <th>Entry</th>
-                    <th className="r">Break-even</th>
-                    <th className="r">EV</th>
-                    <th className="r">P(profit)</th>
-                    <th className="r">Stake</th>
+                    <th className="r max-sm:hidden">
+                      <Term id="breakEven">Break-even</Term>
+                    </th>
+                    <th className="r">
+                      <Term id="ev">EV</Term>
+                    </th>
+                    <th className="r">Chance to profit</th>
+                    <th className="r">
+                      <Term id="kelly">Stake</Term>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {ranked.map((r) => (
                     <tr key={`${r.entry.entryType}-${r.entry.picks}`}>
                       <td>{entryLabel(r.entry)}</td>
-                      <td className="r num">{pct(r.entry.breakEven, 2)}</td>
+                      <td className="r num max-sm:hidden">{pct(r.entry.breakEven, 2)}</td>
                       <td className="r">
                         <EdgeBar value={r.ev} scale={0.2} text={signedPct(r.ev)} />
                       </td>
@@ -205,7 +212,7 @@ export function CalcView() {
                 </tbody>
               </table></div>
             ) : (
-              <div className="text-[12px] text-[var(--fg-dim)]">Enter 2 to 6 probabilities, e.g. 58, 57, 56.</div>
+              <div className="text-[13px] text-[var(--fg-dim)]">Enter 2 to 6 probabilities, e.g. 58, 57, 56.</div>
             )}
           </CardBody>
         </Card>
@@ -216,6 +223,6 @@ export function CalcView() {
 
 function priceFormat(fmt: Fmt) {
   return fmt === "cents" ? (
-    <div className="text-[11.5px] text-[var(--fg-dim)]">Contract prices are cents per $1 payout; the venue fee is added from your Settings.</div>
+    <div className="text-[12px] text-[var(--fg-dim)]">Contract prices are cents per $1 payout; the venue fee is added from your Settings.</div>
   ) : null;
 }

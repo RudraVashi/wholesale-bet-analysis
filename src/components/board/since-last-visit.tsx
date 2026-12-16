@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 export const VISIT_KEY = "desk.visit.v1";
 
 /** What settled while you were away: Pick of the Day, ledger bets and slip legs. */
-export function SinceLastVisit({ now }: { now: number }) {
+export function SinceLastVisit({ now, plain = false }: { now: number; /** Say it in the Simple view's words. */ plain?: boolean }) {
   const ledger = useLedger();
   const picks = usePickHistory();
   const { payouts } = useStatus();
@@ -69,43 +69,43 @@ export function SinceLastVisit({ now }: { now: number }) {
   const { picks: done, bets, profit, slip: s } = recap;
 
   return (
-    <section className="rounded-lg border border-[var(--border)] bg-[var(--panel)] px-4 py-3" aria-label="Since your last visit">
+    <section className="rounded-xl bg-[var(--panel)] px-4 py-3" aria-label="Since your last visit">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-[13px] font-medium">
+        <h2 className="flex items-center gap-2 text-[15px] font-medium">
           <History size={14} className="text-[var(--fg-dim)]" aria-hidden /> Since you were last here
           <span className="font-normal text-[var(--fg-dim)]">({stamp(recap.since)})</span>
         </h2>
-        <Button size="sm" variant="ghost" className="h-7" onClick={markSeen}>
+        <Button size="sm" variant="ghost" onClick={markSeen}>
           Got it
         </Button>
       </div>
-      <ul className="space-y-1.5 text-[12.5px]">
+      <ul className="space-y-1.5 text-[14px]">
         {done.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-x-2">
-            <span className="text-[var(--fg-muted)]">Pick of the Day:</span>
+            <span className="text-[var(--fg-muted)]">{plain ? "The desk's pick:" : "Pick of the Day:"}</span>
             <span>{p.label}</span>
             <ResultBadge result={p.result} actual={p.actual} />
           </li>
         ))}
         {bets.length ? (
           <li className="flex flex-wrap items-center gap-x-2">
-            <span className="text-[var(--fg-muted)]">Ledger:</span>
+            <span className="text-[var(--fg-muted)]">{plain ? "Your bets:" : "Ledger:"}</span>
             <span>
               {bets.length} bet{bets.length === 1 ? "" : "s"} settled ({bets.filter((b) => b.result === "won").length} won,{" "}
               {bets.filter((b) => b.result === "lost").length} lost)
             </span>
             <span className={cn("num font-medium", profit > 0 ? "text-[var(--good-text)]" : profit < 0 ? "text-[var(--neg)]" : "")}>{signedMoney(profit)}</span>
             <Link className="link" href="/ledger">
-              Open ledger
+              {plain ? "See your results" : "Open ledger"}
             </Link>
           </li>
         ) : null}
         {s.graded ? (
           <li className="flex flex-wrap items-center gap-x-2">
-            <span className="text-[var(--fg-muted)]">Slip:</span>
+            <span className="text-[var(--fg-muted)]">{plain ? "Your slip:" : "Slip:"}</span>
             <span>
-              {s.graded} leg{s.graded === 1 ? "" : "s"} finished: {s.hits} hit, {s.misses} missed
-              {s.graded - s.hits - s.misses ? `, ${s.graded - s.hits - s.misses} void or push` : ""}
+              {s.graded} {plain ? "pick" : "leg"}{s.graded === 1 ? "" : "s"} finished: {s.hits} hit, {s.misses} missed
+              {s.graded - s.hits - s.misses ? `, ${s.graded - s.hits - s.misses} ${plain ? "didn't count" : "void or push"}` : ""}
             </span>
             <Link className="link" href="/slip">
               See how the entry did

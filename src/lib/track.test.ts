@@ -2,9 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   analyze,
+  basisOf,
+  chanceOf,
   closingLines,
+  countedOf,
+  favouredSide,
   filterLines,
   gameDay,
+  marketShift,
   mergeRows,
   MOVE_MIN,
   sheetChance,
@@ -15,6 +20,8 @@ import {
   type TrackLine,
   type TrackObs,
 } from "@/lib/track";
+import { logit } from "@/lib/pricing/odds";
+import { countedOver, noiseOf, sheetCounted } from "@/lib/pricing/trust";
 import type { CheatRow, Side } from "@/lib/types";
 
 const START = "2026-12-15T01:00:00.000Z"; // 8 PM Eastern on Dec 14
@@ -38,9 +45,23 @@ const row = (player: string, fair: number | null, over: Partial<CheatRow> = {}):
   ...over,
 });
 
-/** A graded line: the market gave `side` a chance of `fair`, and `won` is the side that won. */
+/** A reading two sportsbooks set, counted in full. */
+const read = (fair: number, over: Partial<TrackObs> = {}): TrackObs => ({
+  at: "2026-12-14T20:00:00.000Z",
+  fair,
+  side: "over" as Side,
+  books: 2,
+  basis: "books",
+  counted: over.fair ?? fair,
+  sheet: null,
+  extra: fair,
+  extraBooks: 2,
+  ...over,
+});
+
+/** A graded line: the desk gave More a chance of `fair`, and `won` is the side that won. */
 const graded = (i: number, fair: number, won: "over" | "under", over: Partial<TrackLine> = {}): TrackLine => {
-  const obs = { at: "2026-12-14T20:00:00.000Z", fair, side: "over" as Side, books: 2 };
+  const obs = read(fair);
   return {
     key: `k${i}`,
     league: "NBA",
@@ -96,6 +117,33 @@ describe("track: saving prices", () => {
     const late = graded(2, 0.55, "under", { line: 21.5, player: "Same", last: { at: "2026-12-14T23:00:00.000Z", fair: 0.55, side: "over", books: 2 } });
     assert.deepEqual(closingLines([early, late]).map((l) => l.key), ["k2"]);
   });
+
+  it("saves who set the chance and what the desk counted", () => {
+    const days: Record<string, TrackDay> = {};
+    const books = row("A", 0.6, { basis: "books", counted: 0.594, sheetFair: 0.7, extra: { fair: 0.6, books: ["pinnacle"], asOf: "x" } });
+    const sheet = row("B", 0.6, { basis: "sheet", counted: 0.523 });
+    mergeRows(days, [books, sheet], new Date("2026-12-14T15:00:00.000Z"));
+    const at = (r: CheatRow) => days["2026-12-14"]!.lines[trackKey(r)]!;
+    assert.deepEqual([at(books).last.basis, at(books).last.counted], ["books", 0.594]);
+    assert.equal(countedOf(at(books), "under"), 1 - 0.594);
+    assert.deepEqual([at(sheet).last.basis, countedOf(at(sheet), "over")], ["sheet", 0.523]);
+  });
+
+  it("reads lines saved while the sheet was still averaged in the way the desk prices now", () => {
+    const at = "2026-12-14T20:00:00.000Z";
+    // Saved as More 52% (sheet 60%, the books 44%): the books alone say Less.
+    const joined = graded(1, 0.52, "under", { last: { at, fair: 0.52, side: "over", books: 4, sheet: 0.6, extra: 0.44, extraBooks: 3 } });
+    assert.equal(basisOf(joined.last), "books");
+    assert.equal(favouredSide(joined), "under");
+    assert.ok(Math.abs(chanceOf(joined.last, "under") - 0.56) < 1e-12);
+    const want = countedOver(0.56, noiseOf([{ y: logit(0.56), w: 1, n: 3 }]));
+    assert.ok(Math.abs(countedOf(joined, "under") - want) < 1e-9);
+    const alone = graded(2, 0.6, "over", { last: { at, fair: 0.6, side: "over", books: 2 } });
+    assert.equal(basisOf(alone.last), "sheet");
+    assert.ok(Math.abs(countedOf(alone, "over") - sheetCounted(0.6)) < 1e-12);
+    // Goblins' sheet chances hold up, so they count in full.
+    assert.equal(countedOf({ ...alone, tier: "goblin" }, "over"), 0.6);
+  });
 });
 
 describe("track: extra books", () => {
@@ -121,7 +169,7 @@ describe("track: extra books", () => {
     assert.equal(days["2026-12-14"]!.lines[trackKey(alone)]!.last.sheet, null);
   });
 
-  it("reads moves from the sheet's own books only", () => {
+  it("reads a move from the same books both times", () => {
     const plain: TrackObs = { at: AT, fair: 0.6, side: "over", books: 2 };
     assert.ok(Math.abs(sheetChance(plain, "under")! - 0.4) < 1e-12);
     assert.equal(sheetChance(extra(0.62, 0.55, 0.66), "over"), 0.55);
@@ -134,6 +182,10 @@ describe("track: extra books", () => {
     const r = analyze([joined, unknown]);
     assert.equal(r.moved, null);
     assert.equal(r.steady!.n, 1);
+    // The same two extra books at both readings say it best.
+    const same = graded(3, 0.6, "over", { first: extra(0.5, 0.5, 0.52), last: extra(0.6, 0.5, 0.61) });
+    assert.ok(Math.abs(marketShift(same)! - 0.09) < 1e-12);
+    assert.equal(marketShift(unknown), null);
   });
 
   it("compares the sheet, the extra books and both on graded lines", () => {
@@ -151,10 +203,37 @@ describe("track: extra books", () => {
     assert.equal(b.n, 3);
     assert.deepEqual([b.agree!.n, b.agree!.actual, b.disagree!.n, b.disagree!.actual], [2, 0.5, 1, 1]);
     const L = (p: number, hit: boolean) => -Math.log(hit ? p : 1 - p);
+    const mid = (x: number, y: number) => 1 / (1 + Math.exp(-(logit(x) + logit(y)) / 2));
     assert.ok(Math.abs(b.sheet - (L(0.56, true) + L(0.58, false) + L(0.45, true)) / 3) < 1e-12);
     assert.ok(Math.abs(b.extra - (L(0.64, true) + L(0.62, false) + L(0.62, true)) / 3) < 1e-12);
-    assert.ok(Math.abs(b.blend - (L(0.6, true) + L(0.6, false) + L(0.55, true)) / 3) < 1e-12);
+    assert.ok(Math.abs(b.blend - (L(mid(0.56, 0.64), true) + L(mid(0.58, 0.62), false) + L(mid(0.45, 0.62), true)) / 3) < 1e-12);
     assert.equal(analyze([graded(5, 0.6, "over")]).books, null);
+  });
+});
+
+describe("track: against the close", () => {
+  it("sets what the desk said next to where the books closed, by who priced it", () => {
+    const at = "2026-12-14T20:00:00.000Z";
+    const lines = [
+      graded(1, 0.62, "over", { close: { over: 0.6, number: 22.5, books: 5 } }),
+      graded(2, 0.6, "under", { close: { over: 0.58, number: 20.5, books: 4 } }),
+      // Not graded yet: its close still counts.
+      graded(3, 0.4, "under", { result: undefined, actual: undefined, close: { over: 0.45, number: 19.5, books: 3 } }),
+      graded(4, 0.6, "over", { last: { at, fair: 0.6, side: "over", books: 2, basis: "sheet", counted: 0.523 }, close: { over: 0.5, number: 20.5, books: 4 } }),
+      // No close, or not a standard line: left out.
+      graded(5, 0.7, "over", { close: null }),
+      graded(6, 0.8, "over", { tier: "goblin", close: { over: 0.8, number: 24.5, books: 3 } }),
+    ];
+    const rows = new Map(analyze(lines).close.map((r) => [r.label, r]));
+    const books = rows.get("Priced by sportsbooks")!;
+    assert.equal(books.n, 3);
+    assert.ok(Math.abs(books.said - (0.62 + 0.6 + 0.6) / 3) < 1e-12);
+    assert.ok(Math.abs(books.close - (0.6 + 0.58 + 0.55) / 3) < 1e-12);
+    assert.deepEqual([books.hit!.n, books.hit!.actual], [2, 0.5]);
+    const sheet = rows.get("Cheat sheet only")!;
+    assert.deepEqual([sheet.n, sheet.said, sheet.counted, sheet.close], [1, 0.6, 0.523, 0.5]);
+    assert.equal(rows.get("Worth playing (counted at break-even or better)")!.n, 3);
+    assert.deepEqual(analyze([graded(9, 0.6, "over")]).close, []);
   });
 });
 
@@ -206,9 +285,9 @@ describe("track: the report", () => {
   });
 
   it("counts a moved line from the side the market moved toward", () => {
-    const moved = graded(1, 0.6, "under", { first: { at: "2026-12-14T15:00:00.000Z", fair: 0.52, side: "under", books: 2 } });
+    const moved = graded(1, 0.6, "under", { first: read(0.52, { at: "2026-12-14T15:00:00.000Z", side: "under" }) });
     // Over went from 48% to 60%: moved toward Over by 12 points, and Under won.
-    const steady = graded(2, 0.58, "over", { first: { at: "2026-12-14T15:00:00.000Z", fair: 0.58 - MOVE_MIN / 2, side: "over", books: 2 } });
+    const steady = graded(2, 0.58, "over", { first: read(0.58 - MOVE_MIN / 2, { at: "2026-12-14T15:00:00.000Z" }) });
     const r = analyze([moved, steady]);
     assert.equal(r.moved!.n, 1);
     assert.equal(r.moved!.predicted, 0.6);
@@ -251,5 +330,19 @@ describe("track: the report", () => {
     assert.deepEqual(filterLines(lines, { league: "NFL" }).map((l) => l.key), ["k2"]);
     assert.deepEqual(filterLines(lines, { minBooks: 2 }).map((l) => l.key), ["k1", "k2", "k4"]);
     assert.deepEqual(filterLines(lines, { standardOnly: true }).map((l) => l.key), ["k1", "k2", "k3"]);
+  });
+
+  it("leaves out lines last priced by a chance the desk no longer uses", () => {
+    const sheetOnly = { at: "2026-12-14T20:00:00.000Z", fair: 0.45, side: "over" as Side, books: 2 };
+    const lines = [
+      graded(1, 0.45, "over", { tier: "demon", books: ["novig", "polymarket"], last: sheetOnly }),
+      graded(2, 0.45, "over", { tier: "demon", books: ["novig", "kalshi"], last: sheetOnly }),
+      // Sportsbooks set this one, so what the sheet leaned on doesn't matter.
+      graded(3, 0.45, "over", { tier: "demon", books: ["novig", "polymarket"] }),
+      // A standard line keeps a quarter of the sheet's lean, so Polymarket in the mix is fine there, and Polymarket alone isn't.
+      graded(4, 0.55, "over", { books: ["novig", "polymarket"], last: sheetOnly }),
+      graded(5, 0.55, "over", { books: ["polymarket"], last: { ...sheetOnly, books: 1 } }),
+    ];
+    assert.deepEqual(filterLines(lines, {}).map((l) => l.key), ["k2", "k3", "k4"]);
   });
 });

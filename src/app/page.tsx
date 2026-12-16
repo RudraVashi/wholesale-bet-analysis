@@ -1,5 +1,5 @@
-import { BoardView } from "@/components/board/board-view";
+import { HomePage } from "@/components/layout/pages-by-view";
 
-export default function BoardPage() {
-  return <BoardView />;
+export default function Home() {
+  return <HomePage />;
 }

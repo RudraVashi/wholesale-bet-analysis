@@ -4,7 +4,7 @@
  * where tonight's game is. All from ESPN's public JSON, free and keyless.
  * Pure: the fetching is in lib/server/context.ts.
  */
-import { normName } from "@/lib/pick";
+import { normName, personKey } from "@/lib/names";
 import { canonTeam, type ResearchLeague } from "@/lib/research";
 
 // ---------------------------------------------------------------------------
@@ -96,6 +96,30 @@ export function normalizeInjuries(league: ResearchLeague, raw: EspnInjuries): In
   return out;
 }
 
+/**
+ * Finds players on a report. Two players can share a name, so a listing on another team isn't this
+ * player's, unless the report doesn't know their team at all (its code may be spelled another way).
+ * `teams`: every team the report covers, when `notes` is only part of it.
+ * "Active" listings come back too: see InjuryLevel.
+ */
+export function listingFinder(
+  league: ResearchLeague,
+  notes: InjuryNote[],
+  teams: string[] = notes.map((i) => i.team),
+): (player: string, team: string | null) => InjuryNote | null {
+  const byName = new Map<string, InjuryNote[]>();
+  for (const i of notes) {
+    const k = personKey(i.player);
+    byName.set(k, [...(byName.get(k) ?? []), i]);
+  }
+  const known = new Set(teams);
+  return (player, team) => {
+    const named = byName.get(personKey(player)) ?? [];
+    const code = team ? canonTeam(league, team) : null;
+    return named.find((i) => i.team === code) ?? (code && known.has(code) ? null : (named[0] ?? null));
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Tonight's game: home or away, and each team's home and road records
 
@@ -111,6 +135,8 @@ export interface GameInfo {
   away: string;
   neutral: boolean;
   records: Record<string, TeamRecord>;
+  /** Who starts in goal for each team, when ESPN says (NHL). */
+  goalies?: Record<string, { player: string; confirmed: boolean }>;
 }
 
 export interface EspnScoreboard {
@@ -118,7 +144,12 @@ export interface EspnScoreboard {
     date?: string;
     competitions?: {
       neutralSite?: boolean;
-      competitors?: { homeAway?: string; team?: { abbreviation?: string }; records?: { name?: string; type?: string; summary?: string }[] }[];
+      competitors?: {
+        homeAway?: string;
+        team?: { abbreviation?: string };
+        records?: { name?: string; type?: string; summary?: string }[];
+        probables?: { name?: string; athlete?: { displayName?: string }; status?: { type?: string } }[];
+      }[];
     }[];
   }[];
 }
@@ -131,9 +162,13 @@ export function normalizeScoreboard(league: ResearchLeague, raw: EspnScoreboard)
     const away = c?.competitors?.find((t) => t.homeAway === "away");
     if (!e.date || !home?.team?.abbreviation || !away?.team?.abbreviation) continue;
     const records: Record<string, TeamRecord> = {};
+    const goalies: NonNullable<GameInfo["goalies"]> = {};
     for (const t of [home, away]) {
+      const team = canonTeam(league, t.team!.abbreviation);
       const rec = (type: string) => t.records?.find((r) => (r.type ?? r.name ?? "").toLowerCase() === type)?.summary ?? null;
-      records[canonTeam(league, t.team!.abbreviation)] = { total: rec("total"), home: rec("home"), road: rec("road") };
+      records[team] = { total: rec("total"), home: rec("home"), road: rec("road") };
+      const g = t.probables?.find((p) => p.name === "probableStartingGoalie");
+      if (g?.athlete?.displayName) goalies[team] = { player: g.athlete.displayName, confirmed: g.status?.type === "confirmed" };
     }
     out.push({
       start: new Date(Date.parse(e.date)).toISOString(),
@@ -141,6 +176,7 @@ export function normalizeScoreboard(league: ResearchLeague, raw: EspnScoreboard)
       away: canonTeam(league, away.team.abbreviation),
       neutral: Boolean(c?.neutralSite),
       records,
+      ...(Object.keys(goalies).length ? { goalies } : {}),
     });
   }
   return out;
@@ -251,7 +287,6 @@ export interface PlayerContext {
   asOf: { injuries: string | null; games: string | null; news: string | null };
 }
 
-const compact = (s: string) => normName(s).replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, "");
 const MISSING: InjuryLevel[] = ["out", "doubtful", "questionable"];
 const bySeverity = (a: InjuryNote, b: InjuryNote) =>
   SEVERITY.indexOf(a.level) - SEVERITY.indexOf(b.level) || Date.parse(b.updated ?? "") - Date.parse(a.updated ?? "");
@@ -267,11 +302,10 @@ export function buildContext(
     newsAt: string | null;
   },
 ): PlayerContext {
-  const want = compact(req.player);
+  const want = personKey(req.player);
   const team = req.team ? canonTeam(req.league, req.team) : null;
   const injuries = sources.injuries ?? [];
-  const listed =
-    injuries.find((i) => compact(i.player) === want && (team == null || i.team === team)) ?? injuries.find((i) => compact(i.player) === want) ?? null;
+  const listed = listingFinder(req.league, injuries)(req.player, req.team);
   // "Active" listings (NFL practice reports) mean the player is playing: not an injury to show.
   const injury = listed && listed.level !== "active" ? listed : null;
   const myTeam = team ?? listed?.team ?? null;
@@ -279,7 +313,7 @@ export function buildContext(
   const opponent = game ? (game.home === myTeam ? game.away : game.home) : req.opponent ? canonTeam(req.league, req.opponent) : null;
   const venue = game ? (game.neutral ? "neutral" : game.home === myTeam ? "home" : "away") : null;
   const missing = (t: string | null) =>
-    t ? injuries.filter((i) => i.team === t && MISSING.includes(i.level) && compact(i.player) !== want).sort(bySeverity) : [];
+    t ? injuries.filter((i) => i.team === t && MISSING.includes(i.level) && personKey(i.player) !== want).sort(bySeverity) : [];
   const news = aboutPlayer(sources.news ?? [], req.player);
   return {
     league: req.league,

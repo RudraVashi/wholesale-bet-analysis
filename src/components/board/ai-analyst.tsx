@@ -1,9 +1,10 @@
 "use client";
 
-import { Bot, Check, ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Fold } from "@/components/ui/fold";
 import {
   DEFAULT_MODELS,
   MAX_AI_LINES,
@@ -17,7 +18,7 @@ import {
 import { candidateSlipLeg } from "@/lib/client/candidates";
 import type { SlipLeg } from "@/lib/client/desk";
 import { ago, ageSeconds, dayLabel, pct, stamp, startTime } from "@/lib/format";
-import { usableCandidates, type PickCandidate, type TrackRecord } from "@/lib/pick";
+import { countedOf, usableCandidates, type PickCandidate, type TrackRecord } from "@/lib/pick";
 import { findEntry } from "@/lib/pricing/pickem";
 import type { PayoutTable } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -36,7 +37,7 @@ type Status = {
   track?: { all: TrackRecord; high: TrackRecord; recent: AiPickRecord[] };
 };
 
-/** Every pick the AI made, graded from box scores, against what the market expected. */
+/** Every pick the AI made, graded from box scores, against what the desk expected. */
 function AiTrackRecord({ track }: { track: NonNullable<Status["track"]> }) {
   const [open, setOpen] = useState(false);
   const { all, high, recent } = track;
@@ -47,11 +48,11 @@ function AiTrackRecord({ track }: { track: NonNullable<Status["track"]> }) {
       <span className="num text-[var(--fg)]">
         {t.hits} of {t.graded}
       </span>{" "}
-      hit ({pct(t.hits / t.graded, 0)}), market expected <span className="num text-[var(--fg)]">{t.expectedHits.toFixed(1)}</span>
+      hit ({pct(t.hits / t.graded, 0)}), expected <span className="num text-[var(--fg)]">{t.expectedHits.toFixed(1)}</span>
     </span>
   );
   return (
-    <div className="text-[12px] text-[var(--fg-muted)]">
+    <div className="text-[13px] text-[var(--fg-muted)]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span>
           AI track record:{" "}
@@ -89,7 +90,7 @@ function AiTrackRecord({ track }: { track: NonNullable<Status["track"]> }) {
               >
                 {r.result}
               </span>
-              {r.gradeNote ? <span className="text-[11px] text-[var(--fg-dim)]">{r.gradeNote}</span> : null}
+              {r.gradeNote ? <span className="text-[12px] text-[var(--fg-dim)]">{r.gradeNote}</span> : null}
             </li>
           ))}
         </ul>
@@ -186,27 +187,26 @@ export function AiAnalyst({
   const lastName = last ? providerName(last.provider ?? providerOf(last.model)) : name;
 
   return (
-    <section aria-labelledby="ai-title" className="rounded-lg border border-[var(--border)] bg-[var(--panel)]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--border)] px-4 py-2.5">
-        <Bot size={15} className="text-[var(--accent)]" aria-hidden />
-        <h2 id="ai-title" className="text-[14px] font-semibold text-[var(--fg)]">
+    <section aria-labelledby="ai-title" className="rounded-xl bg-[var(--panel)]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3">
+        <h2 id="ai-title" className="text-[16px] font-semibold text-[var(--fg)]">
           AI analyst
         </h2>
-        <span className="text-[12px] text-[var(--fg-dim)]">a second opinion from {name} on today&apos;s best-priced lines</span>
+        <span className="text-[13px] text-[var(--fg-dim)]">A second opinion from {name} on today&apos;s best-priced lines</span>
         {status?.enabled ? (
           <div className="ml-auto flex items-center gap-2">
-            <span className="text-[11.5px] text-[var(--fg-dim)]" title={gemini && estimate ? `About ${estimate} a run if billing is on for the key` : undefined}>
+            <span className="text-[12px] text-[var(--fg-dim)]" title={gemini && estimate ? `About ${estimate} a run if billing is on for the key` : undefined}>
               {gemini ? "free tier · " : ""}
               {status.runsToday}/{status.dailyLimit} today
             </span>
-            <Button size="sm" disabled={running || lines.length === 0 || atLimit} onClick={() => void analyze()}>
+            <Button size="sm" variant="secondary" disabled={running || lines.length === 0 || atLimit} onClick={() => void analyze()}>
               {running ? "Analyzing…" : `Analyze ${lines.length} lines${estimate && !gemini ? ` · about ${estimate}` : ""}`}
             </Button>
           </div>
         ) : null}
       </div>
 
-      <div className="space-y-3 px-4 py-3 text-[12.5px]">
+      <div className="space-y-2 px-4 pb-3 pt-2 text-[13px]">
         {!status ? (
           <div className="text-[var(--fg-dim)]">Checking…</div>
         ) : !status.enabled ? (
@@ -238,99 +238,101 @@ export function AiAnalyst({
         {status?.track ? <AiTrackRecord track={status.track} /> : null}
 
         {last ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={last.verdict === "play" ? "accent" : "outline"}>{last.verdict === "play" ? "Worth a play" : "Pass today"}</Badge>
-              <span className="text-[11.5px] text-[var(--fg-dim)]">
-                {age != null ? ago(age) : stamp(last.observedAt)}
-                {age != null && age > 2 * 3600 ? " · prices have moved since, run it again for a fresh read" : ""}
-              </span>
-            </div>
-            <p className="leading-relaxed text-[var(--fg)]">{last.summary}</p>
+          // A fresh read is open; an old one is out of date, so it waits to be asked for.
+          <Fold
+            key={last.observedAt}
+            open={age != null && age <= 2 * 3600}
+            label={<span className="text-[var(--fg)]">{last.verdict === "play" ? "Worth a play" : "Pass today"}</span>}
+            aside={`${age != null ? ago(age) : stamp(last.observedAt)}${age != null && age > 2 * 3600 ? " · prices have moved since, run it again for a fresh read" : ""}`}
+          >
+            <div className="space-y-3 pb-1">
+              <p className="max-w-[90ch] text-[14px] leading-relaxed text-[var(--fg)]">{last.summary}</p>
 
-            {last.picks.length ? (
-              <ol className="space-y-2.5">
-                {last.picks.map((p, i) => {
-                  const leg = candidateSlipLeg(p.candidate);
-                  const added = inSlip(leg.id);
-                  return (
-                    <li key={p.candidate.key} className="rounded-md border border-[var(--border)] p-3">
-                      <div className="flex items-start gap-2">
-                        <span className="num text-[var(--fg-dim)]">{i + 1}.</span>
-                        <div className="min-w-0 flex-1">
-                          <LineName c={p.candidate} />
-                          <div className="text-[11.5px] text-[var(--fg-dim)]">
-                            {p.candidate.league} · {p.candidate.team ?? "?"} vs {p.candidate.opponent ?? "?"} · {startTime(p.candidate.startsAt)} ·
-                            market <span className="num text-[var(--fg-muted)]">{pct(p.candidate.fair, 0)}</span> ({p.candidate.books.length} books)
-                            {p.candidate.adjusted ? " · odds-adjusted" : ""}
-                          </div>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                            <Badge tone="muted" className={cn(p.confidence === "high" && "text-[var(--pos)]")}>
-                              {p.confidence} confidence
-                            </Badge>
-                            <Button size="sm" variant="outline" className="h-8" disabled={added} onClick={() => add(p.candidate)}>
-                              {added ? <Check size={13} /> : <Plus size={13} />}
-                              {added ? "In slip" : "Add to slip"}
-                            </Button>
+              {last.picks.length ? (
+                <ol className="space-y-2.5">
+                  {last.picks.map((p, i) => {
+                    const leg = candidateSlipLeg(p.candidate);
+                    const added = inSlip(leg.id);
+                    return (
+                      <li key={p.candidate.key} className="rounded-lg bg-[var(--panel-2)] p-3">
+                        <div className="flex items-start gap-2">
+                          <span className="num text-[var(--fg-dim)]">{i + 1}.</span>
+                          <div className="min-w-0 flex-1">
+                            <LineName c={p.candidate} />
+                            <div className="text-[12px] text-[var(--fg-dim)]">
+                              {p.candidate.league} · {p.candidate.team ?? "?"} vs {p.candidate.opponent ?? "?"} · {startTime(p.candidate.startsAt)} ·
+                              market <span className="num text-[var(--fg-muted)]">{pct(p.candidate.fair, 0)}</span> · counted{" "}
+                              <span className="num text-[var(--fg-muted)]">{pct(countedOf(p.candidate), 0)}</span> ({p.candidate.books.length} books)
+                              {p.candidate.adjusted ? " · odds-adjusted" : ""}
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                              <Badge tone="muted" className={cn(p.confidence === "high" && "text-[var(--pos)]")}>
+                                {p.confidence} confidence
+                              </Badge>
+                              <Button size="sm" variant="outline" className="h-8" disabled={added} onClick={() => add(p.candidate)}>
+                                {added ? <Check size={13} /> : <Plus size={13} />}
+                                {added ? "In slip" : "Add to slip"}
+                              </Button>
+                            </div>
                           </div>
                         </div>
+                        <ul className="mt-2 space-y-0.5 text-[13px] text-[var(--fg-muted)]">
+                          {p.why.map((s) => (
+                            <li key={s}>+ {s}</li>
+                          ))}
+                          {p.risks.map((s) => (
+                            <li key={s}>− {s}</li>
+                          ))}
+                        </ul>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : null}
+
+              {last.pair ? (
+                <div className="rounded-lg bg-[var(--panel-2)] p-3">
+                  <div className="mb-1 text-[13px] text-[var(--fg-muted)]">
+                    2-pick idea · both hit about{" "}
+                    <span className="num text-[var(--fg)]">{pct(countedOf(last.pair.candidates[0]) * countedOf(last.pair.candidates[1]), 0)}</span> by the desk&apos;s count
+                  </div>
+                  <div className="space-y-0.5">
+                    {last.pair.candidates.map((c) => (
+                      <div key={c.key}>
+                        <LineName c={c} />
                       </div>
-                      <ul className="mt-2 space-y-0.5 text-[12px] text-[var(--fg-muted)]">
-                        {p.why.map((s) => (
-                          <li key={s}>+ {s}</li>
-                        ))}
-                        {p.risks.map((s) => (
-                          <li key={s}>− {s}</li>
-                        ))}
-                      </ul>
-                    </li>
-                  );
-                })}
-              </ol>
-            ) : null}
-
-            {last.pair ? (
-              <div className="rounded-md border border-[var(--border)] p-3">
-                <div className="mb-1 text-[12px] text-[var(--fg-muted)]">
-                  2-pick idea · both hit about{" "}
-                  <span className="num text-[var(--fg)]">{pct(last.pair.candidates[0].fair * last.pair.candidates[1].fair, 0)}</span> by the market
+                    ))}
+                  </div>
+                  <p className="mt-1 text-[13px] text-[var(--fg-muted)]">{last.pair.why}</p>
                 </div>
-                <div className="space-y-0.5">
-                  {last.pair.candidates.map((c) => (
-                    <div key={c.key}>
-                      <LineName c={c} />
-                    </div>
-                  ))}
+              ) : null}
+
+              {last.traps.length ? (
+                <div>
+                  <div className="mb-1 text-[13px] text-[var(--fg-muted)]">Traps: look good, but the data argues against</div>
+                  <ul className="space-y-1 text-[13px]">
+                    {last.traps.map((t) => (
+                      <li key={t.candidate.key}>
+                        <LineName c={t.candidate} /> <span className="text-[var(--fg-muted)]">— {t.why}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <p className="mt-1 text-[12px] text-[var(--fg-muted)]">{last.pair.why}</p>
-              </div>
-            ) : null}
+              ) : null}
 
-            {last.traps.length ? (
-              <div>
-                <div className="mb-1 text-[12px] text-[var(--fg-muted)]">Traps: look good, but the data argues against</div>
-                <ul className="space-y-1 text-[12px]">
-                  {last.traps.map((t) => (
-                    <li key={t.candidate.key}>
-                      <LineName c={t.candidate} /> <span className="text-[var(--fg-muted)]">— {t.why}</span>
-                    </li>
-                  ))}
-                </ul>
+              <div className="text-[12px] text-[var(--fg-dim)]">
+                {last.model} read {last.considered} lines · {stamp(last.observedAt)} · {last.usage.inputTokens.toLocaleString()} in /{" "}
+                {last.usage.outputTokens.toLocaleString()} out tokens
+                {last.usage.costUsd != null
+                  ? (last.provider ?? providerOf(last.model)) === "gemini"
+                    ? ` · free on Gemini's free tier (about $${last.usage.costUsd.toFixed(2)} with billing on)`
+                    : ` · cost about $${last.usage.costUsd.toFixed(2)}`
+                  : ""}
+                . {lastName} sees the desk&apos;s numbers plus ESPN&apos;s injury report and player notes, not confirmed lineups or later news:
+                check those before you play. A second opinion, not a guarantee.
               </div>
-            ) : null}
-
-            <div className="text-[11px] text-[var(--fg-dim)]">
-              {last.model} read {last.considered} lines · {stamp(last.observedAt)} · {last.usage.inputTokens.toLocaleString()} in /{" "}
-              {last.usage.outputTokens.toLocaleString()} out tokens
-              {last.usage.costUsd != null
-                ? (last.provider ?? providerOf(last.model)) === "gemini"
-                  ? ` · free on Gemini's free tier (about $${last.usage.costUsd.toFixed(2)} with billing on)`
-                  : ` · cost about $${last.usage.costUsd.toFixed(2)}`
-                : ""}
-              . {lastName} sees the desk&apos;s numbers plus ESPN&apos;s injury report and player notes, not confirmed lineups or later news:
-              check those before you play. A second opinion, not a guarantee.
             </div>
-          </div>
+          </Fold>
         ) : null}
       </div>
     </section>

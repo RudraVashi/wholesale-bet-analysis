@@ -6,10 +6,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useEsports } from "@/components/esports/esports-view";
 import { PlayerHistory } from "@/components/research/player-history";
-import { useAltLines } from "@/components/research/alts-view";
+import type { AltChance } from "@/lib/alt-lines";
+import { useAltLines } from "@/lib/client/alt-rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { PageHead } from "@/components/ui/page-head";
 import { Input } from "@/components/ui/input";
 import { candidateSlipLeg, usePickCandidates } from "@/lib/client/candidates";
 import { MAX_LEGS, useCheatSheet, useSettings, useSlip, useStatus } from "@/lib/client/desk";
@@ -42,12 +44,12 @@ function ResultRow({ e, onPick }: { e: PlayerEntry; onPick: (e: PlayerEntry) => 
       >
         <span>
           <span className="font-medium text-[var(--fg)]">{e.name}</span>{" "}
-          <span className="text-[12px] text-[var(--fg-dim)]">
+          <span className="text-[13px] text-[var(--fg-dim)]">
             {e.league}
             {matchup(e) ? ` · ${matchup(e)}` : ""}
           </span>
         </span>
-        <span className="text-[12px] text-[var(--fg-muted)]">
+        <span className="text-[13px] text-[var(--fg-muted)]">
           {parts.join(" · ")} · {startTime(e.startsAt)}
         </span>
       </button>
@@ -80,7 +82,7 @@ function SideCell({
         <Button
           size="sm"
           variant={inSlip ? "secondary" : "ghost"}
-          className="h-6 px-2 text-[11.5px]"
+          className="px-2.5"
           disabled={inSlip || gone || full}
           title={gone ? "The game has started" : full && !inSlip ? `The slip holds ${MAX_LEGS} legs` : `Add ${word} to the slip`}
           onClick={() => onAdd(c)}
@@ -92,7 +94,18 @@ function SideCell({
   );
 }
 
-function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack: () => void }) {
+/** A goblin's or demon's chance, marked ≈ when it's read off another of the player's numbers. */
+function AltCell({ c }: { c: AltChance | null | undefined }) {
+  if (!c) return <td className="r text-[var(--fg-dim)]">Not priced</td>;
+  return (
+    <td className="r num" title={c.anchor ? `No usable price at this number, so it's read off their ${fmt(c.anchor.line)} line` : undefined}>
+      {c.anchor ? "≈" : ""}
+      {pct(c.chance, 0)}
+    </td>
+  );
+}
+
+function PlayerDetail({ e, chances, now, onBack }: { e: PlayerEntry; chances: Map<string, AltChance | null>; now: number; onBack: () => void }) {
   const slip = useSlip();
   const [chosen, setChosen] = useState<{ prop: number; side: "over" | "under" | null }>({ prop: 0, side: null });
   const prop: PlayerProp | undefined = e.props[chosen.prop];
@@ -107,17 +120,17 @@ function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack:
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <button type="button" onClick={onBack} className="mb-1 inline-flex items-center gap-1 text-[12px] text-[var(--fg-muted)] hover:text-[var(--fg)]">
+          <button type="button" onClick={onBack} className="mb-1 inline-flex items-center gap-1 text-[13px] text-[var(--fg-muted)] hover:text-[var(--fg)]">
             <ArrowLeft size={13} /> All players
           </button>
-          <h1 className="text-[20px] font-semibold">{e.name}</h1>
-          <p className="text-[12.5px] text-[var(--fg-muted)]">
+          <h1 className="text-[22px] font-semibold">{e.name}</h1>
+          <p className="text-[13px] text-[var(--fg-muted)]">
             {e.league}
             {matchup(e) ? ` · ${matchup(e)}` : ""} · {startTime(e.startsAt)}
           </p>
         </div>
         {pricesAsOf ? (
-          <span className="text-[11.5px] text-[var(--fg-dim)]">
+          <span className="text-[12px] text-[var(--fg-dim)]">
             Book prices from {ago(ageSeconds(pricesAsOf, now))}
             {sheetOnly ? " (free cheat sheet)" : ""}
           </span>
@@ -126,7 +139,7 @@ function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack:
 
       {e.props.length ? (
         <Card>
-          <CardHeader className="text-[13px] font-medium">PrizePicks lines, priced by the books</CardHeader>
+          <CardHeader className="text-[16px] font-semibold">PrizePicks lines, priced by the books</CardHeader>
           <div className="overflow-x-auto">
             <table className="desk-table">
               <thead>
@@ -172,7 +185,7 @@ function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack:
                       <td className="r num text-[var(--fg-muted)]">{c?.books.length ?? "—"}</td>
                       <td>
                         {canResearch ? (
-                          <Button size="sm" variant={isChosen ? "secondary" : "ghost"} className="h-6 px-2 text-[11.5px]" aria-pressed={isChosen} onClick={() => setChosen({ prop: i, side: null })}>
+                          <Button size="sm" variant={isChosen ? "secondary" : "ghost"} className="px-2" aria-pressed={isChosen} onClick={() => setChosen({ prop: i, side: null })}>
                             History
                           </Button>
                         ) : null}
@@ -183,7 +196,7 @@ function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack:
               </tbody>
             </table>
           </div>
-          <CardBody className="border-t border-[var(--border)] text-[11.5px] text-[var(--fg-dim)]">
+          <CardBody className="border-t border-[var(--border)] text-[12px] text-[var(--fg-dim)]">
             Chance is the books&apos; no-vig price for each side; the bold one is where the market leans. A standard pick needs about 54–58% to pay
             off depending on the entry, so most lines are close to a coin flip.
           </CardBody>
@@ -192,10 +205,10 @@ function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack:
 
       {prop && canResearch ? (
         <div>
-          <div className="mb-2 flex flex-wrap items-center gap-2 text-[12.5px]">
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px]">
             <span className="text-[var(--fg-muted)]">History for {prop.stat} {fmt(prop.line)}:</span>
             {(["over", "under"] as const).map((s) => (
-              <Button key={s} size="sm" variant={side === s ? "secondary" : "ghost"} className="h-7" aria-pressed={side === s} onClick={() => setChosen({ prop: chosen.prop, side: s })}>
+              <Button key={s} size="sm" variant={side === s ? "secondary" : "ghost"} aria-pressed={side === s} onClick={() => setChosen({ prop: chosen.prop, side: s })}>
                 {s === "over" ? "More" : "Less"}
               </Button>
             ))}
@@ -217,9 +230,9 @@ function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack:
 
       {e.alts.length ? (
         <Card>
-          <CardHeader className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-medium">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2 text-[16px] font-semibold">
             <span>Goblins and demons</span>
-            <Link className="link text-[12px] font-normal" href="/alts">
+            <Link className="link text-[13px] font-normal" href="/alts">
               Full research on Goblins &amp; demons
             </Link>
           </CardHeader>
@@ -239,20 +252,25 @@ function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack:
                     <td>{a.stat}</td>
                     <td className="r num">{fmt(a.line)}</td>
                     <td className="capitalize text-[var(--fg-muted)]">{a.tier === "goblin" ? "Goblin (easier, pays less)" : "Demon (harder, pays more)"}</td>
-                    <td className="r num">{a.market != null ? pct(a.market, 0) : <span className="text-[var(--fg-dim)]">Not priced</span>}</td>
+                    <AltCell c={chances.get(a.key)} />
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {e.alts.some((a) => chances.get(a.key)?.anchor) ? (
+            <CardBody className="border-t border-[var(--border)] text-[12px] text-[var(--fg-dim)]">
+              ≈ means there&apos;s no usable price at that number, so the chance is read off another of this player&apos;s lines.
+            </CardBody>
+          ) : null}
         </Card>
       ) : null}
 
       {e.esports.length ? (
         <Card>
-          <CardHeader className="flex flex-wrap items-center justify-between gap-2 text-[13px] font-medium">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2 text-[16px] font-semibold">
             <span>Esports lines</span>
-            <Link className="link text-[12px] font-normal" href="/esports">
+            <Link className="link text-[13px] font-normal" href="/esports">
               Open the esports tracker
             </Link>
           </CardHeader>
@@ -280,7 +298,7 @@ function PlayerDetail({ e, now, onBack }: { e: PlayerEntry; now: number; onBack:
               </tbody>
             </table>
           </div>
-          <CardBody className="border-t border-[var(--border)] text-[11.5px] text-[var(--fg-dim)]">
+          <CardBody className="border-t border-[var(--border)] text-[12px] text-[var(--fg-dim)]">
             No sportsbook prices esports props, so there&apos;s no fair chance here; the tracker shows how the line has moved since PrizePicks posted it.
           </CardBody>
         </Card>
@@ -300,7 +318,7 @@ export function PlayersView() {
   const { settings } = useSettings();
   const { status, payouts } = useStatus();
   const cheat = useCheatSheet();
-  const cachedLeagues = useMemo(() => (status?.cachedLeagues ?? []).map((c) => c.league), [status]);
+  const cachedLeagues = useMemo(() => status?.cachedLeagues.map((c) => c.league) ?? null, [status]);
   const lines = usePickCandidates({ cheat: cheat.data, settings, payouts, cachedLeagues, boardVersion: null, now });
   const alts = useAltLines(now);
   const esports = useEsports();
@@ -323,10 +341,10 @@ export function PlayersView() {
   };
 
   if (selectedId) {
-    if (selected) return <PlayerDetail key={selected.id} e={selected} now={now} onBack={() => go({ q: query || null })} />;
+    if (selected) return <PlayerDetail key={selected.id} e={selected} chances={alts.chances} now={now} onBack={() => go({ q: query || null })} />;
     return (
-      <div className="space-y-3 text-[13px]">
-        <button type="button" onClick={() => go({ q: query || null })} className="inline-flex items-center gap-1 text-[12px] text-[var(--fg-muted)] hover:text-[var(--fg)]">
+      <div className="space-y-3 text-[14px]">
+        <button type="button" onClick={() => go({ q: query || null })} className="inline-flex items-center gap-1 text-[13px] text-[var(--fg-muted)] hover:text-[var(--fg)]">
           <ArrowLeft size={13} /> All players
         </button>
         <p className="text-[var(--fg-muted)]">
@@ -342,13 +360,10 @@ export function PlayersView() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-[18px] font-semibold">Players</h1>
-        <p className="max-w-3xl text-[12.5px] text-[var(--fg-muted)]">
-          Find anyone with a line up: every prop the books price, goblins and demons, esports, and two seasons of history. Searches what the desk
-          already has (saved boards and the free cheat sheet), so it spends no credits.
-        </p>
-      </div>
+      <PageHead title="Players">
+        Find anyone with a line up: every prop the books price, goblins and demons, esports and two seasons of history. It searches what the desk already has, so
+        it costs no credits.
+      </PageHead>
 
       <label className="relative block max-w-xl">
         <span className="sr-only">Search players or teams</span>
@@ -369,7 +384,7 @@ export function PlayersView() {
       </label>
 
       {!ready && index.length === 0 ? (
-        <div className="text-[12.5px] text-[var(--fg-dim)]">Loading every board the desk has saved…</div>
+        <div className="text-[13px] text-[var(--fg-dim)]">Loading every board the desk has saved…</div>
       ) : query.trim() ? (
         results.length ? (
           <Card>
@@ -380,9 +395,9 @@ export function PlayersView() {
             </ul>
           </Card>
         ) : (
-          <p className="text-[12.5px] text-[var(--fg-muted)]">
+          <p className="text-[13px] text-[var(--fg-muted)]">
             No one called &ldquo;{query}&rdquo; has a line up. The search covers {index.length.toLocaleString()} players on your saved boards
-            ({cachedLeagues.length ? cachedLeagues.join(", ") : "none yet"}) and the free cheat sheet. Refresh a league on the{" "}
+            ({cachedLeagues?.length ? cachedLeagues.join(", ") : "none yet"}) and the free cheat sheet. Refresh a league on the{" "}
             <Link className="link" href="/">
               Board
             </Link>{" "}
@@ -392,8 +407,8 @@ export function PlayersView() {
       ) : (
         <Card>
           <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[13px] font-medium">Most lines up right now</span>
-            <span className="text-[11.5px] text-[var(--fg-dim)]">
+            <span className="text-[16px] font-semibold">Most lines up right now</span>
+            <span className="text-[12px] text-[var(--fg-dim)]">
               {index.length.toLocaleString()} players{leagues.length ? ` · ${leagues.join(", ")}` : ""}
             </span>
           </CardHeader>
@@ -404,7 +419,7 @@ export function PlayersView() {
               ))}
             </ul>
           ) : (
-            <CardBody className="text-[12.5px] text-[var(--fg-muted)]">
+            <CardBody className="text-[13px] text-[var(--fg-muted)]">
               Nothing saved yet. Refresh a league on the{" "}
               <Link className="link" href="/">
                 Board

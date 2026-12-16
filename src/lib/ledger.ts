@@ -1,4 +1,4 @@
-import { evaluateEntry, findEntry } from "@/lib/pricing/pickem";
+import { entryWith, evaluateEntry, findEntry } from "@/lib/pricing/pickem";
 import { comboResult, gradeLeg, type GameLeague, type GameMarket, type GameResult, type LegOutcome, type LegPick } from "@/lib/gamelines";
 import type { PayoutTable, Side } from "@/lib/types";
 
@@ -58,6 +58,8 @@ export interface LedgerBet {
   fairAtPlacement?: number;
   closingFair?: number | null;
   entryKey?: string;
+  /** Power plays with odds-adjusted picks: what the app paid for every pick hitting, when it isn't the standard payout. */
+  allHitPays?: number;
   legs?: LedgerLeg[];
   /** Game-line combos: one per entry in legs, same order. */
   gameLegs?: GameLegRef[];
@@ -92,15 +94,14 @@ export interface EntryPayout {
 /**
  * What a PrizePicks entry pays from its leg results. A pushed or voided leg
  * drops out and the entry pays as the smaller one (a 6-pick Flex with a void
- * pays as a 5-pick Flex); under two legs left, the entry is refunded.
+ * pays as a 5-pick Flex, see entryWith); under two legs left, the entry is refunded.
  */
 export function entryPayout(results: LegResult[], entryKey: string, payouts: PayoutTable): EntryPayout {
   const hits = results.filter((r) => r === "hit").length;
   const counted = results.filter((r) => r === "hit" || r === "miss").length;
   if (results.some((r) => r === "open")) return { result: "open", multiplier: null, hits, counted };
-  const [type] = entryKey.split("-");
-  if (counted < 2) return { result: "push", multiplier: 1, hits, counted };
-  const entry = findEntry(payouts, `${type}-${counted}`);
+  const paysAs = entryWith(entryKey, counted);
+  const entry = paysAs ? findEntry(payouts, paysAs) : undefined;
   if (!entry) return { result: "push", multiplier: 1, hits, counted };
   const m = entry.payouts.find((p) => p.hits === hits)?.multiplier ?? 0;
   return { result: m > 1 ? "won" : m === 1 ? "push" : "lost", multiplier: m, hits, counted };
@@ -112,7 +113,10 @@ export function pickemOutcome(
   payouts: PayoutTable,
 ): { result: BetResult; multiplier: number | null } {
   if (!bet.entryKey) return { result: "open", multiplier: null };
-  const { result, multiplier } = entryPayout((bet.legs ?? []).map((l) => l.result), bet.entryKey, payouts);
+  const legs = bet.legs ?? [];
+  const { result, multiplier, hits } = entryPayout(legs.map((l) => l.result), bet.entryKey, payouts);
+  // Only for the full entry: with a pick taken out the app works out a new payout, and the standard one is the best guess.
+  if (bet.allHitPays != null && result !== "open" && hits === legs.length) return { result: "won", multiplier: bet.allHitPays };
   return { result, multiplier };
 }
 

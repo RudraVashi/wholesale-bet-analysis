@@ -3,7 +3,8 @@ import { readyToGrade, type GradeRequest } from "@/lib/grade";
 import { researchLeague, researchLine, type GameLogEntry } from "@/lib/research";
 import { listKeys, readJson, writeJson } from "@/lib/server/cache";
 import { gradeWith, logsFor, logsKey } from "@/lib/server/grade";
-import { gameDay, mergeRows, sheetChance, trackKey, type TrackDay, type TrackLine, type TrackResult } from "@/lib/track";
+import type { CloseAt } from "@/lib/learn";
+import { chanceOf, closingLines, gameDay, mergeRows, sheetChance, trackKey, type TrackDay, type TrackLine, type TrackResult } from "@/lib/track";
 import type { CheatRow, CheatSheet } from "@/lib/types";
 
 /**
@@ -51,8 +52,10 @@ export function recordSheets(sheets: CheatSheet[]): Promise<void> {
 }
 
 /**
- * The first saved price for each row and the price now, both as the chance of the row's side
- * from the cheat sheet's own books, so extra books joining or dropping out never reads as a move.
+ * The first saved price for each row and the price now, both as the chance of the row's side.
+ * Like is set against like, so books joining or dropping out never reads as a move: a line the
+ * extra books price against their own first price, when as many of them set it; a line only the
+ * sheet prices against the sheet's.
  */
 export async function openPrices(rows: CheatRow[]): Promise<Map<string, { fair: number; at: string; to: number }>> {
   const needed = new Set<string>();
@@ -64,9 +67,11 @@ export async function openPrices(rows: CheatRow[]): Promise<Map<string, { fair: 
     for (const r of rows) {
       if (!priced(r)) continue;
       const l = day.lines[trackKey(r)];
-      const from = l ? sheetChance(l.first, r.side) : null;
-      const to = r.sheetFair !== undefined ? r.sheetFair : r.fair;
-      if (l && from != null && to != null) out.set(l.key, { fair: from, at: l.first.at, to });
+      if (!l) continue;
+      let from: number | null;
+      if (r.extra) from = l.first.extra !== undefined && l.first.extraBooks === r.extra.books.length ? chanceOf(l.first, r.side) : null;
+      else from = sheetChance(l.first, r.side);
+      if (from != null) out.set(l.key, { fair: from, at: l.first.at, to: r.fair! });
     }
   }
   return out;
@@ -84,6 +89,27 @@ export async function loadDays(since?: string): Promise<TrackDay[]> {
     if (day) out.push(day);
   }
   return out;
+}
+
+/**
+ * Saves where the books closed on one league's lines for one game day, and returns the cheat
+ * sheet's chance of More next to that close for each standard line both priced.
+ */
+export function saveCloses(
+  day: string,
+  league: string,
+  closeOf: (l: TrackLine) => CloseAt | null,
+): Promise<{ sheet: number; close: number }[]> {
+  return serial(async () => {
+    const d = (await readDays([day]))[day]!;
+    const lines = Object.values(d.lines).filter((l) => l.league === league);
+    for (const l of lines) l.close = closeOf(l);
+    if (lines.length) await writeJson(keyFor(day), d);
+    return closingLines(lines).flatMap((l) => {
+      const sheet = l.tier === "standard" ? sheetChance(l.last, "over") : null;
+      return sheet != null && l.close ? [{ sheet, close: l.close.over }] : [];
+    });
+  });
 }
 
 /** Lines whose games should be over and that haven't been graded or given up on. */

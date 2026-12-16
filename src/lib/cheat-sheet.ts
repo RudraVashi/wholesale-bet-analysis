@@ -1,4 +1,6 @@
-import type { CheatRow, Side, Tier } from "@/lib/types";
+import { crossedLines } from "@/lib/pricing/ladder";
+import { spreadFor, type SpreadTuning } from "@/lib/pricing/move";
+import { isExchange, tradesProps, type CheatRow, type Side, type Tier } from "@/lib/types";
 
 /**
  * The API's free public cheat sheet. Keyless, costs no credits, refreshed
@@ -22,6 +24,18 @@ function sideOf(v: unknown): Side | null {
   return null;
 }
 
+/**
+ * Whether a chance from the sheet leans on prices nobody trades at, so it can't be used. The sheet
+ * averages its sources, Polymarket's untraded midpoint included (see tradesProps): on Dec 16 2026
+ * the chances with it among them sat 5.8 points from the sportsbooks', mostly low, and 2.0 with its
+ * part taken out. A goblin's or demon's chance counts in full, so any of it rules the chance out; a
+ * standard line's counts for a quarter of its lean, so only one with nothing else behind it goes.
+ */
+export function leansOnUntraded(tier: Tier, books: string[]): boolean {
+  if (books.length === 0) return false;
+  return tier === "standard" ? !books.some(tradesProps) : !books.every(tradesProps);
+}
+
 export function normalizeCheatRow(r: Record<string, unknown>): CheatRow | null {
   const player = str(r.player);
   const stat = str(r.stat);
@@ -29,7 +43,13 @@ export function normalizeCheatRow(r: Record<string, unknown>): CheatRow | null {
   const side = sideOf(r.side);
   const league = str(r.league);
   if (!player || !stat || line == null || !side || !league) return null;
-  const fair = num(r.fair_probability);
+  const books = (str(r.books) ?? "").split("|").map((b) => b.trim()).filter(Boolean);
+  const tier = tierOf(r.tier);
+  const given = num(r.fair_probability);
+  const fair = given != null && given > 0 && given < 1 ? given : null;
+  // An exchange nobody has traded on sits at exactly 50/50, which says nothing about the pick either.
+  const untraded = fair === 0.5 && books.length > 0 && books.every(isExchange);
+  const thin = fair != null && (untraded || leansOnUntraded(tier, books));
   return {
     section: str(r.section) ?? "unknown",
     adjustedPayout: typeof r.adjusted_payout === "boolean" ? r.adjusted_payout : null,
@@ -40,11 +60,49 @@ export function normalizeCheatRow(r: Record<string, unknown>): CheatRow | null {
     startsAt: str(r.starts_at),
     stat,
     line,
-    tier: tierOf(r.tier),
+    tier,
     side,
-    fair: fair != null && fair > 0 && fair < 1 ? fair : null,
-    books: (str(r.books) ?? "").split("|").map((b) => b.trim()).filter(Boolean),
+    fair: thin ? null : fair,
+    books,
+    ...(thin ? { unused: "thin" as const } : {}),
     lastGames: num(r.last_games),
     lastHits: num(r.last_hits),
   };
+}
+
+/** Why a chance for a line isn't used, for the pages that would have shown it. */
+export const UNUSED_WHY: Record<NonNullable<CheatRow["unused"]>, string> = {
+  thin: "The cheat sheet gives a chance here, but it leans on an exchange where almost nobody trades this, so the desk doesn't use it.",
+  order: "The price at this number can't be right next to a better-backed one at another of this player's numbers, so the desk doesn't use it.",
+};
+
+/** A row whose price isn't used after all, with nothing left of it. */
+export const withoutPrice = (r: CheatRow): CheatRow => ({
+  ...r,
+  fair: null,
+  unused: "order",
+  basis: undefined,
+  counted: undefined,
+  se: undefined,
+  extra: undefined,
+  sheetFair: undefined,
+  pricesAsOf: undefined,
+});
+
+/**
+ * One sheet's priced rows, with any price that can't be right next to a better-backed one at
+ * another of the player's numbers taken off (see pricing/ladder): an easier number is never
+ * rated less likely than a harder one.
+ */
+export function settleSheet(rows: CheatRow[], tuning?: SpreadTuning | null): CheatRow[] {
+  const crossed = crossedLines(rows, {
+    at: (r) => r,
+    rung: (r) => {
+      if (r.fair == null) return null;
+      const p = r.counted ?? r.fair;
+      return { line: r.line, over: r.side === "over" ? p : 1 - p, books: r.books, basis: r.basis ?? "sheet", standard: r.tier === "standard" };
+    },
+    spread: (r) => spreadFor(r.league, r.stat, tuning),
+  });
+  return crossed.size ? rows.map((r) => (crossed.has(r) ? withoutPrice(r) : r)) : rows;
 }

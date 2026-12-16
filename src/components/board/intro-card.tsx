@@ -1,36 +1,34 @@
 "use client";
 
-import { Compass, X } from "lucide-react";
-import Link from "next/link";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Term } from "@/components/ui/term";
 import { useStored } from "@/lib/client/store";
+import { useView } from "@/lib/client/view";
 
-/** Kept on this device only: each device gets the welcome once. */
-export const INTRO_KEY = "desk.intro.v1";
+/** Kept on this device only: each device gets it once. */
+const INTRO_KEY = "desk.intro.analysis.v1";
 
-/** A first-visit pointer to the guide. Dismissed for good with one click. */
+/** What this side of the desk is for, and the way back to the plain one. Dismissed for good with one click. */
 export function IntroCard() {
   const [dismissed, setDismissed, hydrated] = useStored<boolean>(INTRO_KEY, false);
+  const { setView } = useView();
   if (!hydrated || dismissed) return null;
   return (
-    <section className="flex flex-wrap items-start gap-3 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-3" aria-label="Welcome">
-      <Compass size={18} className="mt-0.5 shrink-0 text-[var(--accent)]" aria-hidden />
-      <div className="min-w-0 flex-1 text-[13px] leading-relaxed">
-        <div className="font-medium text-[var(--fg)]">New here? This desk compares PrizePicks lines with what the sportsbooks think.</div>
-        <div className="text-[var(--fg-muted)]">
-          When the books give a pick a better chance than PrizePicks&apos; payout needs, it shows in green. The{" "}
-          <Link className="link" href="/guide">
-            two-minute guide
-          </Link>{" "}
-          explains the one number that matters and a routine that works.
-        </div>
+    <section className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-[var(--accent)]/15 py-3 pl-4 pr-2" aria-label="About these pages">
+      <div className="min-w-0 flex-1 basis-[280px] text-[14px] leading-relaxed">
+        <p className="font-medium text-[var(--fg)]">These pages show every number behind the picks.</p>
+        <p className="text-[var(--fg-muted)]">
+          Tap a word with a <Term text="Every word like this has its meaning behind it. The full list is under More, in What the words mean.">dotted line</Term> to see what it
+          means. For just what to play and what to skip, use Simple.
+        </p>
       </div>
-      <div className="flex items-center gap-1">
-        <Link href="/guide" className={buttonVariants({ size: "sm" })}>
-          Read the guide
-        </Link>
-        <Button size="sm" variant="ghost" aria-label="Dismiss the welcome" onClick={() => setDismissed(true)}>
-          <X size={14} />
+      <div className="ml-auto flex items-center gap-1">
+        <Button size="sm" onClick={() => setView("simple")}>
+          Go to Simple
+        </Button>
+        <Button size="sm" variant="ghost" className="px-2" aria-label="Hide this note" onClick={() => setDismissed(true)}>
+          <X size={16} />
         </Button>
       </div>
     </section>

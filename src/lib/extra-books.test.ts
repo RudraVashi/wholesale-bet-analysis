@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   compactCatalogue,
-  extraFair,
   extraKey,
   findPrices,
   flipName,
@@ -10,19 +9,23 @@ import {
   MIN_GAP_MS,
   nextReadAt,
   oddsPapiProps,
+  openedPrice,
   playerKey,
+  priceSheetRow,
   sgoEventProps,
+  sgoFinishedProps,
   sgoOddIds,
   usableFor,
-  withExtraBooks,
   withExtraQuotes,
   type ExtraFeed,
   type SourcedPrice,
 } from "@/lib/extra-books";
 import { americanToDecimal, invLogit, logit } from "@/lib/pricing/odds";
 import { devig } from "@/lib/pricing/devig";
+import { moveChance, spreadFor } from "@/lib/pricing/move";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { priceRow } from "@/lib/pricing/price-row";
+import { sheetCounted } from "@/lib/pricing/trust";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import type { CheatRow, PropRow } from "@/lib/types";
 
@@ -173,6 +176,65 @@ describe("SportsGameOdds", () => {
   it("skips games already under way", () => {
     const ev = sgoEvent({}, { started: true });
     assert.deepEqual(sgoEventProps(ev, "NBA", "basketball"), []);
+  });
+
+  const points = (side: "over" | "under", byBookmaker: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    oddID: `points-LEBRON_JAMES_1_NBA-game-ou-${side}`,
+    opposingOddID: `points-LEBRON_JAMES_1_NBA-game-ou-${side === "over" ? "under" : "over"}`,
+    statID: "points",
+    periodID: "game",
+    betTypeID: "ou",
+    sideID: side,
+    playerID: "LEBRON_JAMES_1_NBA",
+    byBookmaker,
+    ...extra,
+  });
+
+  it("keeps each book's own opening number next to its price now", () => {
+    const ev = sgoEvent({
+      o: points("over", {
+        draftkings: book("-115", "26.5", { openOdds: "-110", openOverUnder: "24.5" }),
+        fanduel: book("-110", "26.5", { openOdds: "-110", openOverUnder: "24.5" }), // the under opened at another number
+        caesars: book("-110", "26.5"),
+      }),
+      "points-LEBRON_JAMES_1_NBA-game-ou-under": points("under", {
+        draftkings: book("-105", "26.5", { openOdds: "-110", openOverUnder: "24.5" }),
+        fanduel: book("-110", "26.5", { openOdds: "-110", openOverUnder: "25.5" }),
+        caesars: book("-110", "26.5"),
+      }),
+    });
+    const [p] = sgoEventProps(ev, "NBA", "basketball");
+    const by = new Map(p!.prices.map((x) => [x.book, x]));
+    assert.equal(by.get("draftkings")!.line, 26.5);
+    assert.equal(by.get("draftkings")!.open!.line, 24.5);
+    assert.ok(Math.abs(by.get("draftkings")!.open!.over - americanToDecimal(-110)) < 1e-9);
+    assert.equal(by.get("fanduel")!.open, undefined);
+    assert.equal(by.get("caesars")!.open, undefined);
+  });
+
+  it("reads a finished game's closing prices and the player's number, leaving out players who sat", () => {
+    const closed = (line: string, odds = "-110") => ({ closeOdds: odds, closeOverUnder: line, openOdds: "-110", openOverUnder: "24.5", odds: "+900", overUnder: "40.5", available: false });
+    const ev = (score: number | null, minutesPlayed = 34) => ({
+      ...sgoEvent(
+        {
+          o: points("over", { draftkings: closed("26.5", "-120"), fanduel: closed("25.5") }, { score }),
+          "points-LEBRON_JAMES_1_NBA-game-ou-under": points("under", { draftkings: closed("26.5", "+100"), fanduel: closed("25.5") }),
+        },
+        { started: true, ended: true },
+      ),
+      results: { game: { LEBRON_JAMES_1_NBA: { minutesPlayed } } },
+    });
+    const [p] = sgoFinishedProps(ev(29), "NBA", "basketball");
+    assert.equal(p!.score, 29);
+    assert.deepEqual(p!.prices.map((x) => [x.book, x.line, x.open?.line]), [
+      ["draftkings", 26.5, 24.5],
+      ["fanduel", 25.5, 24.5],
+    ]);
+    assert.equal("playerID" in p!, false);
+    assert.deepEqual(sgoFinishedProps(ev(0, 0), "NBA", "basketball"), []);
+    assert.deepEqual(sgoFinishedProps(ev(null), "NBA", "basketball"), []);
+    // Live reads still refuse a game that's over.
+    assert.deepEqual(sgoEventProps(ev(29), "NBA", "basketball"), []);
   });
 
   it("asks only for full-game player props", () => {
@@ -329,70 +391,89 @@ describe("pricing a cheat-sheet line", () => {
   });
   const fairOver = (o: number, u: number) => devig([1 / o, 1 / u], "power")[0]!;
 
-  it("prices exactly the line, without interpolating", () => {
-    const prices = [price("draftkings", 23.5, 1.8, 2.0), price("draftkings", 25.5, 2.1, 1.75)];
-    assert.equal(extraFair(prices, 24.5), null);
-    assert.deepEqual(withExtraBooks(row(), prices), row());
-  });
-
-  it("averages the sheet with the extra books in log-odds, by weight, never counting a book twice", () => {
-    const prices = [price("draftkings", 24.5, 1.8, 2.05), price("pinnacle", 24.5, 1.85, 2.02), price("fanduel", 24.5, 1.5, 2.6)];
-    const r = withExtraBooks(row(), prices);
-    const dk = fairOver(1.8, 2.05);
-    const pin = fairOver(1.85, 2.02);
-    const extraOver = invLogit((2 * logit(dk) + 3 * logit(pin)) / 5);
-    const want = invLogit((2 * logit(0.55) + 5 * logit(extraOver)) / 7);
+  it("lets the sportsbooks alone set the chance, and keeps the sheet's only to compare", () => {
+    const prices = [price("draftkings", 24.5, 1.8, 2.05), price("pinnacle", 24.5, 1.85, 2.02, "2026-12-14T17:20:00.000Z")];
+    const r = priceSheetRow(row({ fair: 0.7 }), prices);
+    const want = invLogit((2 * logit(fairOver(1.8, 2.05)) + 3 * logit(fairOver(1.85, 2.02))) / 5);
     assert.ok(Math.abs(r.fair! - want) < 1e-9);
-    assert.equal(r.side, "over");
-    assert.deepEqual(r.books, ["fanduel", "draftkings", "pinnacle"]);
-    assert.equal(r.sheetFair, 0.55);
-    assert.ok(Math.abs(r.extra!.fair - extraOver) < 1e-9);
-    assert.deepEqual(r.extra!.books, ["draftkings", "pinnacle"]);
-    // The sheet's own time still stands for a line it priced.
-    assert.equal(r.pricesAsOf, undefined);
+    assert.equal(r.basis, "books");
+    assert.deepEqual(r.books.sort(), ["draftkings", "pinnacle"]);
+    assert.equal(r.sheetFair, 0.7);
+    assert.ok(r.counted! < r.fair! && r.counted! > r.fair! - 0.01, `counted ${r.counted}`);
+    assert.deepEqual([r.extra!.number, r.extra!.moved], [24.5, false]);
+    // As old as the older read behind it.
+    assert.equal(r.pricesAsOf, "2026-12-14T17:20:00.000Z");
   });
 
-  it("switches a standard line to the side the combined price favours", () => {
+  it("counts about a quarter of a chance only the sheet gives", () => {
+    const r = priceSheetRow(row({ fair: 0.6 }), []);
+    assert.equal(r.basis, "sheet");
+    assert.equal(r.fair, 0.6);
+    assert.ok(Math.abs(r.counted! - sheetCounted(0.6)) < 1e-12);
+    assert.ok(r.counted! > 0.52 && r.counted! < 0.53, `counted ${r.counted}`);
+    assert.equal(r.extra, undefined);
+    // What it has learned since replaces the shipped share.
+    assert.ok(Math.abs(priceSheetRow(row({ fair: 0.6 }), [], { sheetLean: 0 }).counted! - 0.5) < 1e-12);
+    // The sheet's goblin and demon chances do hold up, so they count in full.
+    assert.equal(priceSheetRow(row({ tier: "goblin", line: 19.5, fair: 0.78 }), []).counted, 0.78);
+    assert.equal(priceSheetRow(row({ fair: null, books: [] }), []).basis, undefined);
+  });
+
+  it("moves prices at another number to PrizePicks'", () => {
+    const prices = [price("draftkings", 26.5, 1.91, 1.91), price("fanduel", 26.5, 1.91, 1.91)];
+    const r = priceSheetRow(row({ fair: null, books: [] }), prices);
+    const want = moveChance(26.5, 0.5, 24.5, spreadFor("NBA", "Points")!);
+    assert.ok(want > 0.55 && want < 0.62);
+    assert.ok(Math.abs(r.fair! - want) < 1e-9);
+    assert.deepEqual([r.side, r.basis, r.extra!.number, r.extra!.moved], ["over", "books", 26.5, true]);
+    assert.equal(r.sheetFair, null);
+    // Your Settings switch turns that off, and so does a stat with no tested spread.
+    assert.equal(priceSheetRow(row(), prices, { allowInterpolation: false }).basis, "sheet");
+    assert.equal(priceSheetRow(row({ league: "CFB" }), prices).basis, "sheet");
+  });
+
+  it("switches a standard line to the side the books favour, and keeps More on goblins and demons", () => {
     const prices = [price("pinnacle", 24.5, 2.3, 1.62), price("draftkings", 24.5, 2.25, 1.65)];
-    const r = withExtraBooks(row({ fair: 0.52 }), prices);
+    const r = priceSheetRow(row({ fair: 0.52 }), prices);
     assert.equal(r.side, "under");
     assert.ok(r.fair! > 0.5);
-    assert.equal(r.sheetFair, 0.48);
-    assert.ok(r.extra!.fair > 0.5);
+    assert.ok(Math.abs(r.sheetFair! - 0.48) < 1e-12);
     assert.equal(r.lastHits, 4);
+    const demon = priceSheetRow(row({ tier: "demon", fair: null, books: [] }), prices);
+    assert.equal(demon.side, "over");
+    assert.ok(demon.fair! < 0.5);
+    assert.equal(demon.counted, demon.fair);
   });
 
-  it("keeps More on goblins and demons", () => {
-    const prices = [price("pinnacle", 24.5, 2.3, 1.62)];
-    const r = withExtraBooks(row({ tier: "demon", fair: null, books: [] }), prices);
-    assert.equal(r.side, "over");
-    assert.ok(r.fair! < 0.5);
-  });
-
-  it("prices a line the sheet left unpriced, with the extra books' read time", () => {
-    const prices = [price("draftkings", 24.5, 1.8, 2.05, "2026-12-14T17:20:00.000Z"), price("pinnacle", 24.5, 1.85, 2.02)];
-    const r = withExtraBooks(row({ fair: null, books: [] }), prices);
-    assert.ok(r.fair! > 0.5);
-    assert.equal(r.sheetFair, null);
-    assert.equal(r.pricesAsOf, "2026-12-14T17:20:00.000Z");
-    assert.equal(r.extra!.asOf, "2026-12-14T17:20:00.000Z");
+  it("doesn't believe a book or two putting a standard line past 80%", () => {
+    const odd = [price("draftkings", 24.5, 1.1, 7), price("fanduel", 24.5, 1.11, 6.8)];
+    assert.equal(priceSheetRow(row(), odd).basis, "sheet");
+    // On a goblin that's an ordinary price.
+    assert.equal(priceSheetRow(row({ tier: "goblin" }), odd).basis, "books");
   });
 
   it("uses your venue weights and de-vig method", () => {
-    const prices = [price("draftkings", 24.5, 1.8, 2.05, "2026-12-14T17:20:00.000Z"), price("pinnacle", 24.5, 1.85, 2.02)];
-    // The sheet's only book weighted 0: the extra books alone price the line, at their read time.
-    const off = withExtraBooks(row(), prices, { weights: { ...DEFAULT_SETTINGS.bookWeights, fanduel: 0 } });
-    assert.ok(Math.abs(off.fair! - off.extra!.fair) < 1e-12);
-    assert.deepEqual(off.books, ["draftkings", "pinnacle"]);
-    assert.equal(off.sheetFair, 0.55);
-    assert.equal(off.pricesAsOf, "2026-12-14T17:20:00.000Z");
-    // An extra book weighted 0 is left out.
-    const noPin = withExtraBooks(row(), prices, { weights: { ...DEFAULT_SETTINGS.bookWeights, pinnacle: 0 } });
-    assert.deepEqual(noPin.extra!.books, ["draftkings"]);
-    // Every extra book weighted 0: nothing changes.
-    assert.deepEqual(withExtraBooks(row(), prices, { weights: { ...DEFAULT_SETTINGS.bookWeights, pinnacle: 0, draftkings: 0 } }), row());
-    // The de-vig method is yours too.
-    assert.notEqual(withExtraBooks(row(), prices, { method: "additive" }).extra!.fair, withExtraBooks(row(), prices).extra!.fair);
+    const prices = [price("draftkings", 24.5, 1.7, 2.2), price("pinnacle", 24.5, 1.85, 2.02)];
+    const noPin = priceSheetRow(row(), prices, { weights: { ...DEFAULT_SETTINGS.bookWeights, pinnacle: 0 } });
+    assert.deepEqual(noPin.books, ["draftkings"]);
+    assert.equal(priceSheetRow(row(), prices, { weights: { ...DEFAULT_SETTINGS.bookWeights, pinnacle: 0, draftkings: 0 } }).basis, "sheet");
+    assert.notEqual(priceSheetRow(row(), prices, { method: "additive" }).fair, priceSheetRow(row(), prices).fair);
+  });
+
+  it("says where the books opened, at PrizePicks' number", () => {
+    const opened = (p: SourcedPrice, line: number): SourcedPrice => ({ ...p, open: { line, over: 1.91, under: 1.91 } });
+    const spread = spreadFor("NBA", "Points");
+    const moved = [opened(price("draftkings", 26.5, 1.91, 1.91), 24.5), opened(price("fanduel", 26.5, 1.91, 1.91), 24.5)];
+    const o = openedPrice(moved, 24.5, { spread })!;
+    assert.deepEqual([o.from, o.to], [24.5, 26.5]);
+    assert.ok(Math.abs(o.over - 0.5) < 1e-9 && o.now > 0.55);
+    assert.deepEqual(priceSheetRow(row(), moved).extra!.opened, o);
+    // Like with like: a book whose opening isn't known stays out of both sides of the comparison.
+    const mixed = openedPrice([...moved, price("caesars", 28.5, 1.91, 1.91)], 24.5, { spread })!;
+    assert.deepEqual(mixed, o);
+    assert.equal(openedPrice([price("draftkings", 26.5, 1.91, 1.91)], 24.5, { spread }), null);
+    // A stand-in "opening" number far from today's isn't a move.
+    assert.equal(openedPrice([opened(price("draftkings", 26.5, 1.91, 1.91), 0.5)], 24.5, { spread }), null);
   });
 });
 
@@ -451,10 +532,19 @@ describe("adding books to a board row", () => {
     // Pinnacle at 2.6 on More against FanDuel's 1.91/1.91 would be a big "edge" if it were bettable.
     const row = withExtraQuotes(boardRow(["fanduel"]), [price("pinnacle", 24.5, 2.6, 1.5)]);
     assert.ok(row.quotes.filter((q) => q.book === "pinnacle").every((q) => q.via === "oddspapi"));
-    const priced = priceRow(row, DEFAULT_SETTINGS, FALLBACK_PAYOUTS, Date.parse(START) - 3600_000);
+    const priced = priceRow(row, DEFAULT_SETTINGS, FALLBACK_PAYOUTS, NOW);
     assert.ok(priced.fair!.books.includes("pinnacle"));
     assert.ok(priced.opportunities.length > 0);
     assert.equal(priced.opportunities.filter((o) => o.quote.book === "pinnacle").length, 0);
+  });
+
+  it("stops counting a read once it's too old for the game", () => {
+    // Read at 17:40 for a midnight start: usable for a third of the 6h20m left, so until about 19:47.
+    const row = withExtraQuotes(boardRow(["fanduel"]), [price("pinnacle", 24.5, 2.0, 1.85)]);
+    assert.ok(row.quotes.filter((q) => q.book === "pinnacle").every((q) => q.confirmedAt === "2026-12-14T17:40:00.000Z"));
+    assert.ok(priceRow(row, DEFAULT_SETTINGS, FALLBACK_PAYOUTS, NOW).fair!.books.includes("pinnacle"));
+    const later = priceRow(row, DEFAULT_SETTINGS, FALLBACK_PAYOUTS, Date.parse(START) - H);
+    assert.deepEqual(later.fair!.books, ["fanduel"]);
   });
 });
 

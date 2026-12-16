@@ -4,23 +4,28 @@ import { normalizeCheatRow } from "@/lib/cheat-sheet";
 import {
   activeRecord,
   alreadyLocked,
+  lockWait,
   withLocked,
   candidatesFromCheatSheet,
   choosePick,
   confidenceOf,
+  countedOf,
   findPartner,
   gameKey,
   marketMove,
   marketSummary,
   withClose,
   mergeCandidates,
+  otherSide,
   propKey,
   recordFrom,
   trackRecord,
+  usableCandidates,
   type PickCandidate,
   type PickRecord,
 } from "@/lib/pick";
-import type { CheatSheet } from "@/lib/types";
+import type { InjuryLevel, InjuryNote } from "@/lib/context";
+import type { CheatRow, CheatSheet } from "@/lib/types";
 
 const close = (a: number, b: number, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
 
@@ -64,6 +69,32 @@ describe("pick of the day", () => {
     assert.equal(gameKey("SAS", "BOS", SOON, "a"), gameKey("BOS", "SAS", SOON, "b"));
   });
 
+  it("doesn't take an untraded exchange's 50/50 for a price", () => {
+    const row = (fair: number, books: string) =>
+      normalizeCheatRow({ player: "Daniss Jenkins", stat: "Steals", line: 2.5, side: "more", league: "NBA", tier: "demon", fair_probability: fair, books })!;
+    assert.deepEqual([row(0.5, "novig").fair, row(0.5, "novig").unused], [null, "thin"]);
+    assert.equal(row(0.5, "novig|kalshi").fair, null);
+    assert.deepEqual([row(0.501, "novig").fair, row(0.501, "novig").unused], [0.501, undefined]);
+    assert.equal(row(0.5, "novig|fanduel").fair, 0.5);
+    assert.equal(row(0.5, "").fair, 0.5);
+  });
+
+  it("doesn't use a chance that leans on Polymarket, where almost nobody trades player props", () => {
+    const row = (tier: string, fair: number | null, books: string) =>
+      normalizeCheatRow({ player: "Paul George", stat: "Steals", line: 0.5, side: "more", league: "NBA", tier, fair_probability: fair, books })!;
+    // Both of these came up at about 45 in 100, at 0.5 steals and at 2.5.
+    assert.deepEqual([row("goblin", 0.452, "polymarket").fair, row("goblin", 0.452, "polymarket").unused], [null, "thin"]);
+    assert.equal(row("demon", 0.449, "polymarket").fair, null);
+    // The sheet averages its sources, so Polymarket drags down a price other books have too.
+    assert.deepEqual([row("goblin", 0.671, "fanduel|novig|polymarket").fair, row("goblin", 0.671, "fanduel|novig|polymarket").books.length], [null, 3]);
+    assert.equal(row("goblin", 0.838, "fanduel|novig").fair, 0.838);
+    // A standard line counts for a quarter of its lean, so it takes nothing else behind it.
+    assert.equal(row("standard", 0.55, "polymarket").fair, null);
+    assert.equal(row("standard", 0.55, "novig|polymarket").fair, 0.55);
+    // Nothing given isn't the same as something not used.
+    assert.deepEqual([row("goblin", null, "polymarket").fair, row("goblin", null, "polymarket").unused], [null, undefined]);
+  });
+
   it("reads cheat-sheet rows and maps more/less to over/under", () => {
     const r = normalizeCheatRow({
       section: "adjusted",
@@ -95,7 +126,7 @@ describe("pick of the day", () => {
     const out = choosePick(
       [
         cand({ player: "One Book", fair: 0.7, books: ["novig"] }),
-        cand({ player: "Stale", fair: 0.68, pricesAsOf: "2026-12-11T02:30:00Z" }), // 90 minutes old
+        cand({ player: "Stale", fair: 0.68, pricesAsOf: "2026-12-10T23:30:00Z" }), // 4.5 hours old
         cand({ player: "Started", fair: 0.66, startsAt: "2026-12-11T03:30:00Z" }),
         cand({ player: "Winner", fair: 0.62 }),
         cand({ player: "Runner Up", fair: 0.6 }),
@@ -107,6 +138,32 @@ describe("pick of the day", () => {
     assert.equal(out.eligible, 2);
     assert.equal(out.considered, 5); // the started game is outside the window
     close(out.pick!.cushion, 0.62 - 0.57735);
+  });
+
+  it("never picks a player the injury report says may sit, or a goalie who isn't starting", () => {
+    const listed = (level: InjuryLevel): InjuryNote => ({ player: "x", team: "SAS", position: null, level, status: level, part: null, note: null, updated: null, returnDate: null });
+    const cands = [
+      cand({ player: "Questionable", fair: 0.66, injury: listed("questionable") }),
+      cand({ player: "Backup", fair: 0.65, stat: "Goalie Saves", goalie: { starter: "Someone Else", starts: false, confirmed: false } }),
+      cand({ player: "Probable", fair: 0.62, injury: listed("probable") }),
+      cand({ player: "Starter", fair: 0.6, stat: "Goalie Saves", goalie: { starter: "Starter", starts: true, confirmed: true } }),
+    ];
+    const out = choosePick(cands, OPTS);
+    assert.equal(out.pick?.player, "Probable");
+    assert.equal(out.misses.may_not_play, 2);
+    assert.deepEqual(usableCandidates(cands, OPTS).map((c) => c.player), ["Probable", "Starter"]);
+    assert.equal(usableCandidates(cands, { ...OPTS, anyHealth: true }).length, 4, "to see who was passed over");
+    const none = choosePick(cands.slice(0, 1), OPTS);
+    assert.deepEqual([none.pick, none.lean, none.nearMissReason], [null, null, "may_not_play"]);
+  });
+
+  it("reads a line's other side off the one the sheet lists", () => {
+    const o = otherSide(cand({ player: "A", side: "under", fair: 0.58, counted: 0.55, lastGames: 10, lastHits: 7 }));
+    assert.equal(o.side, "over");
+    assert.ok(o.key.endsWith("|over"));
+    close(o.fair, 0.42);
+    close(o.counted!, 0.45);
+    assert.equal(o.lastHits, null);
   });
 
   it("prefers a standard-payout line to a likelier odds-adjusted one", () => {
@@ -138,6 +195,82 @@ describe("pick of the day", () => {
     close(out.pair!.minPayout, 1 / (0.62 * 0.59));
   });
 
+  it("judges lines by their counted chance: market, less price noise", () => {
+    // Market 60.2% from two books loses to 60.0% from five that agree once the noise is counted.
+    const out = choosePick(
+      [
+        cand({ player: "Two Books", fair: 0.602, counted: 0.5916 }),
+        cand({ player: "Five Books", fair: 0.6, counted: 0.5934, books: ["fanduel", "novig", "draftkings", "pinnacle", "caesars"] }),
+      ],
+      OPTS,
+    );
+    assert.equal(out.pick?.player, "Five Books");
+    close(out.pick!.cushion, 0.5934 - OPTS.threshold);
+    // Over the bar on the market's number, under it once counted: a miss, not a pick.
+    const short = choosePick([cand({ player: "Thin", fair: 0.585, counted: 0.574 })], OPTS);
+    assert.equal(short.pick, null);
+    assert.equal(short.nearMissReason, "below_threshold");
+    assert.equal(short.lean?.player, "Thin");
+    // The pair is priced with counted chances too, and the record keeps both numbers.
+    const pair = choosePick(
+      [cand({ player: "A", fair: 0.62, counted: 0.61 }), cand({ player: "B", fair: 0.6, counted: 0.59, team: "DEN", opponent: "LAL" })],
+      OPTS,
+    );
+    close(pair.pair!.bothHit, 0.61 * 0.59);
+    const rec = recordFrom(pair, OPTS.threshold, new Date(NOW).toISOString())!;
+    assert.equal(rec.fair, 0.62);
+    assert.equal(rec.counted, 0.61);
+    assert.equal(rec.partner?.counted, 0.59);
+  });
+
+  it("takes cheat-sheet lines as the server priced them, and counts little of one only the sheet prices", () => {
+    const row = (books: string[], over: Partial<CheatRow> = {}): CheatRow => ({
+      section: "priced" as const,
+      adjustedPayout: false,
+      league: "NBA",
+      player: `P${books.length}`,
+      team: "SAS",
+      opponent: "BOS",
+      startsAt: SOON,
+      stat: "Points",
+      line: 20.5,
+      tier: "standard" as const,
+      side: "over" as const,
+      fair: 0.6,
+      books,
+      lastGames: null,
+      lastHits: null,
+      ...over,
+    });
+    const opened = { from: 20.5, to: 22.5, over: 0.5, now: 0.6 };
+    const sheet: CheatSheet = {
+      sport: "nba",
+      generatedAt: FRESH,
+      pricesAsOf: FRESH,
+      fetchedAt: FRESH,
+      rows: [
+        row(["fanduel", "novig"]),
+        row(["fanduel", "draftkings", "pinnacle"], {
+          basis: "books",
+          counted: 0.594,
+          se: 0.05,
+          pricesAsOf: "2026-12-11T03:30:00Z",
+          extra: { fair: 0.6, books: ["fanduel", "draftkings", "pinnacle"], asOf: "2026-12-11T03:30:00Z", number: 22.5, moved: true, opened },
+        }),
+      ],
+    };
+    const [alone, priced] = candidatesFromCheatSheet(sheet);
+    assert.equal(alone!.basis, "sheet");
+    assert.ok(countedOf(alone!) > 0.52 && countedOf(alone!) < 0.53);
+    assert.deepEqual(
+      [priced!.basis, priced!.counted, priced!.se, priced!.number, priced!.moved, priced!.pricesAsOf, priced!.lineAsOf],
+      ["books", 0.594, 0.05, 22.5, true, "2026-12-11T03:30:00Z", FRESH],
+    );
+    assert.deepEqual(priced!.opened, opened);
+    // Candidates without one (older code paths) count the market's chance.
+    assert.equal(countedOf({ fair: 0.6 }), 0.6);
+  });
+
   it("says no pick, and why, when nothing qualifies", () => {
     const out = choosePick([cand({ player: "Close", fair: 0.562, books: ["novig"] }), cand({ player: "Lower", fair: 0.55 })], OPTS);
     assert.equal(out.pick, null);
@@ -148,12 +281,24 @@ describe("pick of the day", () => {
     assert.equal(choosePick([], OPTS).nearMiss, null);
   });
 
-  it("accepts the free feed's normal 20–35 minute delay but not hour-old prices", () => {
-    const ok = choosePick([cand({ player: "Delayed", fair: 0.6, pricesAsOf: "2026-12-11T03:25:00Z" })], OPTS);
-    assert.equal(ok.pick?.player, "Delayed");
-    const old = choosePick([cand({ player: "Old", fair: 0.6, pricesAsOf: "2026-12-11T02:55:00Z" })], OPTS);
-    assert.equal(old.pick, null);
-    assert.equal(old.nearMissReason, "stale_prices");
+  it("holds a price longer the further off the game is", () => {
+    const at = (pricesAsOf: string, startsAt = SOON) => choosePick([cand({ player: "P", fair: 0.6, pricesAsOf, startsAt })], OPTS);
+    // 21 hours out: good for three hours.
+    assert.equal(at("2026-12-11T01:30:00Z").pick?.player, "P");
+    assert.equal(at("2026-12-11T00:50:00Z").nearMissReason, "stale_prices");
+    // 45 minutes out: good for 30 minutes.
+    assert.equal(at("2026-12-11T03:35:00Z", "2026-12-11T04:45:00Z").pick?.player, "P");
+    assert.equal(at("2026-12-11T03:25:00Z", "2026-12-11T04:45:00Z").nearMissReason, "stale_prices");
+  });
+
+  it("won't pick off a PrizePicks number it hasn't seen lately when the books hang another", () => {
+    const at = (over: Partial<PickCandidate>) => choosePick([cand({ player: "P", fair: 0.62, ...over })], OPTS);
+    const old = "2026-12-10T22:00:00Z"; // six hours ago
+    assert.equal(at({ number: 18.5, lineAsOf: old }).nearMissReason, "old_line");
+    assert.equal(at({ number: 18.5, lineAsOf: null }).nearMissReason, "old_line");
+    assert.equal(at({ number: 18.5, lineAsOf: FRESH }).pick?.player, "P");
+    // At the books' own number there's nothing to have moved to.
+    assert.equal(at({ number: 20.5, lineAsOf: old }).pick?.player, "P");
   });
 
   it("offers a lean when nothing clears the bar: two books and fresh prices, never a one-book line", () => {
@@ -162,7 +307,7 @@ describe("pick of the day", () => {
         cand({ player: "One Book", fair: 0.6, books: ["novig"] }),
         cand({ player: "Safest", fair: 0.565 }),
         cand({ player: "Partner", fair: 0.55, team: "DEN", opponent: "LAL" }),
-        cand({ player: "Stale", fair: 0.57, pricesAsOf: "2026-12-11T02:00:00Z" }),
+        cand({ player: "Stale", fair: 0.57, pricesAsOf: "2026-12-10T22:00:00Z" }),
       ],
       OPTS,
     );
@@ -192,10 +337,47 @@ describe("pick of the day", () => {
     assert.equal(m!.lastHits, 6);
   });
 
+  it("takes sportsbook prices over the cheat sheet's alone, however new those are", () => {
+    const books = cand({ player: "A", fair: 0.54, basis: "books", source: "board", rowId: "pp_1", pricesAsOf: "2026-12-11T03:00:00Z", lineAsOf: "2026-12-11T01:00:00Z" });
+    const sheet = cand({ player: "A", fair: 0.66, basis: "sheet", lineAsOf: FRESH });
+    for (const lists of [[[books], [sheet]], [[sheet], [books]]]) {
+      const [m] = mergeCandidates(lists);
+      assert.equal(m!.fair, 0.54);
+      assert.equal(m!.rowId, "pp_1");
+      // The sheet still confirms PrizePicks has this number.
+      assert.equal(m!.lineAsOf, FRESH);
+    }
+  });
+
+  it("drops the number PrizePicks has moved off", () => {
+    const before = cand({ player: "A", line: 20.5, side: "over", fair: 0.64, source: "board", lineAsOf: "2026-12-10T20:00:00Z" });
+    const now = cand({ player: "A", line: 22.5, side: "over", fair: 0.51, lineAsOf: FRESH });
+    const other = cand({ player: "B", line: 20.5, side: "over", lineAsOf: "2026-12-10T20:00:00Z" });
+    assert.deepEqual(mergeCandidates([[before, other], [now]]).map((c) => [c.player, c.line]), [["B", 20.5], ["A", 22.5]]);
+  });
+
   it("rates confidence from books agreeing, cushion and price age", () => {
-    assert.equal(confidenceOf(3, 0.04, 300), "high");
-    assert.equal(confidenceOf(2, 0.04, 300), "medium");
-    assert.equal(confidenceOf(2, 0.01, 300), "low");
+    assert.equal(confidenceOf(3, 0.04, 0.2), "high");
+    assert.equal(confidenceOf(3, 0.04, 0.8), "medium");
+    assert.equal(confidenceOf(3, 0.04, null), "medium");
+    assert.equal(confidenceOf(2, 0.04, 0.2), "medium");
+    assert.equal(confidenceOf(2, 0.01, 0.2), "low");
+    // However many books the sheet lists, a chance only it gives is low.
+    const alone = choosePick([cand({ player: "A", fair: 0.64, basis: "sheet", books: ["fanduel", "novig", "draftkings"] })], OPTS);
+    assert.equal(alone.pick?.confidence, "low");
+  });
+
+  it("waits for the sportsbooks before locking, and never locks a sheet-only lean while they're set up", () => {
+    const ready = { loaded: true, booksOn: true, booksReading: false };
+    assert.equal(lockWait({ kind: "pick", basis: "books" }, ready), null);
+    assert.equal(lockWait({ kind: "pick", basis: "books" }, { ...ready, loaded: false }), null);
+    assert.equal(lockWait({ kind: "pick", basis: "books" }, { ...ready, booksReading: true }), "books_reading");
+    assert.equal(lockWait({ kind: "pick", basis: "books" }, { ...ready, injuriesReading: true }), "injuries_reading");
+    assert.equal(lockWait({ kind: "lean", basis: "books" }, ready), null);
+    assert.equal(lockWait({ kind: "lean", basis: "books" }, { ...ready, loaded: false }), "loading");
+    assert.equal(lockWait({ kind: "lean", basis: "sheet" }, ready), "sheet_only");
+    // Without sportsbook keys the sheet is the only source there is.
+    assert.equal(lockWait({ kind: "lean", basis: "sheet" }, { ...ready, booksOn: false }), null);
   });
 
   it("locks one pick per game day and scores the record honestly", () => {
@@ -222,6 +404,14 @@ describe("pick of the day", () => {
     assert.deepEqual(withLocked([startedLean], rec).map((r) => r.id), [rec.id, "sl"]);
     assert.deepEqual(withLocked([legacy], rec).map((r) => r.id), ["legacy"]);
 
+    // A lean only the cheat sheet priced gives way to one the sportsbooks price, until its game starts; never the other way.
+    const sheetLean: PickRecord = { ...openLean, id: "sheet", basis: "sheet" };
+    const booksLean: PickRecord = { ...rec, id: "books", kind: "lean", basis: "books" };
+    assert.deepEqual(withLocked([sheetLean], booksLean).map((r) => r.id), ["books"]);
+    assert.deepEqual(withLocked([booksLean], { ...sheetLean, lockedAt: rec.lockedAt }).map((r) => r.id), ["books"]);
+    assert.deepEqual(withLocked([{ ...startedLean, basis: "sheet" }], booksLean).map((r) => r.id), ["sl"]);
+    assert.deepEqual(withLocked([openLean], booksLean).map((r) => r.id), ["ol"], "a lean saved before the desk noted who priced it stays");
+
     // Picks show before leans; an upcoming game before one under way.
     const tomorrowPick: PickRecord = { ...rec, id: "tmrw", day: "2026-12-12", startsAt: "2026-12-13T01:00:00Z" };
     assert.equal(activeRecord([lean, legacy], NOW)?.id, "legacy");
@@ -229,8 +419,8 @@ describe("pick of the day", () => {
     assert.equal(activeRecord([tomorrowPick, legacy], Date.parse(SOON) + 3600_000)?.id, "tmrw");
 
     const graded: PickRecord[] = [
-      { ...rec, id: "1", result: "hit", fair: 0.6 },
-      { ...rec, id: "2", result: "miss", fair: 0.6 },
+      { ...rec, id: "1", result: "hit", fair: 0.62, counted: 0.6 },
+      { ...rec, id: "2", result: "miss", fair: 0.6, counted: undefined },
       { ...rec, id: "3", result: "void", fair: 0.6 },
       { ...rec, id: "4", result: "open", fair: 0.6 },
     ];

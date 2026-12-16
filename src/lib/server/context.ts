@@ -1,4 +1,5 @@
 import "server-only";
+import { availabilityReport, startingGoalies, type AvailabilityPayload } from "@/lib/availability";
 import {
   buildContext,
   espnDay,
@@ -14,20 +15,23 @@ import {
   type PlayerContext,
 } from "@/lib/context";
 import { normName } from "@/lib/pick";
-import type { ResearchLeague } from "@/lib/research";
+import { RESEARCH_LEAGUES, type ResearchLeague } from "@/lib/research";
 import { readJson, writeJson } from "@/lib/server/cache";
 import { SPORT, findPlayer, getJson } from "@/lib/server/espn";
 
 /**
  * Injury reports, scoreboards (home/away and team records) and player news
  * from ESPN's public JSON: free, keyless, unofficial. Injuries and games are
- * cached 20 minutes, news 30. If ESPN can't be reached, a copy up to 12 hours
+ * cached 10 minutes, news 30. If ESPN can't be reached, a copy up to 12 hours
  * old is used and its age is shown.
  */
 
 const MIN = 60_000;
-const INJURY_TTL = 20 * MIN;
-const GAMES_TTL = 20 * MIN;
+/** Who plays is settled in the last hour or two before a game, so these are read often. */
+const INJURY_TTL = 10 * MIN;
+const GAMES_TTL = 10 * MIN;
+/** "Check again" reads past the copy above, but never more often than this. */
+const RECHECK_TTL = 2 * MIN;
 const NEWS_TTL = 30 * MIN;
 const STALE_OK = 12 * 60 * MIN;
 const NEWS_DAYS = 7;
@@ -38,7 +42,9 @@ type Got<T> = { v: T; at: string } | null;
 const inflight = new Map<string, Promise<Got<unknown>>>();
 
 function source<T>(key: string, ttl: number, load: () => Promise<T>): Promise<Got<T>> {
-  const running = inflight.get(key) as Promise<Got<T>> | undefined;
+  // Keyed by how old a copy will do: someone asking for a newer one mustn't be handed an older one's answer.
+  const run = `${key}@${ttl}`;
+  const running = inflight.get(run) as Promise<Got<T>> | undefined;
   if (running) return running;
   const p = (async (): Promise<Got<T>> => {
     const hit = await readJson<{ at: number; v: T }>(key);
@@ -51,21 +57,38 @@ function source<T>(key: string, ttl: number, load: () => Promise<T>): Promise<Go
     } catch {
       return hit && Date.now() - hit.at < STALE_OK ? { v: hit.v, at: new Date(hit.at).toISOString() } : null;
     }
-  })().finally(() => inflight.delete(key));
-  inflight.set(key, p);
+  })().finally(() => inflight.delete(run));
+  inflight.set(run, p);
   return p;
 }
 
 const base = (league: ResearchLeague) => `https://site.api.espn.com/apis/site/v2/sports/${SPORT[league].sport}/${SPORT[league].league}`;
 
-export function getInjuries(league: ResearchLeague): Promise<Got<InjuryNote[]>> {
-  return source(`espn-injuries-${league}`, INJURY_TTL, async () => normalizeInjuries(league, await getJson<EspnInjuries>(`${base(league)}/injuries`)));
+export function getInjuries(league: ResearchLeague, ttl = INJURY_TTL): Promise<Got<InjuryNote[]>> {
+  return source(`espn-injuries-${league}`, ttl, async () => normalizeInjuries(league, await getJson<EspnInjuries>(`${base(league)}/injuries`)));
 }
 
-export function getGames(league: ResearchLeague, day: string): Promise<Got<GameInfo[]>> {
-  return source(`espn-scoreboard-${league}-${day}`, GAMES_TTL, async () =>
+export function getGames(league: ResearchLeague, day: string, ttl = GAMES_TTL): Promise<Got<GameInfo[]>> {
+  // "-2": copies saved before starting goalies were read don't have them.
+  return source(`espn-scoreboard-2-${league}-${day}`, ttl, async () =>
     normalizeScoreboard(league, await getJson<EspnScoreboard>(`${base(league)}/scoreboard?dates=${encodeURIComponent(day)}`)),
   );
+}
+
+/** Every injury report the desk can read, and who starts in goal in the NHL games of today and tomorrow. */
+export async function getAvailability(fresh: boolean): Promise<AvailabilityPayload> {
+  const ttl = fresh ? RECHECK_TTL : INJURY_TTL;
+  const now = Date.now();
+  const days = [...new Set([now, now + 24 * 60 * MIN].map((t) => espnDay(new Date(t).toISOString())))];
+  const [injuries, nhl] = await Promise.all([
+    Promise.all(RESEARCH_LEAGUES.map((l) => getInjuries(l, ttl))),
+    Promise.all(days.map((d) => getGames("NHL", d, ttl))),
+  ]);
+  const goalies = startingGoalies(nhl.flatMap((g) => g?.v ?? []));
+  return {
+    observedAt: new Date().toISOString(),
+    reports: RESEARCH_LEAGUES.map((l, i) => availabilityReport(l, injuries[i] ?? null, l === "NHL" ? goalies : [])),
+  };
 }
 
 async function getNews(league: ResearchLeague, player: string, team: string | null): Promise<Got<NewsItem[]>> {

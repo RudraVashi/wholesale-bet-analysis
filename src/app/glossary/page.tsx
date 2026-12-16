@@ -1,60 +1,34 @@
-import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { glossary, GLOSSARY_SECTIONS } from "@/lib/glossary";
 
-const SECTIONS: { title: string; rows: [string, string][] }[] = [
-  {
-    title: "Pricing",
-    rows: [
-      ["Implied probability", "What a price says the chance is: 1 ÷ decimal odds. −110 implies 52.4%."],
-      ["Vig / hold", "The book's margin. Both sides' implied probabilities add up to more than 100%; the excess is the hold."],
-      ["De-vig", "Strip the hold out of a two-sided market to get a fair probability. Power de-vig loads more of the margin onto the longshot, which matches how books price props."],
-      ["Fair value", "Our estimate of the true probability: a weighted consensus of de-vigged venues that quote both sides. Exchanges use the bid/ask midpoint."],
-      ["Exact vs interpolated", "Exact: a venue prices the PrizePicks line itself. Interpolated: no venue does, so the fair value is read between the nearest priced lines above and below (never extrapolated)."],
-      ["Leave-one-out", "When we price a bet at FanDuel, FanDuel's own price is left out of the fair value. A venue is never judged against itself."],
-      ["Confidence", "High: three or more venues, or two including an exchange. Medium: two venues or one heavily weighted one. Interpolation drops a level."],
-    ],
-  },
-  {
-    title: "Edge and sizing",
-    rows: [
-      ["EV (expected value)", "Average profit per $1 if you made this bet forever at this price: fair probability × decimal odds − 1."],
-      ["Break-even (PrizePicks)", "Every leg on an entry shares one payout, so each leg must hit more often than the entry's per-leg break-even: 57.7% for a 2-pick Power, about 54.2% for 5- and 6-pick Flex."],
-      ["Edge (pts)", "Fair probability minus break-even, in percentage points. +3 pts on a 6-pick Flex means the leg hits 57.2% vs 54.2% needed."],
-      ["Kelly", "The stake that maximizes long-run bankroll growth for a given edge. Full Kelly is far too aggressive when the fair value itself has error, so the desk defaults to ¼ Kelly and caps each bet."],
-      ["Correlation", "Legs from the same game move together. Entry EV here assumes independent legs; same-game legs are flagged because the real number differs."],
-      ["Goblin / demon", "Alternate PrizePicks lines below/above the standard one, with adjusted payouts PrizePicks does not publish. The desk shows their fair probability but no edge."],
-    ],
-  },
-  {
-    title: "Judging yourself",
-    rows: [
-      ["CLV (closing-line value)", "How your price compares with the fair price when the market closed. Beating the close consistently is the best evidence of a real edge, long before profit proves it."],
-      ["Expected vs actual profit", "Expected profit is what your prices earned on paper. Actual minus expected is variance. Hundreds of bets are needed before actual profit means much."],
-      ["Stale price", "A quote the source has not confirmed recently. Stale prices are excluded from fair value by default, and stale-looking PrizePicks lines are labelled, never shown as fresh."],
-    ],
-  },
-];
+export const metadata = { title: "What the words mean" };
 
 export default function GlossaryPage() {
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-[860px] space-y-8">
       <div>
-        <h1 className="text-[18px] font-semibold">Glossary</h1>
-        <p className="text-[12.5px] text-[var(--fg-muted)]">How the desk prices things, in plain words.</p>
+        <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">What the words mean</h1>
+        <p className="mt-1 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
+          On the Analysis pages, tap any word with a dotted line under it to see the same thing without leaving the page.
+        </p>
       </div>
-      {SECTIONS.map((s) => (
-        <Card key={s.title}>
-          <CardHeader className="text-[13px] font-medium">{s.title}</CardHeader>
-          <CardBody className="p-0">
-            <dl className="divide-y divide-[var(--grid)]">
-              {s.rows.map(([term, def]) => (
-                <div key={term} className="grid gap-1 px-4 py-2.5 text-[13px] sm:grid-cols-[220px_1fr]">
-                  <dt className="font-medium">{term}</dt>
-                  <dd className="text-[var(--fg-muted)]">{def}</dd>
+      {GLOSSARY_SECTIONS.map((s) => (
+        <section key={s.title} className="space-y-3">
+          <h2 className="text-[18px] font-semibold text-[var(--fg)]">{s.title}</h2>
+          <dl className="divide-y divide-[var(--grid)] rounded-xl bg-[var(--panel)] px-4 sm:px-5">
+            {s.ids.map((id) => {
+              const { term, def, more } = glossary(id);
+              return (
+                <div key={id} className="grid gap-x-6 gap-y-1 py-4 sm:grid-cols-[200px_minmax(0,1fr)]">
+                  <dt className="text-[16px] font-medium leading-snug text-[var(--fg)]">{term}</dt>
+                  <dd className="max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
+                    {def}
+                    {more ? <span className="mt-1.5 block text-[14px] text-[var(--fg-dim)]">{more}</span> : null}
+                  </dd>
                 </div>
-              ))}
-            </dl>
-          </CardBody>
-        </Card>
+              );
+            })}
+          </dl>
+        </section>
       ))}
     </div>
   );

@@ -25,7 +25,7 @@ export function StatusPill({
 }) {
   const s = STATUS[state];
   return (
-    <span title={title} className={cn("inline-flex items-center gap-1 text-[11.5px] text-[var(--fg-muted)]", className)}>
+    <span title={title} className={cn("inline-flex items-center gap-1 text-[13px] text-[var(--fg-muted)]", className)}>
       <s.Icon size={13} strokeWidth={2.25} style={{ color: s.color }} aria-hidden />
       <span>{label ?? s.word}</span>
     </span>

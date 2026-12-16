@@ -117,6 +117,15 @@ describe("fair value", () => {
     assert.equal(points.length, 0);
   });
 
+  it("never counts Polymarket on a player prop", () => {
+    const poly = [exch("polymarket", "over", 6.5, 0.47), exch("polymarket", "under", 6.5, 0.56)];
+    assert.equal(fairPoints(poly, OPTS).length, 0);
+    const novig = [exch("novig", "over", 6.5, 0.53), exch("novig", "under", 6.5, 0.495)];
+    const fair = fairAtLine(fairPoints([...poly, ...novig], OPTS), 6.5, OPTS)!;
+    assert.deepEqual(fair.books, ["novig"]);
+    close(fair.over, (0.53 + 1 - 0.495) / 2);
+  });
+
   it("interpolates between neighbouring lines but never extrapolates", () => {
     const points = fairPoints(
       [exch("novig", "over", 5.5, 0.6), exch("novig", "under", 5.5, 0.42), exch("novig", "over", 7.5, 0.3), exch("novig", "under", 7.5, 0.72)],

@@ -1,5 +1,5 @@
-import { LedgerView } from "@/components/ledger/ledger-view";
+import { ResultsPage } from "@/components/layout/pages-by-view";
 
-export default function LedgerPage() {
-  return <LedgerView />;
+export default function Ledger() {
+  return <ResultsPage />;
 }

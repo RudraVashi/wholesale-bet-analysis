@@ -41,10 +41,10 @@ export function UnlockForm() {
     <div className="mx-auto max-w-sm pt-10">
       <Card>
         <CardBody className="space-y-4">
-          <div className="flex items-center gap-2 text-[15px] font-semibold">
+          <div className="flex items-center gap-2 text-[16px] font-semibold">
             <Lock size={16} aria-hidden /> Enter your desk passcode
           </div>
-          <p className="text-[12.5px] leading-relaxed text-[var(--fg-muted)]">
+          <p className="text-[13px] leading-relaxed text-[var(--fg-muted)]">
             It was shown in the window where you ran <code className="num">npm run phone</code> on your PC, and it&apos;s saved there in{" "}
             <code className="num">.env.local</code>. This phone stays unlocked for six months.
           </p>
@@ -58,14 +58,14 @@ export function UnlockForm() {
               placeholder="Passcode"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              className="h-11 text-center text-[18px] tracking-[0.3em]"
+              className="h-11 text-center text-[22px] tracking-[0.3em]"
             />
             <Button type="submit" className="h-11 w-full" disabled={busy || code.trim().length === 0}>
               {busy ? "Checking…" : "Unlock"}
             </Button>
           </form>
           {message ? (
-            <p role="alert" className="text-[12.5px] text-[var(--fg)]">
+            <p role="alert" className="text-[13px] text-[var(--fg)]">
               {message}
             </p>
           ) : null}
