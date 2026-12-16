@@ -6,8 +6,23 @@ import path from "path";
 
 const CACHE_DIR = path.join(process.cwd(), ".cache");
 
+/**
+ * Two desks on one PC (this one and the phone's) use the same API keys. With DESK_SHARED_DIR set to
+ * the other's .cache folder, what comes out of a monthly allowance is kept there, along with its
+ * locks, so nothing is bought or read twice: the credit count, bought lines, the sportsbooks' prices
+ * and the check before games. The slip, bets, settings and track record stay each desk's own.
+ */
+const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "pregame"];
+
+function dirFor(key: string): string {
+  const shared = process.env.DESK_SHARED_DIR?.trim();
+  return shared && SHARED.some((p) => key.startsWith(p)) ? path.resolve(/* turbopackIgnore: true */ process.cwd(), shared) : CACHE_DIR;
+}
+
+const safe = (key: string) => key.replace(/[^a-zA-Z0-9._-]/g, "_");
+
 function fileFor(key: string) {
-  return path.join(CACHE_DIR, `${key.replace(/[^a-zA-Z0-9._-]/g, "_")}.json`);
+  return path.join(dirFor(key), `${safe(key)}.json`);
 }
 
 export async function readJson<T>(key: string): Promise<T | null> {
@@ -21,7 +36,7 @@ export async function readJson<T>(key: string): Promise<T | null> {
 let seq = 0;
 
 export async function writeJson<T>(key: string, data: T): Promise<void> {
-  await fs.mkdir(CACHE_DIR, { recursive: true });
+  await fs.mkdir(dirFor(key), { recursive: true });
   const file = fileFor(key);
   // A temp name per write: two saves of the same key at once must not share one.
   const tmp = `${file}.${process.pid}.${++seq}.tmp`;
@@ -48,8 +63,8 @@ export async function writeJson<T>(key: string, data: T): Promise<void> {
  * when one does. A lock older than `staleMs` is from a crashed run and is taken over.
  */
 export async function withLock<T>(name: string, staleMs: number, fn: () => Promise<T>): Promise<T | null> {
-  await fs.mkdir(CACHE_DIR, { recursive: true });
-  const file = path.join(CACHE_DIR, `${name.replace(/[^a-zA-Z0-9._-]/g, "_")}.lock`);
+  await fs.mkdir(dirFor(name), { recursive: true });
+  const file = path.join(dirFor(name), `${safe(name)}.lock`);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const h = await fs.open(file, "wx");
@@ -71,7 +86,7 @@ export async function withLock<T>(name: string, staleMs: number, fn: () => Promi
 
 export async function listKeys(prefix: string): Promise<string[]> {
   try {
-    const files = await fs.readdir(CACHE_DIR);
+    const files = await fs.readdir(dirFor(prefix));
     return files
       .filter((f) => f.endsWith(".json") && f.startsWith(prefix))
       .map((f) => f.slice(0, -5));
@@ -80,23 +95,29 @@ export async function listKeys(prefix: string): Promise<string[]> {
   }
 }
 
+/** Removes a saved answer. */
+export async function removeJson(key: string): Promise<void> {
+  await fs.rm(fileFor(key), { force: true }).catch(() => undefined);
+}
+
 /**
- * Removes cached API answers. Keeps the credit ledger so the budget guard still knows what is left,
- * the synced slip, bets and settings (sync-*), the saved prices behind the Track record
- * (track-*), which are your data, not a cache, and the extra books' reads (books-*), which
- * come out of a monthly allowance and expire on their own.
+ * Not a cache: the synced slip, bets and settings (sync-*), the saved prices behind the Track
+ * record (track-*), what the check before games spent and found (pregame), and the extra books'
+ * reads (books-*), which come out of a monthly allowance and expire on their own.
  */
+const KEPT = ["sync-", "track-", "books-", "pregame"];
+
+/** Removes cached API answers, shared ones included. Keeps the credit ledger so the budget guard still knows what is left. */
 export async function clearCache(keep: string[] = []): Promise<number> {
   let cleared = 0;
-  try {
-    for (const f of await fs.readdir(CACHE_DIR)) {
-      if (!f.endsWith(".json")) continue;
-      if (keep.some((k) => f === `${k}.json`) || f.startsWith("sync-") || f.startsWith("track-") || f.startsWith("books-")) continue;
-      await fs.unlink(path.join(CACHE_DIR, f));
+  for (const dir of new Set([CACHE_DIR, dirFor("board-")])) {
+    for (const f of await fs.readdir(dir).catch(() => [] as string[])) {
+      const key = f.slice(0, -5);
+      // In another desk's folder, only what the two share.
+      if (!f.endsWith(".json") || dirFor(key) !== dir || keep.includes(key) || KEPT.some((p) => key.startsWith(p))) continue;
+      await fs.rm(path.join(dir, f), { force: true });
       cleared += 1;
     }
-  } catch {
-    // nothing cached yet
   }
   return cleared;
 }

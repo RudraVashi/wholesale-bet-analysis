@@ -2,7 +2,7 @@
 
 import { CircleAlert, CircleCheck, Clock3, Hand, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { PickWords } from "@/components/simple/pick-row";
+import { Did, PickWords } from "@/components/simple/pick-row";
 import { Panel, PricesAsOf } from "@/components/simple/parts";
 import { ChanceMeter } from "@/components/simple/verdict";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -11,17 +11,21 @@ import type { useSlip } from "@/lib/client/desk";
 import type { useDeskLines } from "@/lib/client/desk-lines";
 import { money, startTime } from "@/lib/format";
 import { countedOf, type ScoredPick } from "@/lib/pick";
-import { atLeast, callWords, entryTitle, lookAgain, lookAgainWords, overTime, payWords, times, wholeDollars, winWords, type Call, type CallKind } from "@/lib/plain";
+import { atLeast, callWords, entryTitle, eveningWords, lookAgain, lookAgainWords, overTime, payWords, skipIf, stillEarly, times, togetherWords, wholeDollars, winWords, type Call, type CallKind } from "@/lib/plain";
 import { sizeStake } from "@/lib/pricing/ev";
+import { cn } from "@/lib/utils";
 
 const LOOK: Record<CallKind, { Icon: LucideIcon; color: string }> = {
   play: { Icon: CircleCheck, color: "var(--good)" },
   check: { Icon: CircleAlert, color: "var(--warn)" },
-  one: { Icon: Hand, color: "var(--fg-muted)" },
+  short: { Icon: Hand, color: "var(--accent)" },
   nothing: { Icon: Hand, color: "var(--fg-muted)" },
   wait: { Icon: Clock3, color: "var(--fg-muted)" },
   empty: { Icon: Clock3, color: "var(--fg-muted)" },
 };
+
+/** How many of the likeliest picks the card shows when there's no entry to play. */
+const CLOSEST = 3;
 
 const game = (c: ScoredPick) => [c.team && c.opponent ? `${c.team} vs ${c.opponent}` : c.league, startTime(c.startsAt)].join(", ");
 
@@ -40,11 +44,15 @@ export function AnswerCard({
 }) {
   const { bars, settings } = desk;
   const { Icon, color } = LOOK[call.kind];
-  const { title, why } = callWords(call, bars);
-  const again = lookAgain(desk.candidates, desk.now);
+  const evening = desk.cheat.data?.pregame;
+  const { title, why } = callWords(call, bars, stillEarly(evening, desk.now));
+  const found = call.kind === "play" || call.kind === "check";
+  const again = found ? null : lookAgain(desk.candidates, desk.now);
+  const next = (evening && eveningWords(evening, desk.now, found)) ?? (again && lookAgainWords(again));
   const entry = call.entry;
+  const together = entry && togetherWords(entry, bars);
   const picks = entry?.legs.map((l) => l.c) ?? [];
-  const best = call.closest[0];
+  const closest = call.kind === "nothing" || call.kind === "short" ? call.closest.slice(0, CLOSEST) : [];
   const ids = picks.map((c) => candidateSlipLeg(c).id);
   const onSlip = picks.length > 0 && slip.legs.length === picks.length && ids.every((id) => slip.has(id));
 
@@ -62,24 +70,14 @@ export function AnswerCard({
 
       {entry?.result ? (
         <>
-          <ol className="mt-5 divide-y divide-[var(--grid)] border-y border-[var(--grid)]">
-            {picks.map((c) => (
-              <li key={c.key} className="grid gap-x-6 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,260px)] sm:items-center">
-                <div className="min-w-0">
-                  <div className="text-[16px] font-medium text-[var(--fg)]">{c.player}</div>
-                  <PickWords pick={c} className="text-[16px] text-[var(--fg-muted)]" />
-                  <div className="text-[13px] text-[var(--fg-dim)]">{game(c)}</div>
-                </div>
-                <ChanceMeter p={countedOf(c)} need={bars.need} />
-              </li>
-            ))}
-          </ol>
+          <PickList picks={picks} className="mt-5" />
+          {together ? <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">{together}</p> : null}
           <dl className="mt-4 grid gap-x-5 gap-y-2.5 text-[15px] leading-relaxed sm:grid-cols-[auto_minmax(0,1fr)]">
             <Row term="Enter it as">
               A <span className="font-medium text-[var(--fg)]">{entryTitle(entry.entry)}</span>.{" "}
               {call.kind === "check"
-                ? `Only play it if the app shows ${atLeast(call.needs!)} or more for both hitting (normal is ${times(call.normal!)}).`
-                : payWords(entry.entry)}
+                ? `Only play it if the app shows ${atLeast(call.needs!)} or more for ${picks.length === 2 ? "both" : `all ${picks.length}`} hitting (normal is ${times(call.normal!)}).`
+                : `${payWords(entry.entry)} ${skipIf(entry.entry, entry.result.pAll, settings.minEv)}`}
             </Row>
             <Row term="Chances">{winWords(entry.result)}</Row>
             {call.kind === "play" ? (
@@ -105,22 +103,38 @@ export function AnswerCard({
             {slip.legs.length > 0 && !onSlip ? <span className="text-[13px] text-[var(--fg-dim)]">This replaces the {slip.legs.length} on it now.</span> : null}
           </div>
         </>
-      ) : best && (call.kind === "nothing" || call.kind === "one") ? (
-        <div className="mt-5 rounded-lg bg-[var(--panel-2)] px-4 py-3.5">
-          <div className="text-[13px] text-[var(--fg-dim)]">{call.kind === "one" ? "The good one" : "Closest to good enough"}</div>
-          <div className="mt-0.5 text-[16px] text-[var(--fg-muted)]">
-            <span className="font-medium text-[var(--fg)]">{best.player}</span> · <PickWords pick={best} />
-          </div>
-          <ChanceMeter p={countedOf(best)} need={bars.need} big className="mt-3" />
-          {call.kind === "nothing" ? <p className="mt-2.5 text-[13px] text-[var(--fg-dim)]">The bar has to reach the white line before a pick makes money.</p> : null}
+      ) : closest.length ? (
+        <div className="mt-5">
+          <h2 className="text-[14px] font-medium text-[var(--fg)]">{call.kind === "short" ? "The best so far" : "Closest to good enough"}</h2>
+          <PickList picks={closest} need={bars.trio} className="mt-2" />
+          <p className="mt-2 text-[13px] text-[var(--fg-dim)]">The bar has to reach the line for a pick to be good enough in a 3-pick.</p>
         </div>
       ) : null}
 
       <div className="mt-4 space-y-1">
-        {again && call.kind !== "play" && call.kind !== "check" ? <p className="text-[15px] leading-relaxed text-[var(--fg-muted)]">{lookAgainWords(again)}</p> : null}
+        {next ? <p className="max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">{next}</p> : null}
         <PricesAsOf desk={desk} />
       </div>
     </Panel>
+  );
+}
+
+/** Picks with how often each hits; against `need` when they stand alone. */
+function PickList({ picks, need, className }: { picks: ScoredPick[]; need?: number; className?: string }) {
+  return (
+    <ol className={cn("divide-y divide-[var(--grid)] border-y border-[var(--grid)]", className)}>
+      {picks.map((c) => (
+        <li key={c.key} className="grid gap-x-6 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,260px)] sm:items-center">
+          <div className="min-w-0">
+            <div className="text-[16px] font-medium text-[var(--fg)]">{c.player}</div>
+            <PickWords pick={c} className="text-[16px] text-[var(--fg-muted)]" />
+            <div className="text-[13px] text-[var(--fg-dim)]">{game(c)}</div>
+            <Did pick={c} />
+          </div>
+          <ChanceMeter p={countedOf(c)} need={need} />
+        </li>
+      ))}
+    </ol>
   );
 }
 

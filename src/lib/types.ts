@@ -4,6 +4,7 @@
  * apply instantly without spending API credits.
  */
 
+import type { PregameStatus } from "@/lib/pregame";
 import type { Spread } from "@/lib/pricing/move";
 
 export type Side = "over" | "under";
@@ -184,6 +185,21 @@ export interface SlotRead {
   rows: PropRow[];
 }
 
+/** Up to 100 of one stat's standard lines for games starting in a window, bought by the check before games (see lib/pregame). */
+export interface StatPage {
+  stat: string;
+  /** The window asked for: lines starting at or after `from` and before `to`. */
+  from: string;
+  to: string;
+  /** When this desk read it. */
+  fetchedAt: string;
+  /** PrizePicks' board as of, per the API. */
+  asOf: string | null;
+  /** PrizePicks has more of them than fit on the page. */
+  more: boolean;
+  rows: PropRow[];
+}
+
 export interface BoardPayload {
   league: string;
   /** The paid board page (/compare): PrizePicks lines with live book prices. */
@@ -198,6 +214,8 @@ export interface BoardPayload {
   books?: ExtraBooksHealth;
   /** Game times loaded by start time (standard lines only), still to start or under way. */
   slots?: SlotRead[];
+  /** What the check before games bought, for games still to start or under way. */
+  pages?: StatPage[];
 }
 
 export interface PayoutEntry {
@@ -250,10 +268,6 @@ export interface CheatRow {
   /** The chance the desk counts for `side` (see pricing/trust), and the noise in `fair` (log-odds). */
   counted?: number;
   se?: number;
-  /** Recent games with a result against this line, pushes excluded. */
-  lastGames: number | null;
-  /** Of those, games that beat the line on the side shown. */
-  lastHits: number | null;
   /**
    * The first price the desk saved for this line (Track record), as the chance of `side`, and the
    * price now on the same footing (`to`): both from the cheat sheet's own books, so extra books
@@ -292,6 +306,8 @@ export interface CheatSheetPayload {
   sourceUrl: string;
   /** Extra books (SportsGameOdds, OddsPapi) folded into the prices, when their keys are set. */
   books?: ExtraBooksHealth;
+  /** How the check before games stands. */
+  pregame?: PregameStatus;
 }
 
 export type ExtraSource = "sgo" | "oddspapi";

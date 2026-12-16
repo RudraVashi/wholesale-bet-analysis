@@ -13,7 +13,7 @@ import { invLogit, logit } from "@/lib/pricing/odds";
  * said 58.8%; three said 59.5% where the others said 59.2%. Results agree: lines at 57.7% or
  * better, all books in, said 59.5% and hit 60.2% (give or take 1.6) at the books' own number,
  * and said 61.9% and hit 63.2% (1.8) when moved to another one. So the discount is small: near the
- * 2-pick break-even, about 1 point for one book, 0.2 to 0.4 for several that agree, and 1 to 3 for a
+ * 2-pick break-even, about half a point for one book, 0.2 for several that agree, and 1 to 2 for a
  * price moved from another number.
  */
 
@@ -28,10 +28,14 @@ export const INTERP_SD = 0.05;
 /** Books copy each other: count at most this many independent opinions. */
 const MAX_EFFECTIVE_BOOKS = 4;
 /**
- * Spread of true chances around 50% on standard lines, log-odds (Student t scale): 0.09 on
- * PrizePicks' own lines, 0.2 on lines left at the number the books opened with.
+ * Spread of true chances around 50% on standard lines, log-odds (Student t scale). PrizePicks'
+ * own lines measure 0.09 all told, but the ones worth looking at sit in the tail, and 0.09 took
+ * too much off them: on 161 of PrizePicks' numbers read in the last two hours (23 games, Dec 14
+ * and 15 2026) the closing prices leaned 23% further from 50% than the counted chance, give or
+ * take 13, and 9,368 graded props came out 34% further, give or take 40. At 0.2, the spread on
+ * lines left at the number the books opened with, they lean 14% further (15): still careful.
  */
-export const PRIOR_SCALE = 0.1;
+export const PRIOR_SCALE = 0.2;
 const PRIOR_DF = 3;
 
 /** One opinion on a line's chance of More: a book, or a source that already averaged `n` books. */

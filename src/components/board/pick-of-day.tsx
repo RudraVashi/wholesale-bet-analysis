@@ -37,6 +37,7 @@ import {
   type PickRecordLeg,
   type PickResult,
 } from "@/lib/pick";
+import { didWords } from "@/lib/plain";
 import { ageShare } from "@/lib/pricing/fresh";
 import { findEntry } from "@/lib/pricing/pickem";
 import { noisePoints } from "@/lib/pricing/trust";
@@ -213,6 +214,7 @@ export function PickOfDay({
   const flex6 = findEntry(payouts, "flex-6")?.breakEven ?? null;
   const isLean = shown ? kindOf(shown) === "lean" : false;
   const live = shown ? byKey.get(shown.key) ?? null : null;
+  const did = live ? didWords(live) : null;
   // Only the free cheat sheet prices it: its chance counts for about a quarter.
   const sheetOnly = (live ? live.basis : shown?.basis) === "sheet";
   // The books have moved past PrizePicks' number (or their price has moved at it).
@@ -489,13 +491,9 @@ export function PickOfDay({
                         ) : null}
                       </li>
                     )}
-                    {live?.lastGames ? (
+                    {did ? (
                       <li>
-                        {lastName(shown.player)} went {sideWord(shown.side).toLowerCase()} {shown.line} in{" "}
-                        <span className="num">
-                          {live.lastHits} of {live.lastGames}
-                        </span>{" "}
-                        recent games
+                        {did}: {live!.recent!.values.join(", ")}, newest first
                       </li>
                     ) : null}
                     {adjusted === false ? <li>Standard payout confirmed</li> : null}

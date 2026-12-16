@@ -65,8 +65,6 @@ export function normalizeCheatRow(r: Record<string, unknown>): CheatRow | null {
     fair: thin ? null : fair,
     books,
     ...(thin ? { unused: "thin" as const } : {}),
-    lastGames: num(r.last_games),
-    lastHits: num(r.last_hits),
   };
 }
 

@@ -38,8 +38,6 @@ const Candidate = z.object({
   source: z.enum(["board", "cheatsheet"]),
   rowId: z.string().max(300).nullable(),
   adjusted: z.boolean().nullable(),
-  lastGames: z.number().nullable(),
-  lastHits: z.number().nullable(),
 });
 
 const Body = z.object({

@@ -10,6 +10,7 @@ import { Heading, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts"
 import { PickRow } from "@/components/simple/pick-row";
 import { useSlip } from "@/lib/client/desk";
 import { useDeskLines } from "@/lib/client/desk-lines";
+import { useTonight } from "@/lib/client/tonight";
 import { startTime } from "@/lib/format";
 import { byVerdict, inHundred, judgeAll, needInHundred, plainStat, sportName } from "@/lib/plain";
 import { buildPlayerIndex, searchPlayers, type PlayerEntry } from "@/lib/players";
@@ -23,6 +24,7 @@ export function SimpleLookup() {
   const pathname = usePathname();
   const desk = useDeskLines();
   const { candidates, bars, now, ready } = desk;
+  const { inEntry } = useTonight(desk);
   const slip = useSlip();
   const alts = useAltLines(now);
   const [query, setQuery] = useState(params.get("q") ?? "");
@@ -55,7 +57,8 @@ export function SimpleLookup() {
         <div>
           <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">Look up a player</h1>
           <p className="mt-1 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
-            Got a tip, or a pick in mind? See what the desk makes of it. A pick needs to hit about {needInHundred(bars.need)} times in 100 to make money.
+            Got a tip, or a pick in mind? See what the desk makes of it. To make money a pick has to hit about {needInHundred(bars.trio)} times in 100 in a 3-pick, or{" "}
+            {needInHundred(bars.need)} in a 2-pick.
           </p>
         </div>
         <div className="relative">
@@ -90,7 +93,7 @@ export function SimpleLookup() {
             {picks.length ? (
               <Panel className="overflow-hidden [&>details:first-child]:border-t-0">
                 {picks.map((j) => (
-                  <PickRow key={j.c.propKey} judged={j} bars={bars} slip={slip} unnamed />
+                  <PickRow key={j.c.propKey} judged={j} bars={bars} slip={slip} inEntry={inEntry.get(j.c.key)} unnamed />
                 ))}
               </Panel>
             ) : (

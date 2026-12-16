@@ -52,7 +52,7 @@ function SourceBlock({ s, now }: { s: ExtraSourceHealth; now: number }) {
       ) : null}
       <div className="text-[var(--fg-dim)]">
         {s.nextAt
-          ? `Next automatic read: ${clock(s.nextAt)}, if the desk is open.`
+          ? `Next automatic read: ${clock(s.nextAt)}, if the desk is open or checking games that start soon.`
           : "No automatic read planned: no games in the next 12 hours, or today's share of the month is used."}{" "}
         {PLAN[s.source]}
       </div>

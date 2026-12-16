@@ -10,6 +10,7 @@
  * shows it next to the market's chance, and counts it only where there's no price.
  */
 
+import { gameDaysBetween } from "@/lib/format";
 import { chanceAtLine, fitStat, HALF_LIFE_GAMES, historyChance } from "@/lib/model";
 
 export type ResearchLeague = "NBA" | "NFL" | "NHL";
@@ -216,6 +217,61 @@ export function parseStatCell(name: string, cell: string): Record<string, number
   return out;
 }
 
+/** One player's season as ESPN sends it. */
+export interface EspnGamelog {
+  filters?: { name?: string; value?: string; options?: { value?: string; displayValue?: string }[] }[];
+  names?: string[];
+  events?: Record<
+    string,
+    {
+      atVs?: string;
+      gameDate?: string;
+      gameResult?: string;
+      homeTeamId?: string;
+      awayTeamId?: string;
+      opponent?: { abbreviation?: string };
+      eventNote?: string;
+    }
+  >;
+  seasonTypes?: { displayName?: string; categories?: { events?: { eventId?: string; stats?: string[] }[] }[] }[];
+}
+
+/** Games that don't count, which ESPN lists under the regular season all the same: a quarter's play with no defense, or for a country. */
+const EXHIBITION = /all[- ]star|rising stars|4 nations|olympic|world cup of hockey|pro bowl/i;
+
+/** Regular-season and playoff games from one ESPN game log; preseason and exhibitions are left out. */
+export function normalizeGamelog(league: ResearchLeague, g: EspnGamelog): GameLogEntry[] {
+  const names = g.names ?? [];
+  const out = new Map<string, GameLogEntry>();
+  for (const st of g.seasonTypes ?? []) {
+    const label = st.displayName ?? "";
+    if (/preseason/i.test(label)) continue;
+    const season = label.split(" ")[0] ?? label;
+    const postseason = /post|playoff/i.test(label);
+    for (const cat of st.categories ?? []) {
+      for (const ev of cat.events ?? []) {
+        const meta = ev.eventId ? g.events?.[ev.eventId] : undefined;
+        if (!ev.eventId || !meta?.gameDate || out.has(ev.eventId) || EXHIBITION.test(meta.eventNote ?? "")) continue;
+        const stats: Record<string, number> = {};
+        (ev.stats ?? []).forEach((cell, i) => Object.assign(stats, parseStatCell(names[i] ?? `c${i}`, cell)));
+        const home = meta.atVs === "vs" ? true : meta.atVs === "@" ? false : null;
+        out.set(ev.eventId, {
+          date: new Date(Date.parse(meta.gameDate)).toISOString(),
+          season,
+          postseason,
+          opp: canonTeam(league, meta.opponent?.abbreviation),
+          home,
+          stats,
+          final: Boolean(meta.gameResult),
+          gameId: ev.eventId,
+          teamId: home == null ? null : ((home ? meta.homeTeamId : meta.awayTeamId) ?? null),
+        });
+      }
+    }
+  }
+  return [...out.values()];
+}
+
 // ---------------------------------------------------------------------------
 // Research for one line
 
@@ -251,7 +307,7 @@ export interface LineResearch {
   minutes: { last5: number | null; season: number | null };
   /** Current run of hits or misses. */
   streak: { mark: Mark; length: number } | null;
-  /** Days between the last game played and this one. */
+  /** Days from the last game played to this one: 1 is back-to-back nights. */
   restDays: number | null;
   /** Recency-weighted, shrunk hit rate over two seasons: the history's estimate. */
   history: number | null;
@@ -277,16 +333,27 @@ function count(values: number[], line: number): HitCount {
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
-const MINUTES_KEY: Record<ResearchLeague, string | null> = { NBA: "minutes", NHL: "timeOnIcePerGame", NFL: null };
+/** Where each league's logs have time played. */
+export const MINUTES_KEY: Record<ResearchLeague, string | null> = { NBA: "minutes", NHL: "timeOnIcePerGame", NFL: null };
+
+/** A game that started this long before a line's start is an earlier game, not this one. */
+const EARLIER_MS = 6 * 3600_000;
+
+/** The games before the one starting at `startsAt`; all of them when that's not known. */
+export function gamesBefore<T extends Pick<GameLogEntry, "date">>(logs: T[], startsAt: string | null): T[] {
+  const start = Date.parse(startsAt ?? "");
+  return Number.isFinite(start) ? logs.filter((e) => Date.parse(e.date) < start - EARLIER_MS) : logs;
+}
 
 export function researchLine(
   league: ResearchLeague,
   stat: string,
   line: number,
-  logs: GameLogEntry[],
+  games: GameLogEntry[],
   opp: string | null,
   startsAt: string | null,
 ): LineResearch {
+  const logs = gamesBefore(games, startsAt);
   const rows = logs
     .map((e) => ({ e, v: statValue(league, stat, e) }))
     .filter((r): r is { e: GameLogEntry; v: number } => r.v != null)
@@ -315,9 +382,8 @@ export function researchLine(
   const thisSeasonMins = mk && sortedLogs[0] ? sortedLogs.filter((e) => e.season === sortedLogs[0]!.season).map((e) => e.stats[mk]).filter((m): m is number => Number.isFinite(m)) : [];
   const recentMins = mk ? sortedLogs.slice(0, 5).map((e) => e.stats[mk]).filter((m): m is number => Number.isFinite(m)) : [];
 
-  const lastPlayed = Date.parse(sortedLogs[0]?.date ?? "");
-  const start = Date.parse(startsAt ?? "");
-  const restDays = Number.isFinite(lastPlayed) && Number.isFinite(start) && start > lastPlayed ? Math.floor((start - lastPlayed) / 86_400_000) : null;
+  const lastPlayed = sortedLogs[0]?.date;
+  const restDays = lastPlayed && Number.isFinite(Date.parse(startsAt ?? "")) ? gameDaysBetween(lastPlayed, startsAt!) : null;
 
   return {
     supported: rows.length > 0,

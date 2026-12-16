@@ -57,22 +57,23 @@ type Compact = {
   };
 };
 
-async function fetchSlotPage(league: string, w: { from: string; to: string }, cursor: string | null) {
+/** One read of up to 100 standard lines starting at or after `from` and before `to`, of one stat or all: 1 credit. */
+export async function fetchLines(
+  q: { league: string; from: string; to: string; stat?: string; cursor?: string | null },
+  opts: { task: string; useEtag?: boolean; once?: boolean },
+) {
   const qs = new URLSearchParams({
-    league,
+    league: q.league,
     tier: "standard",
-    start_after: w.from,
-    start_before: w.to,
+    start_after: q.from,
+    start_before: q.to,
     view: "compact",
     limit: String(SLOT_LIMIT),
     max_credits: String(SLOT_CREDITS),
   });
-  if (cursor) qs.set("cursor", cursor);
-  const { body } = await ppGet<Compact>(`/api/v1/projections?${qs.toString()}`, {
-    task: TASK.slot,
-    auth: true,
-    useEtag: true,
-  });
+  if (q.stat) qs.set("stat", q.stat);
+  if (q.cursor) qs.set("cursor", q.cursor);
+  const { body } = await ppGet<Compact>(`/api/v1/projections?${qs.toString()}`, { ...opts, auth: true });
   const meta = body.meta ?? {};
   return {
     rows: (body.data ?? [])
@@ -82,6 +83,9 @@ async function fetchSlotPage(league: string, w: { from: string; to: string }, cu
     asOf: meta.board?.leagues?.[0]?.as_of ?? meta.as_of ?? meta.observed_at ?? null,
   };
 }
+
+const fetchSlotPage = (league: string, w: { from: string; to: string }, cursor: string | null) =>
+  fetchLines({ league, ...w, cursor }, { task: TASK.slot, useEtag: true });
 
 export interface SlotResult {
   slots: SlotRead[];

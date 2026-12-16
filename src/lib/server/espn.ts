@@ -1,6 +1,7 @@
 import "server-only";
-import { normName } from "@/lib/pick";
-import { canonTeam, parseStatCell, type GameLogEntry, type PlayerLogs, type ResearchLeague } from "@/lib/research";
+import { lastName, normName, whoIs } from "@/lib/names";
+import { hasRecent, LAST_GAMES, recentKey, recentOf, type Recent, type RecentAsk } from "@/lib/recent";
+import { canonTeam, normalizeGamelog, researchLeague, type EspnGamelog, type GameLogEntry, type PlayerLogs, type ResearchLeague } from "@/lib/research";
 import { readJson, writeJson } from "@/lib/server/cache";
 
 /**
@@ -18,7 +19,8 @@ export const SPORT: Record<ResearchLeague, { sport: string; league: string }> = 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 const PLAYER_TTL = 14 * DAY;
-const MISS_TTL = DAY;
+/** A player ESPN's search didn't have: it sometimes comes back empty for one it has, so this isn't believed for long. */
+const MISS_TTL = 6 * HOUR;
 const CURRENT_TTL = 3 * HOUR;
 const PAST_TTL = 30 * DAY;
 const CONCURRENCY = 6;
@@ -59,43 +61,30 @@ type Found = { id: string; name: string; team: string | null } | null;
 
 const compact = (s: string) => normName(s).replace(/\b(jr|sr|ii|iii|iv)\b/g, "").replace(/\s+/g, "");
 
-/** ESPN's id for a player, by name (and team when two share a name). Cached two weeks. */
+/**
+ * ESPN's id for a player, by name and team: two Sebastian Ahos play in the NHL. Cached two weeks.
+ * ESPN's search finds nothing for some names as PrizePicks writes them ("Tre' Harris", "Kevin
+ * Concepcion" for KC), so it's asked again without the punctuation, then for the last name alone.
+ */
 export async function findPlayer(league: ResearchLeague, name: string, team: string | null): Promise<Found> {
   const { sport, league: lg } = SPORT[league];
   return cached<Found>(
-    `espn-player-${league}-${compact(name)}`,
+    `espn-player-${league}-${compact(name)}${team ? `-${canonTeam(league, team)}` : ""}`,
     (v) => (v ? PLAYER_TTL : MISS_TTL),
     async () => {
-      const qs = new URLSearchParams({ query: name, limit: "10", type: "player", sport, league: lg });
-      const body = await getJson<EspnSearch>(`https://site.web.api.espn.com/apis/common/v3/search?${qs}`);
-      const items = (body.items ?? []).filter((i) => i.id && (i.league ?? lg) === lg);
-      const teamOf = (i: (typeof items)[number]) => i.teamRelationships?.[0]?.core?.abbreviation ?? null;
-      const want = compact(name);
-      const sameTeam = (i: (typeof items)[number]) => team != null && teamOf(i) != null && canonTeam(league, teamOf(i)) === canonTeam(league, team);
-      const pick =
-        items.find((i) => compact(i.displayName ?? "") === want && sameTeam(i)) ??
-        items.find((i) => compact(i.displayName ?? "") === want) ??
-        items.find((i) => sameTeam(i) && compact(i.displayName ?? "").endsWith(want.slice(-6)));
-      return pick ? { id: pick.id!, name: pick.displayName ?? name, team: teamOf(pick) } : null;
+      for (const query of new Set([name, name.replace(/['’`.]/g, ""), lastName(name)])) {
+        if (!query) continue;
+        const qs = new URLSearchParams({ query, limit: "25", type: "player", sport, league: lg });
+        const body = await getJson<EspnSearch>(`https://site.web.api.espn.com/apis/common/v3/search?${qs}`);
+        const found = (body.items ?? [])
+          .filter((i) => i.id && i.displayName && (i.league ?? lg) === lg)
+          .map((i) => ({ id: i.id!, name: i.displayName!, team: i.teamRelationships?.[0]?.core?.abbreviation ?? null }));
+        const who = whoIs(found, name, (p) => (team == null || p.team == null ? null : canonTeam(league, p.team) === canonTeam(league, team)));
+        if (who) return who;
+      }
+      return null;
     },
   );
-}
-
-interface EspnGamelog {
-  filters?: { name?: string; value?: string; options?: { value?: string; displayValue?: string }[] }[];
-  names?: string[];
-  events?: Record<
-    string,
-    {
-      atVs?: string;
-      gameDate?: string;
-      gameResult?: string;
-      homeTeamId?: string;
-      awayTeamId?: string;
-      opponent?: { abbreviation?: string };
-    }
-  >;
-  seasonTypes?: { displayName?: string; categories?: { events?: { eventId?: string; stats?: string[] }[] }[] }[];
 }
 
 async function gamelog(league: ResearchLeague, id: string, season: string | null, notBefore = 0): Promise<EspnGamelog> {
@@ -109,37 +98,12 @@ async function gamelog(league: ResearchLeague, id: string, season: string | null
   );
 }
 
-/** Regular-season and playoff games from one ESPN game log; preseason is left out. */
-export function normalizeGamelog(league: ResearchLeague, g: EspnGamelog): GameLogEntry[] {
-  const names = g.names ?? [];
-  const out = new Map<string, GameLogEntry>();
-  for (const st of g.seasonTypes ?? []) {
-    const label = st.displayName ?? "";
-    if (/preseason/i.test(label)) continue;
-    const season = label.split(" ")[0] ?? label;
-    const postseason = /post|playoff/i.test(label);
-    for (const cat of st.categories ?? []) {
-      for (const ev of cat.events ?? []) {
-        const meta = ev.eventId ? g.events?.[ev.eventId] : undefined;
-        if (!ev.eventId || !meta?.gameDate || out.has(ev.eventId)) continue;
-        const stats: Record<string, number> = {};
-        (ev.stats ?? []).forEach((cell, i) => Object.assign(stats, parseStatCell(names[i] ?? `c${i}`, cell)));
-        const home = meta.atVs === "vs" ? true : meta.atVs === "@" ? false : null;
-        out.set(ev.eventId, {
-          date: new Date(Date.parse(meta.gameDate)).toISOString(),
-          season,
-          postseason,
-          opp: canonTeam(league, meta.opponent?.abbreviation),
-          home,
-          stats,
-          final: Boolean(meta.gameResult),
-          gameId: ev.eventId,
-          teamId: home == null ? null : ((home ? meta.homeTeamId : meta.awayTeamId) ?? null),
-        });
-      }
-    }
-  }
-  return [...out.values()];
+/** The season before a log's, as ESPN numbers them, when the player has one. */
+function seasonBefore(g: EspnGamelog): string | null {
+  const season = g.filters?.find((f) => f.name === "season");
+  const now = Number(season?.value);
+  const earlier = (season?.options ?? []).map((o) => Number(o.value)).filter((v) => Number.isFinite(v) && v < now);
+  return earlier.length ? String(Math.max(...earlier)) : null;
 }
 
 export type LogsResult = PlayerLogs | { name: string; error: string };
@@ -152,13 +116,8 @@ export async function playerLogs(league: ResearchLeague, name: string, team: str
   const p = await findPlayer(league, name, team);
   if (!p) return { name, error: "Not found on ESPN" };
   const cur = await gamelog(league, p.id, null, notBefore);
-  const season = cur.filters?.find((f) => f.name === "season");
-  const now = Number(season?.value);
-  const prev = (season?.options ?? [])
-    .map((o) => Number(o.value))
-    .filter((v) => Number.isFinite(v) && v < now)
-    .sort((a, b) => b - a)[0];
-  const last = prev != null ? await gamelog(league, p.id, String(prev)) : null;
+  const prev = seasonBefore(cur);
+  const last = prev != null ? await gamelog(league, p.id, prev) : null;
   const logs = [...normalizeGamelog(league, cur), ...(last ? normalizeGamelog(league, last) : [])].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   return {
     name,
@@ -170,21 +129,75 @@ export async function playerLogs(league: ResearchLeague, name: string, team: str
   };
 }
 
-/** Logs for many players, a few at a time. Failures come back as errors, not exceptions. */
-export async function researchLogs(league: ResearchLeague, players: { name: string; team: string | null }[]): Promise<LogsResult[]> {
-  const out: LogsResult[] = new Array(players.length);
+/** Runs `work` for each item, a few at a time. */
+async function eachOf<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
   let next = 0;
   async function worker() {
-    while (next < players.length) {
+    while (next < items.length) {
       const i = next++;
-      const p = players[i]!;
-      try {
-        out[i] = await playerLogs(league, p.name, p.team);
-      } catch (err) {
-        out[i] = { name: p.name, error: err instanceof Error ? err.message : "ESPN request failed" };
-      }
+      out[i] = await work(items[i]!);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, players.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, worker));
+  return out;
+}
+
+/** Logs for many players, a few at a time. Failures come back as errors, not exceptions. */
+export function researchLogs(league: ResearchLeague, players: { name: string; team: string | null }[]): Promise<LogsResult[]> {
+  return eachOf(players, async (p): Promise<LogsResult> => {
+    try {
+      return await playerLogs(league, p.name, p.team);
+    } catch (err) {
+      return { name: p.name, error: err instanceof Error ? err.message : "ESPN request failed" };
+    }
+  });
+}
+
+/** Read again after this long, so a page asking for a whole night's players doesn't reopen every file. */
+const MEMO_MS = 10 * 60_000;
+const MEMO_PLAYERS = 1000;
+const memo = new Map<string, { at: number; logs: Promise<GameLogEntry[]> }>();
+
+/** A player's latest games: this season's, with last season's when there aren't `games` of them yet. */
+async function latestGames(league: ResearchLeague, name: string, team: string | null, games: number): Promise<GameLogEntry[]> {
+  const p = await findPlayer(league, name, team);
+  if (!p) return [];
+  const cur = await gamelog(league, p.id, null);
+  const logs = normalizeGamelog(league, cur);
+  const prev = logs.length < games ? seasonBefore(cur) : null;
+  return prev ? [...logs, ...normalizeGamelog(league, await gamelog(league, p.id, prev))] : logs;
+}
+
+/** What each player did lately in each stat asked for, by recentKey. Null where box scores can't say; missing where ESPN didn't answer. */
+export async function recentGames(asks: RecentAsk[], now = Date.now()): Promise<Record<string, Recent | null>> {
+  const out: Record<string, Recent | null> = {};
+  const players = new Map<string, RecentAsk[]>();
+  for (const a of asks) {
+    const rl = researchLeague(a.league);
+    if (!rl || !hasRecent(a)) {
+      out[recentKey(a)] = null;
+      continue;
+    }
+    const k = `${rl}|${compact(a.player)}|${a.team ?? ""}`;
+    players.set(k, [...(players.get(k) ?? []), a]);
+  }
+  await eachOf([...players], async ([k, list]) => {
+    const { league, player, team } = list[0]!;
+    const rl = researchLeague(league)!;
+    let hit = memo.get(k);
+    if (!hit || now - hit.at > MEMO_MS) {
+      // More than the pages count, to see a break further back.
+      hit = { at: now, logs: latestGames(rl, player, team, 2 * LAST_GAMES) };
+      if (memo.size >= MEMO_PLAYERS) memo.clear();
+      memo.set(k, hit);
+    }
+    try {
+      const logs = await hit.logs;
+      for (const a of list) out[recentKey(a)] = recentOf(rl, a.stat, logs, a.startsAt);
+    } catch {
+      memo.delete(k);
+    }
+  });
   return out;
 }

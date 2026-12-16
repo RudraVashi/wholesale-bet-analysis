@@ -184,7 +184,7 @@ export function PlayerHistory({
   const word = side === "over" ? "More" : "Less";
   const head = (
     <div className="mb-2 text-[13px] text-[var(--fg-muted)]">
-      Player history · {word} {line} {stat}
+      Player history · {word} {line} {stat} <span className="text-[var(--fg-dim)]">(counts are games {word} would have won)</span>
     </div>
   );
   if (!rl) return null;
@@ -247,7 +247,10 @@ export function PlayerHistory({
       </div>
       <div className="mt-2 flex items-center gap-2">
         <Strip marks={r.last10} values={r.last10Values} />
-        <span className="num text-[12px] text-[var(--fg-dim)]">{[...r.last10Values].reverse().join(" · ")}</span>
+        <span className="num text-[12px] text-[var(--fg-dim)]">
+          {[...r.last10Values].reverse().join(" · ")}
+          {r.last10Values.length > 1 ? " (newest last)" : ""}
+        </span>
       </div>
       {good.length || bad.length || run ? (
         <ul className="mt-2 space-y-0.5 text-[13px] text-[var(--fg-muted)]">

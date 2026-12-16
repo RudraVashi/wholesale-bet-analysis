@@ -41,6 +41,8 @@ export interface ExtraProp {
   /** Canonical stat key: canonStatKey of the PrizePicks stat name. */
   stat: string;
   startsAt: string | null;
+  /** The source's own id for the game, when it gives one. */
+  game?: string | null;
   prices: ExtraPrice[];
 }
 
@@ -204,6 +206,17 @@ const ODDSPAPI_PERIODS = new Set(["result", "fulltime+overtime"]);
 
 const SPORT_IDS: Record<number, Sport> = { 11: "basketball", 14: "football", 15: "hockey" };
 
+const LEAGUE_SPORT = new Map<string, Sport>(SGO_LEAGUES.map((l) => [l.league, l.sport]));
+const STAT_NAMES = Object.fromEntries(
+  Object.entries(SGO_STATS).map(([sport, names]) => [sport, new Map(Object.values(names).map((n) => [canonStatKey(n), n]))]),
+) as Record<Sport, Map<string, string>>;
+
+/** PrizePicks' own name for a stat SportsGameOdds prices in a league ("Pts+Rebs+Asts"), from its canonical key. */
+export function statName(league: string, stat: string): string | null {
+  const sport = LEAGUE_SPORT.get(league.toUpperCase());
+  return sport ? (STAT_NAMES[sport].get(stat) ?? null) : null;
+}
+
 /** SportsGameOdds odd ids to ask for: the over (or yes) side of every mapped stat; the opposing side comes with it. */
 export function sgoOddIds(sport: Sport): string[] {
   return Object.keys(SGO_STATS[sport]).flatMap((stat) => [`${stat}-PLAYER_ID-game-ou-over`, `${stat}-PLAYER_ID-game-yn-yes`]);
@@ -264,6 +277,7 @@ interface SgoOdd {
   byBookmaker?: Record<string, SgoBookOdds>;
 }
 interface SgoEvent {
+  eventID?: string;
   status?: { startsAt?: string; started?: boolean; cancelled?: boolean; ended?: boolean };
   players?: Record<string, { name?: string; firstName?: string; lastName?: string }>;
   results?: { game?: Record<string, { minutesPlayed?: number }> };
@@ -343,6 +357,7 @@ function pairedProps(
         player,
         stat,
         startsAt: ev.status?.startsAt ?? null,
+        game: ev.eventID ?? null,
         prices: [],
         playerID: odd.playerID,
         score,
@@ -361,11 +376,12 @@ function pairedProps(
 export function sgoEventProps(raw: unknown, league: string, sport: Sport): ExtraProp[] {
   const ev = raw as SgoEvent;
   if (!ev || typeof ev !== "object" || ev.status?.cancelled || ev.status?.started || ev.status?.ended) return [];
-  return pairedProps(ev, league, sport, priceNow).map(({ league: l, player, stat, startsAt, prices }) => ({
+  return pairedProps(ev, league, sport, priceNow).map(({ league: l, player, stat, startsAt, game, prices }) => ({
     league: l,
     player,
     stat,
     startsAt,
+    ...(game ? { game } : {}),
     prices,
   }));
 }
@@ -506,7 +522,7 @@ export function oddsPapiProps(raw: unknown, catalogue: OddsPapiCatalogue, book: 
 /** How long a read stays usable: the rule every price follows (see pricing/fresh). */
 export { usableFor };
 
-export type ExtraIndex = Map<string, { startsAt: string | null; prices: SourcedPrice[] }[]>;
+export type ExtraIndex = Map<string, { startsAt: string | null; game?: string | null; prices: SourcedPrice[] }[]>;
 
 /** Prices by player and stat, dropping reads too old to use and games already under way. */
 export function indexFeeds(feeds: ExtraFeed[], now: number): ExtraIndex {
@@ -520,7 +536,7 @@ export function indexFeeds(feeds: ExtraFeed[], now: number): ExtraIndex {
       if (now - read > usableFor(read, Number.isFinite(start) ? start : null)) continue;
       const k = extraKey(p.league, p.player, p.stat);
       const list = index.get(k) ?? [];
-      list.push({ startsAt: p.startsAt, prices: p.prices.map((x) => ({ ...x, source: f.source, fetchedAt: f.fetchedAt })) });
+      list.push({ startsAt: p.startsAt, game: p.game ?? null, prices: p.prices.map((x) => ({ ...x, source: f.source, fetchedAt: f.fetchedAt })) });
       index.set(k, list);
     }
   }
@@ -627,7 +643,7 @@ export function extraFair(
 }
 
 /** An opening number this far from today's is a bad read, not a move. */
-const openIsSane = (open: number, now: number) => Math.abs(open - now) <= Math.max(3, now * 0.6);
+export const openIsSane = (open: number, now: number) => Math.abs(open - now) <= Math.max(3, now * 0.6);
 
 /** Where the books opened on a prop against where they are now, at PrizePicks' number. Null when no source says. */
 export function openedPrice(
@@ -680,7 +696,6 @@ export function priceSheetRow(row: CheatRow, prices: SourcedPrice[], opts: Price
     basis: "books",
     counted: standard ? countedOver(fair, est.se) : fair,
     se: est.se,
-    lastHits: flipped && row.lastGames != null && row.lastHits != null ? row.lastGames - row.lastHits : row.lastHits,
     sheetFair: row.fair == null ? null : flipped ? 1 - row.fair : row.fair,
     extra: {
       fair,
@@ -716,23 +731,35 @@ export interface PaceInput {
 /** Never read one source more often than this. */
 export const MIN_GAP_MS = 20 * 60_000;
 
+/** Half of each day's share waits until the soonest game is this close: that's when prices move, and when the desk looks for picks. */
+export const CLOSE_MS = 2 * 3600_000;
+const EARLY_SHARE = 0.5;
+/**
+ * A day full of games may spend this many times its share of the month; quiet days leave enough over.
+ * Held to its share, a 25-game night ran out before most of its games: replaying Dec 1 to 14, 2026,
+ * this found 242 good picks (58.8% hit) instead of 194 (56.5%).
+ */
+const BUSY_DAY = 1.5;
+
 /**
  * When the next automatic read is due (ms), or null for none: nothing is coming up, or
  * the month's or today's share of the allowance is spent. A read is due when the last one
- * stops being usable for the soonest game; each day may spend what's left divided by the
- * days left, so a quiet day leaves more for the rest of the month.
+ * stops being usable for the soonest game. A day's share is what's left divided by the days
+ * left, so a quiet day leaves more for the rest of the month and a busy one can go past its own.
  */
 export function nextReadAt(p: PaceInput): number | null {
   if (p.firstStart == null || !(p.firstStart > p.now)) return null;
   const cost = Math.max(1, p.cost);
+  const due = p.fetchedAt == null ? p.now : p.fetchedAt + Math.max(MIN_GAP_MS, usableFor(p.fetchedAt, p.firstStart));
   if (p.remaining != null) {
     if (p.remaining < cost) return null;
     const daysLeft = Math.max(1, (p.resetsAt - p.now) / 86_400_000);
     const today = (p.remaining + p.spentToday) / daysLeft;
-    if (p.spentToday + cost > today) return null;
+    if (p.spentToday + cost > today * BUSY_DAY) return null;
+    const close = p.firstStart - CLOSE_MS;
+    if (p.now < close && p.spentToday + cost > today * EARLY_SHARE) return Math.max(due, close);
   }
-  if (p.fetchedAt == null) return p.now;
-  return p.fetchedAt + Math.max(MIN_GAP_MS, usableFor(p.fetchedAt, p.firstStart));
+  return due;
 }
 
 // ---------------------------------------------------------------------------

@@ -23,8 +23,6 @@ const cand = (player: string, stat: string, line: number, side: "over" | "under"
   source: "board",
   rowId: "r1",
   adjusted: false,
-  lastGames: null,
-  lastHits: null,
 });
 
 const alt = (player: string, stat: string, line: number): AltLine => ({

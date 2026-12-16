@@ -40,8 +40,6 @@ const row = (player: string, fair: number | null, over: Partial<CheatRow> = {}):
   side: "over",
   fair,
   books: ["fanduel", "novig"],
-  lastGames: null,
-  lastHits: null,
   ...over,
 });
 

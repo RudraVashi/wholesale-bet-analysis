@@ -20,9 +20,11 @@ import {
   barsFrom,
   buildWords,
   entryTitle,
+  inEntryWords,
   judge,
   overTime,
   payWords,
+  skipIf,
   slipCall,
   sportName,
   times,
@@ -34,7 +36,8 @@ import {
   type Bars,
   type SlipVerdict,
 } from "@/lib/plain";
-import { entryKey, type EntryEval } from "@/lib/pricing/pickem";
+import { entryKey, findEntry, type EntryEval } from "@/lib/pricing/pickem";
+import type { PayoutEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const LOOK: Record<SlipVerdict, { Icon: LucideIcon; color: string }> = {
@@ -76,11 +79,16 @@ export function SimpleSlip() {
   const desk = useSlipDesk();
   const { slip, legs, now, ready, stage, anyStarted, allStarted, graded, payouts, settings } = desk;
   const [said, setSaid] = useState<string | null>(null);
-  const bars = barsFrom(payouts, settings.minEdge);
+  const bars = barsFrom(payouts, settings.minEdge, settings.minEv);
+  // What each pick needs in an entry this size, all of them hitting.
+  const need = findEntry(payouts, `power-${legs.length}`)?.breakEven ?? bars.trio;
   const answer = answerOf(desk);
+  const { verdict } = answer.call;
+  // Worth playing as a whole, so a pick a little short by itself isn't one to skip.
+  const worth = verdict === "play" || (verdict === "check" && !answer.alts) ? answer.entry?.entry : undefined;
   // "Nothing to fix" right under "Don't play this one" mustn't read as a go-ahead.
   const losing =
-    stage === "before" && !desk.check.flagged.length && (answer.call.verdict === "no" || answer.call.verdict === "even")
+    stage === "before" && !desk.check.flagged.length && (verdict === "no" || verdict === "even")
       ? "That only means no surprises. The slip still isn't worth playing."
       : null;
 
@@ -167,7 +175,7 @@ export function SimpleSlip() {
             </Heading>
             <ul className="space-y-2.5">
               {legs.map((l) => (
-                <SlipPick key={l.leg.id} l={l} desk={desk} bars={bars} onRemove={then(desk.takeOut)} />
+                <SlipPick key={l.leg.id} l={l} desk={desk} bars={bars} need={need} worth={worth} onRemove={then(desk.takeOut)} />
               ))}
             </ul>
           </section>
@@ -226,7 +234,12 @@ function Answer({
 
       {judged ? (
         <dl className="mt-4 grid gap-x-5 gap-y-2.5 text-[15px] leading-relaxed sm:grid-cols-[auto_minmax(0,1fr)]">
-          {odd === 0 ? <Row term="Pays">{payWords(entry.entry)}</Row> : null}
+          {odd === 0 ? (
+            <Row term="Pays">
+              {payWords(entry.entry)}
+              {call.verdict === "play" ? ` ${skipIf(entry.entry, entry.pAll, settings.minEv)}` : ""}
+            </Row>
+          ) : null}
           <Row term="Chances">
             {winWords(entry)}
             {desk.hits ? " Picks from the same game are counted together." : ""}
@@ -356,17 +369,33 @@ function PlayedIt({ suggested, eager, title, onLog }: { suggested: number; eager
   );
 }
 
-function SlipPick({ l, desk, bars, onRemove }: { l: SlipDesk["legs"][number]; desk: SlipDesk; bars: Bars; onRemove: (leg: SlipDesk["legs"][number]["leg"]) => void }) {
+function SlipPick({
+  l,
+  desk,
+  bars,
+  need,
+  worth,
+  onRemove,
+}: {
+  l: SlipDesk["legs"][number];
+  desk: SlipDesk;
+  bars: Bars;
+  need: number;
+  /** The entry, when the slip is worth playing as one. */
+  worth?: PayoutEntry;
+  onRemove: (leg: SlipDesk["legs"][number]["leg"]) => void;
+}) {
   const { leg, line, pick, counted } = l;
   const { now, graded, ready } = desk;
   const started = desk.isStarted(leg);
   const grade = graded.grades[leg.id];
   const alt = leg.tier !== "standard";
   const judged = pick && now > 0 ? judge(pick, bars, now) : null;
+  const together = judged && worth ? inEntryWords(judged, worth, bars, "on this slip") : null;
   const why = started
     ? null
     : judged
-      ? whyVerdict(judged, bars)
+      ? (together?.why ?? whyVerdict(judged, bars))
       : alt
         ? `${leg.tier === "goblin" ? "A goblin: easier to hit, and it pays less" : "A demon: harder to hit, and it pays more"} than a normal pick.${line.price ? ` The sportsbooks' prices say it hits about ${Math.round(counted * 100)} times in 100.` : ""}`
         : "The desk has no price for this number right now, so it's going by the one from when you added it.";
@@ -385,7 +414,7 @@ function SlipPick({ l, desk, bars, onRemove }: { l: SlipDesk["legs"][number]; de
         ) : started ? (
           <ResultBadge result="open" title={graded.notes[leg.id] ?? "Scored from the box score once the game is over"} className="text-[14px]" />
         ) : ready ? (
-          <VerdictChip verdict={judged?.verdict ?? (alt ? "check" : "unsure")} />
+          <VerdictChip verdict={together ? "trio" : (judged?.verdict ?? (alt ? "check" : "unsure"))} word={together?.word} />
         ) : null}
         <Button variant="ghost" size="icon" className="-mr-2 -mt-1.5 h-10 w-10 shrink-0" aria-label={`Remove ${leg.player}`} onClick={() => onRemove(leg)}>
           <Trash2 size={16} />
@@ -393,7 +422,7 @@ function SlipPick({ l, desk, bars, onRemove }: { l: SlipDesk["legs"][number]; de
       </div>
       {!started && ready ? (
         <>
-          {alt ? null : <ChanceMeter p={counted} need={bars.need} className="mt-3 max-w-[420px]" />}
+          {alt ? null : <ChanceMeter p={counted} need={together ? undefined : need} className="mt-3 max-w-[420px]" />}
           {why ? <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">{why}</p> : null}
         </>
       ) : null}

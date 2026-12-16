@@ -13,7 +13,7 @@ const FRESH_MS = 30 * 60_000;
 export function fetchPlayerLogs(league: string, name: string, team: string | null): Promise<LogsResult> {
   const rl = researchLeague(league);
   if (!rl) return Promise.resolve({ name, error: `No game logs for ${league} yet` });
-  const key = `${rl}|${normName(name)}`;
+  const key = `${rl}|${normName(name)}|${team ?? ""}`;
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < FRESH_MS) return hit.p;
   const p = fetch("/api/research", {
@@ -34,7 +34,7 @@ export function fetchPlayerLogs(league: string, name: string, team: string | nul
 
 /** One player's last two seasons of game logs, or null while loading. */
 export function usePlayerLogs(league: string, name: string, team: string | null, enabled = true): LogsResult | null {
-  const key = `${league}|${normName(name)}`;
+  const key = `${league}|${normName(name)}|${team ?? ""}`;
   const [got, setGot] = useState<{ key: string; r: LogsResult } | null>(null);
   useEffect(() => {
     if (!enabled) return;

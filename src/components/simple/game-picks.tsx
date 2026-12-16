@@ -4,40 +4,46 @@ import { ChevronDown } from "lucide-react";
 import { PickRow } from "@/components/simple/pick-row";
 import type { useSlip } from "@/lib/client/desk";
 import { startTime } from "@/lib/format";
-import { plainStat, sportName, tally, type Bars, type PlainGame } from "@/lib/plain";
+import { countedOf } from "@/lib/pick";
+import { inHundred, isGood, plainStat, sportName, type Bars, type Judged, type PlainGame } from "@/lib/plain";
+import type { PayoutEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** One game's picks: a line when there's nothing in it for you, opened when there is. */
+/** Picks shown before the rest are folded away, when fewer than this many are good. */
+const SHOWN = 3;
+
+/** One game's picks: a line when there's nothing in it for you, opened when there is. The good ones first, or the closest. */
 export function GamePicks({
   game,
   bars,
   slip,
-  inPlay,
+  inEntry,
   open,
 }: {
   game: PlainGame;
   bars: Bars;
   slip: ReturnType<typeof useSlip>;
   /** Picks in the entry at the top of the page, by key. */
-  inPlay: Set<string>;
+  inEntry: ReadonlyMap<string, PayoutEntry>;
   open?: boolean;
 }) {
-  const t = tally(game.picks);
   const judged = game.picks.filter((j) => j.verdict !== "unsure");
   const unsure = game.picks.filter((j) => j.verdict === "unsure");
-  const good = t.play + t.check;
-  const played = game.picks.filter((j) => inPlay.has(j.c.key)).length;
+  const stands = (j: Judged) => isGood(j.verdict) || inEntry.has(j.c.key);
+  const good = judged.filter(stands).length;
+  const top = judged.filter((j, i) => stands(j) || (i < SHOWN && j.verdict === "skip"));
+  const rest = judged.filter((j) => !top.includes(j));
+  const played = judged.filter((j) => inEntry.has(j.c.key)).length;
+  const closest = judged.find((j) => j.verdict === "skip");
   const said = [
-    played ? `${played} in today's play` : null,
-    t.play ? `${t.play} worth playing` : null,
-    t.check ? `${t.check} to check` : null,
-    t.close - (good ? 0 : played) > 0 ? `${t.close - (good ? 0 : played)} close` : null,
-    t.skip ? `${t.skip} to skip` : null,
-    t.sit ? `${t.sit} may not play` : null,
-    judged.length === 0 ? "Too early to judge" : null,
+    played ? `${played} in today's entry` : null,
+    good - played > 0 ? `${good - played} ${played ? "more " : ""}good` : null,
+    good === 0 && closest ? `closest ${inHundred(countedOf(closest.c), bars.trio)} in 100` : null,
+    judged.length === 0 ? "Too early to judge" : good === 0 && !closest ? "Nothing to play" : null,
   ].filter(Boolean);
+  const row = (j: Judged) => <PickRow key={j.c.propKey} judged={j} bars={bars} slip={slip} inEntry={inEntry.get(j.c.key)} />;
   return (
-    <details className="group/game rounded-xl bg-[var(--panel)]" open={open ?? (good > 0 || played > 0)}>
+    <details className="group/game rounded-xl bg-[var(--panel)]" open={open ?? good > 0}>
       <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3.5 hover:bg-[var(--panel-2)] [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
           <span className="text-[16px] font-medium text-[var(--fg)]">{game.title}</span>
@@ -45,12 +51,19 @@ export function GamePicks({
             {sportName(game.league)}, {startTime(game.startsAt)}
           </span>
         </span>
-        <span className={cn("text-right text-[14px]", good || played ? "font-medium text-[var(--fg)]" : "text-[var(--fg-muted)]")}>{said.join(", ")}</span>
+        <span className={cn("text-right text-[14px]", good ? "font-medium text-[var(--fg)]" : "text-[var(--fg-muted)]")}>{said.join(", ")}</span>
         <ChevronDown size={18} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/game:rotate-180" aria-hidden />
       </summary>
-      {judged.map((j) => (
-        <PickRow key={j.c.propKey} judged={j} bars={bars} slip={slip} inPlay={inPlay.has(j.c.key)} />
-      ))}
+      {top.map(row)}
+      {rest.length ? (
+        <details className="group/rest border-t border-[var(--grid)]">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 px-4 text-[14px] text-[var(--fg-muted)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)] [&::-webkit-details-marker]:hidden">
+            {rest.length} more to leave alone
+            <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/rest:rotate-180" aria-hidden />
+          </summary>
+          {rest.map(row)}
+        </details>
+      ) : null}
       {unsure.length ? (
         <div className="border-t border-[var(--grid)] px-4 py-3.5">
           <p className="text-[14px] text-[var(--fg-muted)]">

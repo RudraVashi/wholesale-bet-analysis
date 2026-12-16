@@ -7,11 +7,14 @@
  */
 import { leansOnUntraded } from "@/lib/cheat-sheet";
 import type { Check, CloseAt, LearnedSummary } from "@/lib/learn";
+import { gameDay } from "@/lib/format";
 import { normName } from "@/lib/pick";
 import { invLogit, logit } from "@/lib/pricing/odds";
 import { countedOver, noiseOf, sheetCounted } from "@/lib/pricing/trust";
 import { blendChance } from "@/lib/research";
 import type { CheatRow, Side, Tier } from "@/lib/types";
+
+export { gameDay };
 
 /** The standard 2-pick Power pays 3×, so each pick needs 1/√3 ≈ 57.7%. */
 export const TWO_PICK_BREAK_EVEN = 1 / Math.sqrt(3);
@@ -78,13 +81,6 @@ export interface TrackDay {
   /** Game day, US Eastern (YYYY-MM-DD). */
   day: string;
   lines: Record<string, TrackLine>;
-}
-
-const ET_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
-
-/** The US Eastern date of a start time: the game day a line belongs to. */
-export function gameDay(iso: string): string {
-  return ET_DAY.format(new Date(iso));
 }
 
 export function trackKey(r: Pick<CheatRow, "league" | "player" | "stat" | "line" | "tier" | "startsAt">): string {

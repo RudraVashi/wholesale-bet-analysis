@@ -24,7 +24,7 @@ import {
 } from "@/lib/extra-books";
 import { spreadFor } from "@/lib/pricing/move";
 import { isFullGame } from "@/lib/pricing/price-row";
-import { readJson, withLock, writeJson } from "@/lib/server/cache";
+import { listKeys, readJson, removeJson, withLock, writeJson } from "@/lib/server/cache";
 import { gameDay } from "@/lib/track";
 import type { ApiErrorInfo, ExtraBooksHealth, ExtraSource, ExtraSourceHealth, PropRow } from "@/lib/types";
 
@@ -60,6 +60,10 @@ const CATALOGUE_RECHECK_MS = 86_400_000;
 const STATE_KEY = "books-state";
 const CATALOGUE_KEY = "books-oddspapi-markets";
 const feedsKey = (s: ExtraSource) => `books-feeds-${s}`;
+/** A finished day's games, kept for another desk sharing this folder: each would otherwise pay for them. */
+const FINISHED = "books-finished-";
+const FINISHED_DAYS = 8;
+type FinishedDay = { games: number; props: FinishedProp[] };
 
 interface SourceState {
   /** Last successful read per league. */
@@ -492,6 +496,8 @@ export function readFinishedDay(league: string, day: string, games: number): Pro
 }
 
 async function readFinished(key: string, l: (typeof SGO_LEAGUES)[number], day: string, games: number): Promise<FinishedRead> {
+  const had = await readJson<FinishedDay>(`${FINISHED}${day}-${l.league}`);
+  if (had) return { status: "read", ...had };
   let out: FinishedRead = { status: "busy" };
   await withLock("books-read", 15 * 60_000, async () => {
     const state = await readState();
@@ -543,6 +549,7 @@ async function readFinished(key: string, l: (typeof SGO_LEAGUES)[number], day: s
         await sleep(FINISHED_SPACING_MS);
       }
       out = { status: "read", games: read, props };
+      if (read > 0) await saveFinished(day, l.league, { games: read, props }, now);
     } catch (err) {
       if (!(err instanceof SourceError)) throw err;
       if (err.status === 429) st.retryAfter = new Date(now + (err.retryAfterMs ?? 15 * 60_000)).toISOString();
@@ -551,6 +558,12 @@ async function readFinished(key: string, l: (typeof SGO_LEAGUES)[number], day: s
     await writeJson(STATE_KEY, state);
   });
   return out;
+}
+
+async function saveFinished(day: string, league: string, d: FinishedDay, now: number) {
+  await writeJson(`${FINISHED}${day}-${league}`, d);
+  const oldest = `${FINISHED}${gameDay(new Date(now - FINISHED_DAYS * 86_400_000).toISOString())}`;
+  for (const k of await listKeys(FINISHED)) if (k < oldest) await removeJson(k);
 }
 
 let inflight: Promise<void> | null = null;

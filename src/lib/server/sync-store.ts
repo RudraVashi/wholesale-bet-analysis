@@ -1,5 +1,6 @@
 import "server-only";
 import { readJson, writeJson } from "@/lib/server/cache";
+import { mergeSettings, type DeskSettings } from "@/lib/settings";
 import { SYNC_KEYS, type PutResult, type SyncItem, type SyncKey } from "@/lib/sync";
 
 /** Synced items live in .cache/sync-*.json (gitignored). Clearing the API cache leaves them alone. */
@@ -19,6 +20,11 @@ export async function readSynced(): Promise<Partial<Record<SyncKey, SyncItem>>> 
 
 export async function readSyncedItem(key: SyncKey): Promise<SyncItem | null> {
   return readJson<SyncItem>(fileKey(key));
+}
+
+/** Your settings, as last synced from your devices. */
+export async function syncedSettings(): Promise<DeskSettings> {
+  return mergeSettings((await readSyncedItem("desk.settings.v1"))?.value as Partial<DeskSettings> | null | undefined);
 }
 
 // One save at a time per item, so two quick saves can't both claim the same version.

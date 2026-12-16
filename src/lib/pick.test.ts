@@ -12,6 +12,7 @@ import {
   countedOf,
   findPartner,
   gameKey,
+  likelierSides,
   marketMove,
   marketSummary,
   withClose,
@@ -51,8 +52,6 @@ function cand(over: Partial<PickCandidate> & { player: string }): PickCandidate 
     source: "cheatsheet",
     rowId: null,
     adjusted: true,
-    lastGames: null,
-    lastHits: null,
     ...over,
   };
   c.propKey = propKey(c.player, c.stat, c.line);
@@ -158,12 +157,22 @@ describe("pick of the day", () => {
   });
 
   it("reads a line's other side off the one the sheet lists", () => {
-    const o = otherSide(cand({ player: "A", side: "under", fair: 0.58, counted: 0.55, lastGames: 10, lastHits: 7 }));
+    const o = otherSide(cand({ player: "A", side: "under", fair: 0.58, counted: 0.55, recent: { values: [25, 12], latest: SOON, gap: null } }));
     assert.equal(o.side, "over");
     assert.ok(o.key.endsWith("|over"));
     close(o.fair, 0.42);
     close(o.counted!, 0.45);
-    assert.equal(o.lastHits, null);
+    // What the player did is the same whichever side is picked.
+    assert.deepEqual(o.recent!.values, [25, 12]);
+  });
+
+  it("goes by the likelier side of a line, whichever one the sheet lists", () => {
+    const usable = usableCandidates([cand({ player: "Ann", side: "over", fair: 0.4, counted: 0.41 }), cand({ player: "Bea", fair: 0.53, gameKey: "g2" })], OPTS);
+    assert.deepEqual(usable.map((c) => [c.player, c.side, Number(countedOf(c).toFixed(2))]), [["Ann", "under", 0.59], ["Bea", "under", 0.53]]);
+    assert.equal(choosePick([cand({ player: "Ann", side: "over", fair: 0.4, counted: 0.41 })], OPTS).pick?.side, "under");
+    // A line listed with both sides keeps them as they are.
+    const both = [cand({ player: "Cat", side: "over", fair: 0.45 }), cand({ player: "Cat", side: "under", fair: 0.55 })];
+    assert.deepEqual(likelierSides(both), both);
   });
 
   it("prefers a standard-payout line to a likelier odds-adjusted one", () => {
@@ -238,8 +247,6 @@ describe("pick of the day", () => {
       side: "over" as const,
       fair: 0.6,
       books,
-      lastGames: null,
-      lastHits: null,
       ...over,
     });
     const opened = { from: 20.5, to: 22.5, over: 0.5, now: 0.6 };
@@ -329,12 +336,11 @@ describe("pick of the day", () => {
 
   it("merges sources: newer prices win, the board row id and payout flag are kept", () => {
     const board = cand({ player: "A", fair: 0.58, source: "board", rowId: "pp_1", adjusted: null, pricesAsOf: "2026-12-11T03:20:00Z" });
-    const sheet = cand({ player: "A", fair: 0.6, source: "cheatsheet", adjusted: true, lastGames: 9, lastHits: 6 });
+    const sheet = cand({ player: "A", fair: 0.6, source: "cheatsheet", adjusted: true });
     const [m] = mergeCandidates([[board], [sheet]]);
     assert.equal(m!.fair, 0.6);
     assert.equal(m!.rowId, "pp_1");
     assert.equal(m!.adjusted, true);
-    assert.equal(m!.lastHits, 6);
   });
 
   it("takes sportsbook prices over the cheat sheet's alone, however new those are", () => {

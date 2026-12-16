@@ -94,6 +94,9 @@ function matches(p: PricedRow, q: string) {
   );
 }
 
+/** A time the board hasn't caught up with, or nothing. */
+const newer = (at: string | null | undefined, have: string | null | undefined) => (at && (!have || at > have) ? at : "");
+
 /** Unique per line across sources (a moved goblin line can share its projection id). */
 const lineId = (p: BoardLine) => `${p.source}:${p.row.id}:${p.row.line}`;
 
@@ -141,15 +144,17 @@ export function BoardView() {
     };
   }, [league]);
 
-  // The extra books are read while the desk is open (the cheat sheet asks for it). When a newer
-  // read lands, read the saved board again (free) so loaded lines pick up the new prices.
-  const sheetBooksRead = newestExtraRead(cheat.data?.books);
+  // The extra books are read while the desk is open (the cheat sheet asks for it), and the check before
+  // games loads more lines. When either lands, read the saved board again (free) to pick them up.
   const boardBooksRead = newestExtraRead(payload?.books);
+  const landed = [
+    newer(newestExtraRead(cheat.data?.books), boardBooksRead),
+    newer(cheat.data?.pregame?.today?.pages.filter((p) => p.league === league).at(-1)?.at, payload?.pages?.at(-1)?.fetchedAt),
+  ].join("|");
   const rereadFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!payload || !sheetBooksRead || rereadFor.current === sheetBooksRead) return;
-    if (boardBooksRead && boardBooksRead >= sheetBooksRead) return;
-    rereadFor.current = sheetBooksRead;
+    if (!payload || landed === "|" || rereadFor.current === landed) return;
+    rereadFor.current = landed;
     let cancelled = false;
     readBoard(league).then((p) => {
       if (!cancelled) setPayload(p);
@@ -157,7 +162,7 @@ export function BoardView() {
     return () => {
       cancelled = true;
     };
-  }, [payload, sheetBooksRead, boardBooksRead, league]);
+  }, [payload, landed, league]);
 
   async function run(a: PaidAction, force: boolean) {
     setBusy(true);
@@ -184,10 +189,10 @@ export function BoardView() {
     [payload, settings, payouts, now],
   );
 
-  // Three sources, one line per prop: the paid page, game times loaded by start time, the free sheet.
+  // Three sources, one line per prop: the paid page, lines loaded by game time or before games, the free sheet.
   const allLines = useMemo(() => {
     const page: BoardLine[] = priced.map((p) => ({ ...p, source: "compare" }));
-    const loaded: BoardLine[] = (payload?.slots ?? [])
+    const loaded: BoardLine[] = [...(payload?.slots ?? []), ...(payload?.pages ?? [])]
       .flatMap((s) => s.rows)
       .map((r) => ({ ...priceRow(r, settings, payouts, now), source: "slot" }));
     const free: BoardLine[] = [];
@@ -301,7 +306,7 @@ export function BoardView() {
   const withFair = allLines.filter((p) => p.fair).length;
 
   const payoutIndex = useMemo(() => cheatIndex(cheat.data?.sheets ?? []), [cheat.data]);
-  const isAdjusted = (p: PricedRow) => payoutIndex.get(propKey(p.row.player, p.row.stat, p.row.line))?.adjusted === true;
+  const isAdjusted = (p: PricedRow) => payoutIndex.get(propKey(p.row.player, p.row.stat, p.row.line)) === true;
   const adjustedShown = pickemRows.filter(isAdjusted).length;
   const cachedLeagueList = useMemo(() => status?.cachedLeagues.map((c) => c.league) ?? null, [status]);
 
@@ -428,7 +433,7 @@ export function BoardView() {
       p.source === "sheet"
         ? "The line is from the free cheat sheet (top props only, no credits)."
         : p.source === "slot"
-          ? "The line was loaded by game time and is priced by the extra books."
+          ? "The line was loaded from PrizePicks and is priced by the extra books."
           : "The line is from the paid page.";
     if (sheetOnly(p)) return `${from} No sportsbook prices it, only the sheet, whose chances have run high: the edge counts about a quarter of its lean.`;
     const books = p.fair.books.map(bookLabel).join(", ");
@@ -506,7 +511,7 @@ export function BoardView() {
             {p.row.tier !== "standard" ? <Badge tone="default">{p.row.tier}</Badge> : null}
             {isAdjusted(p) ? <span className="text-[13px] text-[var(--fg-dim)]">Adj. payout</span> : null}
             {p.source !== "compare" ? (
-              <Badge tone="outline">{p.source === "slot" ? "game load" : sheetOnly(p) && p.fair ? "sheet price only" : "free sheet"}</Badge>
+              <Badge tone="outline">{p.source === "slot" ? "loaded" : sheetOnly(p) && p.fair ? "sheet price only" : "free sheet"}</Badge>
             ) : null}
             <StatusPill state={lineFreshness(seen)} label={`Line ${seen != null ? ago(seen) : "age unknown"}`} title={clock(p.row.observedAt)} />
           </div>
@@ -573,7 +578,7 @@ export function BoardView() {
           <td className="r num">
             {p.row.line}
             {p.moved ? (
-              <div className="text-[12px] text-[var(--fg-dim)]" title={`The ${p.moved.source === "compare" ? "paid page" : p.moved.source === "slot" ? "game load" : "free sheet"} saw ${p.moved.from} ${clock(p.moved.at)}`}>
+              <div className="text-[12px] text-[var(--fg-dim)]" title={`The ${p.moved.source === "compare" ? "paid page" : p.moved.source === "slot" ? "loaded line" : "free sheet"} saw ${p.moved.from} ${clock(p.moved.at)}`}>
                 was {p.moved.from}
               </div>
             ) : null}
