@@ -9,7 +9,7 @@ import { ChanceMeter, VerdictChip } from "@/components/simple/verdict";
 import { buttonVariants } from "@/components/ui/button";
 import { Details } from "@/components/ui/details";
 import { mayNotPlay, sitSentence } from "@/lib/availability";
-import { canPlay, carriesPair, discountLink, foundDiscounts, pairPays, type DiscountCall, type FoundDiscount } from "@/lib/discount";
+import { canPlay, carriesPair, discountLink, foundDiscounts, loweredWords, pairPays, sharedPartner, type DiscountCall, type FoundDiscount } from "@/lib/discount";
 import { timeOfDay, unbroken } from "@/lib/format";
 import { normName, type PickCandidate } from "@/lib/pick";
 import { barsFrom, gameWords, hitWords, inHundred, judgeAll, pricedBy, times, tooFew, type Bars, type Verdict } from "@/lib/plain";
@@ -44,21 +44,24 @@ function useFound({ seen, candidates, payouts, settings: { minEdge, minEv }, now
   return { bars, found };
 }
 
-/** At the top of a page that may say nothing's good: a discount that is. Nothing without one. */
+/** At the top of a page that may say nothing's good: the discounts that are. Nothing without one. */
 export function DiscountToPlay({ className, also, ...from }: From & { /** There are normal picks to play too. */ also: boolean; className?: string }) {
   const { found } = useFound(from);
-  const best = found.find(canPlay);
-  if (!best) return null;
+  const good = found.filter(canPlay);
+  const n = good.length;
+  if (n === 0) return null;
   return (
     <p className={cn("flex items-start gap-2.5 rounded-lg bg-[var(--panel-2)] px-4 py-3 text-[15px] leading-relaxed text-[var(--fg-muted)]", className)}>
       <CircleCheck size={18} className="mt-[3px] shrink-0 text-[var(--good)]" aria-hidden />
       <span>
         <span className="font-medium text-[var(--fg)]">
-          {also ? "There's a discount too" : "One thing is worth playing"}: PrizePicks lowered {best.d.player}&apos;s number.
+          {also ? (n === 1 ? "There's a discount too" : `There are ${n} discounts too`) : n === 1 ? "One thing is worth playing" : `${n === 2 ? "Two" : n} things are worth playing`}: PrizePicks
+          lowered {loweredWords(good.map((f) => f.d.player))}.
         </span>{" "}
-        With a good pick next to it that comes out ahead over time, as long as your app still pays {times(pairPays(from.payouts))}.{" "}
+        {n === 1 ? "With a good pick next to it that comes" : "Each in its own entry, with a good pick next to it, they come"} out ahead over time, as long as your app still pays{" "}
+        {times(pairPays(from.payouts))}.{" "}
         <a href="#discounts" className="link whitespace-nowrap">
-          See both picks
+          {n === 1 ? "See both picks" : "See them"}
         </a>
       </span>
     </p>
@@ -88,6 +91,7 @@ export function Discounts({
   if (!found.length) return player ? null : <DiscountHint now={now} seen={seen} className={className} />;
 
   const worth = found.filter((f) => carriesPair(f.call) && !(f.known && mayNotPlay(f.known)));
+  const shared = sharedPartner(worth);
   return (
     <section id="discounts" aria-label="Discounts" className="scroll-mt-20 space-y-3">
       <Heading note={`PrizePicks' board at ${timeOfDay(found[0]!.d.seenAt)}`}>Discounted right now</Heading>
@@ -103,6 +107,12 @@ export function Discounts({
           <DiscountRow key={f.d.id} found={f} bars={bars} payouts={payouts} ready={ready} open={found.length === 1 && worth.length === 1} />
         ))}
       </Panel>
+      {shared ? (
+        <p className="max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">
+          {shared.player} is the pick next to {shared.entries === 2 && worth.length === 2 ? "both" : `${shared.entries} of them`}. If that one misses, {shared.entries === 2 ? "both" : `all ${shared.entries}`} entries
+          lose.
+        </p>
+      ) : null}
       {record && !player ? (
         <p className="max-w-[62ch] text-[13px] leading-relaxed text-[var(--fg-dim)]">
           Of the discounts the desk called worth using, {hitWords(record)}

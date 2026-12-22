@@ -231,6 +231,22 @@ export function foundDiscounts<T extends PickCandidate>(
     .sort((a, b) => (a.call ? RANK[a.call.verdict] : RANK.no) - (b.call ? RANK[b.call.verdict] : RANK.no) || (b.p ?? 0) - (a.p ?? 0));
 }
 
+/** Whose number PrizePicks lowered, for a sentence about one or more discounts: "A's number", "A's and B's numbers", "3 numbers". */
+export function loweredWords(players: string[]): string {
+  const who = [...new Set(players)].map((p) => `${p}'s`);
+  if (players.length === 1) return `${who[0]} number`;
+  if (who.length === 1) return `${players.length} of ${who[0]} numbers`;
+  return who.length === 2 ? `${who.join(" and ")} numbers` : `${players.length} numbers`;
+}
+
+/** The pick that's next to more than one of these, and next to how many: when it misses, each of those entries loses. Null when they all have their own. */
+export function sharedPartner(found: Pick<FoundDiscount, "partner">[]): { player: string; entries: number } | null {
+  const next = new Map<string, number>();
+  for (const { partner } of found) if (partner) next.set(partner.c.player, (next.get(partner.c.player) ?? 0) + 1);
+  const [player, entries] = [...next].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+  return entries > 1 ? { player, entries } : null;
+}
+
 /** Opens PrizePicks with the discount filled in, and the pick next to it (see lineupLink). `missing`: that one has to be added by hand. */
 export function discountLink(d: Pick<SeenDiscount, "id" | "line">, partner: PickCandidate | null): { url: string; missing: boolean } {
   const link = lineupLink<Pick<PickCandidate, "rowId" | "side" | "line">>([{ rowId: `pp_${d.id}`, side: "over", line: d.line }, ...(partner ? [partner] : [])])!;

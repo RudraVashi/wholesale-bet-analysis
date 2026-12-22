@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chosenLine, DISCOUNT_KEEP_MS, discountCall, discountChance, discountLink, discountsOn, discountStats, foundDiscounts, isTacoTuesday, pairPays, partnerFor } from "@/lib/discount";
+import { chosenLine, DISCOUNT_KEEP_MS, discountCall, discountChance, discountLink, discountsOn, discountStats, foundDiscounts, isTacoTuesday, loweredWords, pairPays, partnerFor, sharedPartner } from "@/lib/discount";
 import { indexFeeds, type ExtraFeed } from "@/lib/extra-books";
 import type { BoardPromo, FullBoard } from "@/lib/full-board";
 import type { PickCandidate } from "@/lib/pick";
@@ -254,6 +254,24 @@ describe("the discounts on PrizePicks' board", () => {
   it("finds the player's own line, for who may not play", () => {
     const own = judgeAll([cand("Anthony Davis", 0.51, { stat: "Points", startsAt: START }), cand("Anthony Davis", 0.51, { stat: "Pts+Rebs+Asts", propKey: "pra", startsAt: START })], bars, NOW);
     assert.equal(foundDiscounts([seen()], own, { ...rules, now: NOW })[0]!.known!.stat, "Pts+Rebs+Asts");
+  });
+
+  it("names whose numbers were lowered", () => {
+    assert.equal(loweredWords(["Anthony Davis"]), "Anthony Davis's number");
+    assert.equal(loweredWords(["A", "B"]), "A's and B's numbers");
+    assert.equal(loweredWords(["A", "A"]), "2 of A's numbers");
+    assert.equal(loweredWords(["A", "B", "A"]), "A's and B's numbers");
+    assert.equal(loweredWords(["A", "B", "C"]), "3 numbers");
+  });
+
+  it("says when one pick is next to more than one, since a miss there loses them all", () => {
+    const two = found([seen(), seen({ id: "10", player: "Somebody Else" })]);
+    assert.deepEqual(sharedPartner(two), { player: "Other", entries: 2 });
+    assert.equal(sharedPartner(two.slice(0, 1)), null);
+    // From another game, the best pick next to it is someone else.
+    assert.equal(sharedPartner(found([seen(), seen({ id: "10", player: "Somebody Else", team: "OKC", opponent: "DET" })])), null);
+    assert.equal(sharedPartner(found([seen(), seen({ id: "small", line: 36 })])), null);
+    assert.equal(sharedPartner([]), null);
   });
 
   it("opens PrizePicks with both filled in, or says which to add", () => {
