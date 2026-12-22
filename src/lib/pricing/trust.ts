@@ -158,6 +158,14 @@ export function kept(p: { league: string; startsAt: string | null | undefined; a
 export const leaning = (p: number, share: number): number => (share === 1 ? p : invLogit(share * logit(p)));
 
 /**
+ * How much of a lean to count when PrizePicks put its number up after the prices were read. The sportsbooks have
+ * mostly moved theirs too by then. In 424 NBA games (Oct 20 to Dec 20, 2026), prices 20 to 60 minutes old had 36 to
+ * 51% of their lean left at the start where it had, and 82 to 88% where it hadn't: about half as much, before
+ * December and in it.
+ */
+export const EARLY_KEEPS = 0.5;
+
+/**
  * The free list's chance for a goblin or demon no sportsbook prices. It takes a book's margin off by
  * scaling both sides alike, and the margin sits mostly on the unlikely one, so its favorites come out too
  * low. Against 1,610 closing prices (Dec 14 to 20, 2026) its lean from 50% was a tenth short, for goblins

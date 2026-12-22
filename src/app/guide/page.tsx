@@ -245,6 +245,11 @@ export default function GuidePage() {
           behind: the number in the app is the one that counts.
         </p>
         <p>
+          When PrizePicks changes a number, the sportsbooks have mostly moved theirs too: a star will only play part of the game, say. So a new number
+          isn&apos;t called good by their older prices, however good it looks: it&apos;s marked <B>Can&apos;t tell</B> until the desk has newer ones. From an
+          hour and a half before the games that mostly takes 10 minutes or less.
+        </p>
+        <p>
           The last games it shows for a player are counted from the real box scores, in the NBA, NFL and NHL. They often point the other way from the
           sportsbooks&apos; price. Go by the price: it knows those games too, and who&apos;s hurt, who&apos;s playing less and who they&apos;re up against.
         </p>
@@ -279,6 +284,11 @@ export default function GuidePage() {
           Early prices are rougher, so hours before a game a lean from one book counts for about a third less, and one that several share for a few percent less.
           A pick takes <B>four books</B> to be called good (two in tennis): in 424 NBA games, the good-looking lines only one or two books priced hit 51 in 100.
           And an entry has to clear break-even by a point for each pick, since that&apos;s how far off the chances can be.
+        </p>
+        <p>
+          Only prices from <B>after PrizePicks put its number up</B> say how good it is. Until four books have one, the older prices count for half and the line
+          can&apos;t be a good pick: in the same games, lines that looked good by prices from before a change hit 51 in 100, and 54 where the number hadn&apos;t
+          changed. The desk reads that one game again, for one SportsGameOdds unit, up to 30 times a day.
         </p>
         <p>
           A player can have several numbers for one stat: a goblin, the normal line and a demon. The easier number is never rated less likely than the harder one:

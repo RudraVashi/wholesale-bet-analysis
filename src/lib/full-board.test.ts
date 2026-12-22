@@ -80,6 +80,17 @@ describe("reading PrizePicks' whole board", () => {
     ]);
   });
 
+  it("dates each by PrizePicks' own time for it, the later of its sides", () => {
+    const at = (e: object, bookmakerChangedAt?: string, changedAt?: string) => ({ ...e, bookmakerChangedAt, changedAt });
+    const two = (over: object, under: object) => ({ "100": { outcomes: { "100": { players: { "1": over } }, "101": { players: { "1": under } } } } });
+    const since = (over: object, under: object) => boardOffers(raw(two(over, under)), catalogue, "prizepicks", NOW)[0]!.since;
+    const [o, u] = [entry("7", "o", "Reid, Naz"), entry("7", "u", "Reid, Naz")];
+    assert.equal(since(at(o, "2026-12-21T14:00:00.123456Z", "2026-12-21T21:00:00Z"), at(u, "2026-12-21T15:30:00Z")), "2026-12-21T15:30:00.000Z");
+    // Without PrizePicks' own time, when OddsPapi saw it.
+    assert.equal(since(at(o, undefined, "2026-12-21T21:00:00Z"), u), "2026-12-21T21:00:00.000Z");
+    assert.equal(since(o, u), undefined);
+  });
+
   it("says which game each is in", () => {
     const m = { "100": { outcomes: { "100": { players: { "1": entry("7", "o", "Reid, Naz") } } } } };
     assert.equal(boardOffers([{ ...raw(m)[0], fixtureId: "id11" }], catalogue, "prizepicks", NOW)[0]?.game, "id11");
@@ -107,6 +118,28 @@ describe("adding it to the free list", () => {
     const moved = board([offer({ line: 17.5 })]);
     assert.deepEqual(withBoard(sheet([listed()]), moved, none, none, NOW).rows.map((r) => [r.line, r.section, r.team]), [[17.5, "board", "MIN"]]);
     assert.deepEqual(withBoard(sheet([listed()], "2026-12-21T22:38:00.000Z"), moved, none, none, NOW).rows.map((r) => [r.line, r.section]), [[16.5, "priced"]]);
+  });
+
+  it("passes on when each number went up", () => {
+    const since = "2026-12-21T22:20:00.000Z";
+    const first = "2026-12-21T20:00:00.000Z";
+    const of = (offers: FullBoard[string]["offers"], at?: string) => withBoard(sheet([listed({ since: first })], at), board(offers), none, none, NOW).rows.map((r) => r.since);
+    assert.deepEqual(of([offer({ since })]), [since]);
+    assert.deepEqual(of([offer({ since, line: 17.5 })]), [since]);
+    // The list is the later one, or the board doesn't say: as the list had it.
+    assert.deepEqual(of([offer({ since, line: 17.5 })], "2026-12-21T22:38:00.000Z"), [first]);
+    assert.deepEqual(of([offer()]), [first]);
+  });
+
+  it("keeps the nearer game's number when a player's next one is up too", () => {
+    const next = offer({ id: "9", line: 18.5, startsAt: "2026-12-24T00:00:00.000Z" });
+    const of = (offers: FullBoard[string]["offers"], rows: CheatRow[], now = NOW) => withBoard(sheet(rows), board(offers), none, none, now).rows.map((r) => [r.id, r.line]);
+    for (const both of [[offer(), next], [next, offer()]]) {
+      assert.deepEqual(of(both, []), [["pp_18361437", 16.5]]);
+      assert.deepEqual(of(both, [listed()]), [["pp_18361437", 16.5]]);
+      // Once this one has started, the next one's is the one to play.
+      assert.deepEqual(of(both, [], Date.parse(TIP) + MIN), [["pp_9", 18.5]]);
+    }
   });
 
   it("adds the rest with PrizePicks' spelling and the sides the sportsbooks have them on", () => {
@@ -176,6 +209,11 @@ describe("what it says about lines saved from elsewhere", () => {
     assert.equal(reads(saved({ line: 15.5 }))!.line, 16.5);
     assert.equal(reads(saved({ player: "Tyler Kolek" }))!.gone, true);
     assert.equal(reads(saved(), [offer({ sides: ["over"] })])!.less, false);
+    assert.equal(reads(saved({ line: 15.5 }), [offer({ since: "2026-12-21T22:20:00.000Z" })])!.since, "2026-12-21T22:20:00.000Z");
+    // A line for the player's next game says nothing about this one's.
+    const next = offer({ id: "9", line: 18.5, startsAt: "2026-12-24T00:00:00.000Z" });
+    for (const both of [[offer(), next], [next, offer()]]) assert.equal(reads(saved({ line: 15.5 }), both)!.line, 16.5);
+    assert.equal(reads(saved(), [next])!.gone, true);
   });
 
   it("says nothing it can't know", () => {

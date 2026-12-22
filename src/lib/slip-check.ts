@@ -3,7 +3,7 @@ import { pricedAt, type BoardLine } from "@/lib/board-games";
 import { injuryLabel } from "@/lib/context";
 import { nextBest, oneTeam, type Bent, type BuildOptions } from "@/lib/entry-builder";
 import { ageSeconds, ago, dayLabel, pct, stamp, timeOfDay } from "@/lib/format";
-import { countedOf, gameKey, normName, numberHolds, otherSide, turnedGood, type PickCandidate } from "@/lib/pick";
+import { countedOf, gameKey, goodOnOldPrices, normName, numberHolds, otherSide, turnedGood, type PickCandidate } from "@/lib/pick";
 import { isCurrent } from "@/lib/pricing/fresh";
 import { entryLabel, entryWith } from "@/lib/pricing/pickem";
 import type { Side, Tier } from "@/lib/types";
@@ -150,7 +150,7 @@ export function lineNow(leg: CheckLeg, index: LineIndex, row: BoardLine | undefi
 export type CheckLevel = "stop" | "look" | "unknown";
 const ORDER: CheckLevel[] = ["stop", "look", "unknown"];
 
-export type FindingKind = "started" | "sits" | "moved" | "gone" | "fell" | "unpriced" | "old_prices" | "old_line" | "unconfirmed" | "old_report" | "no_report";
+export type FindingKind = "started" | "sits" | "moved" | "gone" | "fell" | "unpriced" | "old_prices" | "new_number" | "old_line" | "unconfirmed" | "old_report" | "no_report";
 
 export interface Finding {
   kind: FindingKind;
@@ -258,6 +258,10 @@ function numberAndPrice(leg: CheckLeg, line: LineNow, now: number, add: Add) {
   }
   const at = { now, startsAt: leg.startsAt };
   if (!isCurrent(price.asOf, at)) add("old_prices", "unknown", `Its prices are from ${ago(ageSeconds(price.asOf, now))}, too old this close to the start.`);
+  if (price.pick && goodOnOldPrices(price.pick)) {
+    const at = price.pick.since ? ` at ${timeOfDay(price.pick.since)}` : "";
+    add("new_number", "look", `This number was new${at}, after the sportsbooks' prices were read. Most that look good on older prices don't on new ones, so wait for those.`);
+  }
   if (price.pick && turnedGood(price.pick)) {
     const seen = price.seen ? ` (at ${timeOfDay(price.seen)})` : "";
     add("old_line", "look", `The sportsbooks' prices moved after the desk last saw PrizePicks with ${leg.line}${seen}, so it has probably changed. Keep this pick only if the app still shows ${leg.line}.`);

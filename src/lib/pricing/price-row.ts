@@ -11,7 +11,7 @@ import {
 import { isCurrent, type FreshAt } from "@/lib/pricing/fresh";
 import { spreadFor, type Spread } from "@/lib/pricing/move";
 import { findEntry } from "@/lib/pricing/pickem";
-import { counted, kept, leaning } from "@/lib/pricing/trust";
+import { counted, EARLY_KEEPS, kept, leaning } from "@/lib/pricing/trust";
 import type { DeskSettings } from "@/lib/settings";
 import type { PayoutTable, PropRow, Quote, Side } from "@/lib/types";
 
@@ -32,8 +32,8 @@ export interface PickemLeg {
   /** The market's no-vig chance. */
   fair: number;
   /**
-   * The chance the desk counts: the market's, discounted for how noisy and how early its prices are
-   * (see pricing/trust). Goblins and demons count the market's chance: their lines aren't set at 50%.
+   * The chance the desk counts: the market's, discounted for how noisy and how early its prices are, and
+   * for a number that went up after them (see pricing/trust). Goblins and demons count the market's chance: their lines aren't set at 50%.
    */
   counted: number;
   /** Counted chance minus break-even, in probability units. Null when the payout is unpublished (goblin/demon). */
@@ -162,7 +162,7 @@ export function priceRow(
   let share = 1;
   if (fair) {
     if (standard) share = kept({ league: row.league, startsAt: row.startsAt, at: fairAsOf({ row, fair }) ?? now, books: fair.books.length }, row.fades);
-    const over = standard ? leaning(counted(fair.over, fair.se).over, share) : fair.over;
+    const over = standard ? leaning(counted(fair.over, fair.se).over, share * (row.early ? EARLY_KEEPS : 1)) : fair.over;
     const c = { over, under: 1 - over };
     if (row.canMore) {
       legs.push({ side: "over", fair: fair.over, counted: c.over, edge: breakEven != null ? c.over - breakEven : null });

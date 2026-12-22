@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { EXTRA_LEAGUES } from "@/lib/extra-books";
 import { normalizeLeague, refreshBoard } from "@/lib/server/board";
 import { extraBooksConfigured } from "@/lib/server/extra-books";
-import { judgeSaved } from "@/lib/server/judge";
+import { judgeFresh } from "@/lib/server/judge";
 import { isSameOrigin } from "@/lib/server/same-origin";
 import { savedBoard, withBooks } from "@/lib/server/saved-board";
 import { loadSlot } from "@/lib/server/slots";
@@ -17,11 +17,11 @@ export async function GET(req: NextRequest) {
 
 /**
  * A league's saved lines after a load, with the load's own word on how it went. What the new lines are
- * worth is kept with their numbers while the two belong together (see lib/readings); if that fails the
- * load still stands.
+ * worth is kept with their numbers while the two belong together (see lib/readings), and the sportsbooks
+ * are asked again about good-looking ones newer than their prices; if that fails the load still stands.
  */
 async function afterLoad(league: string, load: Pick<BoardPayload, "usage" | "fromCache" | "note" | "error">) {
-  if (!load.fromCache && !load.error) await judgeSaved(Date.now()).catch(() => null);
+  if (!load.fromCache && !load.error) await judgeFresh().catch(() => null);
   const { usage, fromCache, note, error } = load;
   return NextResponse.json(await withBooks({ ...(await savedBoard(league)), usage, fromCache, note, error }));
 }

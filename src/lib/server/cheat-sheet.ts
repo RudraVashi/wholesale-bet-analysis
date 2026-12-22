@@ -1,5 +1,5 @@
 import "server-only";
-import { CHEAT_ATTRIBUTION, CHEAT_SOURCE_URL, CHEAT_SPORTS, normalizeCheatRow, settleSheet } from "@/lib/cheat-sheet";
+import { CHEAT_ATTRIBUTION, CHEAT_SOURCE_URL, CHEAT_SPORTS, dated, normalizeCheatRow, settleSheet, type FirstSeen } from "@/lib/cheat-sheet";
 import { findPrices, priceSheetRow } from "@/lib/extra-books";
 import { sheetWithReadings, worthKey, worthWhenSeen } from "@/lib/readings";
 import { readJson, writeJson } from "@/lib/server/cache";
@@ -21,7 +21,7 @@ const TTL_MS = 10 * 60 * 1000;
 /** A "check again" reads past the cache, but no more than once a minute per sport. */
 const FORCE_MIN_MS = 60 * 1000;
 
-type Stamped = { fetchedAt: number; data: CheatSheet };
+type Stamped = { fetchedAt: number; data: CheatSheet; seen?: FirstSeen };
 type RawSheet = {
   generated_at?: string;
   prices_as_of?: string;
@@ -40,17 +40,19 @@ async function readSport(sport: string, fresh: boolean): Promise<{ sheet: CheatS
       task: TASK.cheatSheet,
       auth: false,
     });
-    const rows = (body.rows ?? [])
+    const listed = (body.rows ?? [])
       .map((r) => normalizeCheatRow(r))
       .filter((r): r is CheatRow => r !== null);
+    const fetchedAt = new Date().toISOString();
+    const { rows, seen } = dated(listed, cached?.seen ?? {}, body.generated_at ?? fetchedAt);
     const sheet: CheatSheet = {
       sport,
       generatedAt: body.generated_at ?? null,
       pricesAsOf: body.prices_as_of ?? null,
-      fetchedAt: new Date().toISOString(),
+      fetchedAt,
       rows,
     };
-    await writeJson<Stamped>(keyFor(sport), { fetchedAt: Date.now(), data: sheet });
+    await writeJson<Stamped>(keyFor(sport), { fetchedAt: Date.now(), data: sheet, seen });
     return { sheet, fresh: true };
   } catch (err) {
     const info: ApiErrorInfo =

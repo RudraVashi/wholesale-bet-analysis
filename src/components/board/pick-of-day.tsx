@@ -70,6 +70,8 @@ function missText(reason: MissReason | null, c: PickCandidate & { priceAgeSec: n
       return `its prices are from ${ago(c.priceAgeSec)}, too old this close to the start`;
     case "price_time_unknown":
       return "its price time is unknown";
+    case "moved_since":
+      return `PrizePicks' ${c.line} was new${c.since ? ` at ${timeOfDay(c.since)}` : ""}, after the books' prices were read, so it takes newer ones to judge`;
     case "old_line":
       return `PrizePicks' ${c.line} was last seen ${ago(ageSeconds(c.lineAsOf, now))}${
         c.number != null && c.number !== c.line ? `, and the books now hang ${c.number}` : wasGood(c) ? "" : ", before the books' prices moved this way"
@@ -89,6 +91,7 @@ function whyNoPick(outcome: PickOutcome, threshold: number): string {
   const parts: string[] = [];
   if (m.one_book + m.no_books > 0) parts.push(`${m.one_book + m.no_books} priced by fewer than ${BOOKS_NEEDED} books`);
   if (m.stale_prices + m.price_time_unknown > 0) parts.push(`${m.stale_prices + m.price_time_unknown} with prices too old for their start time`);
+  if (m.moved_since > 0) parts.push(`${m.moved_since} with a number newer than the books' prices`);
   if (m.old_line > 0) parts.push(`${m.old_line} where PrizePicks may have changed its number since it was last seen`);
   if (m.may_not_play > 0) parts.push(`${m.may_not_play} on a player who may not play`);
   if (m.below_threshold > 0) parts.push(`${m.below_threshold} under ${pct(threshold)} after price noise`);
@@ -224,7 +227,7 @@ export function PickOfDay({
   // Only the free cheat sheet prices it: its chance counts for about a quarter.
   const sheetOnly = (live ? live.basis : shown?.basis) === "sheet";
   // The books have moved past PrizePicks' number (or their price has moved at it).
-  const behind = live && shown ? behindOf({ side: shown.side, chance: live.fair, line: shown.line, number: live.number, opened: live.opened }) : null;
+  const behind = live && shown && !live.early ? behindOf({ side: shown.side, chance: live.fair, line: shown.line, number: live.number, opened: live.opened }) : null;
   const behindText =
     behind && live && shown ? behindStory(behind, { line: shown.line, lineAsOf: live.lineAsOf, pricesAsOf: live.pricesAsOf, now }) : null;
   // How far the market moved on this side: since the books opened when they say where, else since the desk first

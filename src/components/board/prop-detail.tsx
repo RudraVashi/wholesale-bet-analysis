@@ -1,7 +1,7 @@
 "use client";
 
 import { PlayerHistory } from "@/components/research/player-history";
-import { behindOf, behindStory } from "@/lib/behind";
+import { behindOf, behindStory, earlyStory } from "@/lib/behind";
 import type { BoardLine } from "@/lib/board-games";
 import { UNUSED_WHY } from "@/lib/cheat-sheet";
 import { Badge } from "@/components/ui/badge";
@@ -32,7 +32,7 @@ export function PropDetail({ priced, now, loaded = false }: { priced: BoardLine;
   const less = priced.legs.find((l) => l.side === "under");
   const best = priced.bestLeg;
   const behind =
-    fair && best && row.tier === "standard" && !priced.started
+    fair && best && row.tier === "standard" && !priced.started && !row.early
       ? behindOf({ side: best.side, chance: best.fair, line: row.line, number: fair.typical, opened: row.opened })
       : null;
   const story = behind ? behindStory(behind, { line: row.line, lineAsOf: row.observedAt, pricesAsOf: fairAsOf(priced), now }) : null;
@@ -169,6 +169,7 @@ export function PropDetail({ priced, now, loaded = false }: { priced: BoardLine;
                   noise than a real edge.
                 </div>
               ) : null}
+              {row.early ? <div className="mt-1.5 text-[var(--warn)]">{earlyStory(row.since)}</div> : null}
               {story ? <div className="mt-1.5 text-[var(--fg-muted)]">{story.text}</div> : null}
               {story?.check ? <div className="mt-1.5 text-[var(--warn)]">{story.check}</div> : null}
               {fair.outliers.length ? (

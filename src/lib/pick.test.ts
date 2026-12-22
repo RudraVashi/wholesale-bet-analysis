@@ -355,6 +355,18 @@ describe("pick of the day", () => {
     assert.equal(choosePick([less], OPTS).pick?.side, "under");
   });
 
+  it("won't call a pick good by prices from before PrizePicks put its number up", () => {
+    // Half of a 62's lean counts (see EARLY_KEEPS), and it still isn't a pick, a lean or part of an entry.
+    const early = cand({ player: "Ingram", side: "over", fair: 0.62, counted: 0.561, early: true, since: "2026-12-11T03:57:00Z" });
+    const out = choosePick([early], { ...OPTS, threshold: 0.55 });
+    assert.deepEqual([out.pick, out.lean, out.nearMissReason, out.misses.moved_since], [null, null, "moved_since", 1]);
+    assert.deepEqual(usableCandidates([early], OPTS), []);
+    assert.deepEqual([otherSide(early).early, otherSide(early).since], [true, early.since]);
+    // One that wouldn't be good on them anyway is just short.
+    assert.equal(choosePick([{ ...early, fair: 0.52, counted: 0.51 }], OPTS).nearMissReason, "below_threshold");
+    assert.equal(choosePick([{ ...early, early: undefined }], { ...OPTS, threshold: 0.55 }).pick?.player, "Ingram");
+  });
+
   it("offers a lean when nothing clears the bar: two books and fresh prices, never a one-book line", () => {
     const out = choosePick(
       [
@@ -400,6 +412,19 @@ describe("pick of the day", () => {
       // The sheet still confirms PrizePicks has this number.
       assert.equal(m!.lineAsOf, FRESH);
     }
+  });
+
+  it("takes the copy that knows its number was up before the prices, and the earliest it's known from", () => {
+    const books = { basis: "books" as const, fair: 0.58 };
+    const listed = cand({ player: "A", ...books, counted: 0.575, since: "2026-12-11T01:00:00Z", pricesAsOf: "2026-12-11T03:00:00Z" });
+    const bought = cand({ player: "A", ...books, counted: 0.54, early: true, since: "2026-12-11T03:30:00Z", source: "board", rowId: "pp_1", pricesAsOf: FRESH });
+    for (const lists of [[[listed], [bought]], [[bought], [listed]]]) {
+      const [m] = mergeCandidates(lists);
+      assert.deepEqual([m!.early, m!.counted, m!.since, m!.rowId], [undefined, 0.575, "2026-12-11T01:00:00Z", "pp_1"]);
+    }
+    // One that can't say since when tells nothing.
+    const [m] = mergeCandidates([[{ ...listed, since: undefined }], [bought]]);
+    assert.equal(m!.early, true);
   });
 
   it("takes the free list seeing a number as seen, for both sides, whatever it was worth before", () => {

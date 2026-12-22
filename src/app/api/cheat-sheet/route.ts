@@ -1,18 +1,19 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
 import { extraBooksDue, refreshExtraBooks, refreshTennis, tennisDue, wantedLeagues } from "@/lib/server/extra-books";
+import { judgeFresh, pricesDue } from "@/lib/server/judge";
 import { learnFromFinished } from "@/lib/server/learn";
-import { pageWantsBoard, pregameStatus, readBoardForPage, startPregame } from "@/lib/server/pregame";
+import { pageWantsBoard, pregameStatus, readBoard, startPregame } from "@/lib/server/pregame";
 import { isSameOrigin } from "@/lib/server/same-origin";
 
 /**
  * The API's free public cheat sheet, every sport. Keyless: spends no credits.
  * ?fresh=1 (the "Check again" button) reads past the 10-minute cache, at most once a minute.
- * When extra books are set up and a read is due, or PrizePicks' whole board is worth another one
- * for whoever's looking, it runs after this answer is sent; `books.refreshing` tells the page to
- * ask again shortly. Then last night's finished games are read and learned from, when that's due
- * (see lib/server/learn). `pregame` is how the check before games stands; asking makes sure its
- * loop is running.
+ * When extra books are set up and a read is due, PrizePicks' whole board is worth another one for
+ * whoever's looking, or good-looking picks hang on prices too old for them, it runs after this answer
+ * is sent; `books.refreshing` tells the page to ask again shortly. Then last night's finished games are
+ * read and learned from, when that's due (see lib/server/learn). `pregame` is how the check before
+ * games stands; asking makes sure its loop is running.
  */
 export async function GET(req: NextRequest) {
   const fresh = req.nextUrl.searchParams.get("fresh") === "1";
@@ -23,12 +24,15 @@ export async function GET(req: NextRequest) {
   // Only the desk's own pages start a read: another site can't spend the monthly allowance.
   if (isSameOrigin(req) && payload.books) {
     const wanted = wantedLeagues(lines);
-    const [due, board, tennis] = await Promise.all([extraBooksDue(wanted), pageWantsBoard(lines), tennisDue(lines)]);
-    if (due || board || tennis) payload.books = { ...payload.books, refreshing: true };
+    const [due, board, tennis, again] = await Promise.all([extraBooksDue(wanted), pageWantsBoard(lines), tennisDue(lines), pricesDue(payload)]);
+    const reads = due || board || tennis || again;
+    if (reads) payload.books = { ...payload.books, refreshing: true };
     after(async () => {
+      // PrizePicks' numbers first: only prices read after a number went up say how good it is.
+      if (board) await readBoard();
       if (due) await refreshExtraBooks(wanted);
       if (tennis) await refreshTennis(lines);
-      if (board) await readBoardForPage();
+      if (reads) await judgeFresh();
       await learnFromFinished();
     });
   }

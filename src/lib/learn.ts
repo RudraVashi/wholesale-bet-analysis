@@ -167,9 +167,9 @@ const add = (c: Check, said: number, hit: boolean) => {
   c.hit += hit ? 1 : 0;
 };
 
-/** The chance of More counted in a reading before anything was taken off for being early. */
+/** The chance of More counted in a reading before anything was taken off for being early. Null too when PrizePicks changed its number since: that's news, not time. */
 function overBefore(o: TrackObs): number | null {
-  if (o.counted == null || !(o.counted > 0.02 && o.counted < 0.98)) return null;
+  if (o.early || o.counted == null || !(o.counted > 0.02 && o.counted < 0.98)) return null;
   const p = leaning(o.counted, 1 / (o.kept ?? 1));
   return o.side === "over" ? p : 1 - p;
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { settleSheet } from "@/lib/cheat-sheet";
+import { dated, settleSheet } from "@/lib/cheat-sheet";
 import { priceSheetRow } from "@/lib/extra-books";
 import { sheetAlt } from "@/lib/pricing/trust";
 import type { CheatRow } from "@/lib/types";
@@ -53,5 +53,26 @@ describe("a sheet's prices next to one another", () => {
   it("keeps players, stats and games apart", () => {
     const rows = [row(26.5, 0.5), row(19.5, 0.4, { player: "Seth Curry" }), row(19.5, 0.4, { stat: "Pts+Rebs" }), row(19.5, 0.4, { startsAt: "2026-12-19T03:00:00.000Z" })];
     assert.equal(settleSheet(rows), rows);
+  });
+});
+
+describe("when the list first had a number", () => {
+  const at = (minute: number) => `2026-12-16T20:${String(minute).padStart(2, "0")}:00.000Z`;
+
+  it("keeps a number's first time through the readings it's missing from, and starts over when it changes", () => {
+    const first = dated([row(26.5, 0.5), row(19.5, 0.8)], {}, at(0));
+    assert.deepEqual(first.rows.map((r) => r.since), [at(0), undefined], "goblins and demons aren't dated");
+    const gone = dated([], first.seen, at(10));
+    const back = dated([row(26.5, 0.52)], gone.seen, at(20));
+    assert.equal(back.rows[0]!.since, at(0));
+    const moved = dated([row(26.5, 0.5, { line: 24.5 })], back.seen, at(30));
+    assert.equal(moved.rows[0]!.since, at(30));
+    assert.equal(dated([row(26.5, 0.5)], moved.seen, at(40)).rows[0]!.since, at(40));
+  });
+
+  it("forgets a number once its game starts, and takes the next day's for another", () => {
+    const { seen } = dated([row(26.5, 0.5)], {}, at(0));
+    assert.deepEqual(dated([], seen, "2026-12-17T03:10:00.000Z").seen, {});
+    assert.equal(dated([row(26.5, 0.5, { startsAt: "2026-12-18T03:00:00.000Z" })], seen, at(50)).rows[0]!.since, at(50));
   });
 });

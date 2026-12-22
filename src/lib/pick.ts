@@ -4,7 +4,7 @@ import { dayKey } from "@/lib/format";
 import { normName } from "@/lib/names";
 import { ageShare, isCurrent, seenOnList, stillUp } from "@/lib/pricing/fresh";
 import { fairAsOf, type PricedRow } from "@/lib/pricing/price-row";
-import { SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
+import { EARLY_KEEPS, leaning, SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
 import type { Recent } from "@/lib/recent";
 import type { CheatSheet, GameHint, OpenedPrice, Side } from "@/lib/types";
 
@@ -57,6 +57,9 @@ export interface PickCandidate {
   /** When PrizePicks was last seen with this number, and the chance counted for this side then. */
   lineAsOf?: string | null;
   was?: number | null;
+  /** When PrizePicks put the number up, as far as the desk knows, and whether the prices behind `fair` are from before that (see pricesSince in lib/extra-books). */
+  since?: string;
+  early?: boolean;
   books: string[];
   /** When the book prices behind `fair` were observed. */
   pricesAsOf: string | null;
@@ -137,6 +140,12 @@ export function cheatIndex(sheets: CheatSheet[]): Map<string, boolean | null> {
   return map;
 }
 
+/** What a row knows about when its number went up, to hand on. */
+const upWhen = (r: { since?: string; early?: boolean }): Pick<PickCandidate, "since" | "early"> => ({
+  ...(r.since ? { since: r.since } : {}),
+  ...(r.early ? { early: true } : {}),
+});
+
 /**
  * Board lines, each dated by the oldest price behind its chance (some come from the paid page,
  * some from the extra books). `pricesAsOf` is the page's own time, for prices that don't say.
@@ -174,6 +183,7 @@ export function candidatesFromBoard(
         opened: r.opened ?? null,
         lineAsOf: r.observedAt,
         was: r.was == null ? null : leg.side === "over" ? r.was : 1 - r.was,
+        ...upWhen(r),
         books: p.fair.books,
         pricesAsOf: asOf,
         source: "board",
@@ -215,6 +225,7 @@ export function candidatesFromCheatSheet(sheet: CheatSheet): PickCandidate[] {
       opened: r.extra?.opened ?? null,
       lineAsOf: r.seenAt ?? sheet.generatedAt ?? sheet.fetchedAt,
       was: r.was == null ? null : r.side === "over" ? r.was : 1 - r.was,
+      ...upWhen(r),
       books: r.books,
       // A line the extra books priced is as old as their read, not the sheet's.
       pricesAsOf: r.pricesAsOf ?? sheet.pricesAsOf,
@@ -236,11 +247,18 @@ const time = (iso: string | null) => {
   return Number.isFinite(t) ? t : 0;
 };
 
-/** True when `a` is the better-priced copy: sportsbooks before the cheat sheet alone, then newer prices. */
-const betterPriced = (a: PickCandidate, b: PickCandidate) =>
-  a.basis !== b.basis && (a.basis === "books" || b.basis === "books")
-    ? a.basis === "books"
-    : time(a.pricesAsOf) > time(b.pricesAsOf);
+/**
+ * True when `a` is the better-priced copy: sportsbooks before the cheat sheet alone, then the one that knows its
+ * number was up before the prices were read, then newer prices.
+ */
+const betterPriced = (a: PickCandidate, b: PickCandidate) => {
+  if (a.basis !== b.basis && (a.basis === "books" || b.basis === "books")) return a.basis === "books";
+  if (Boolean(a.early) !== Boolean(b.early) && (a.early ? b : a).since) return !a.early;
+  return time(a.pricesAsOf) > time(b.pricesAsOf);
+};
+
+/** The earlier of two times a number was up by: the closer to when it went up. */
+const upBy = (a: string | undefined, b: string | undefined) => (a && b ? (time(a) <= time(b) ? a : b) : (a ?? b));
 
 /**
  * When PrizePicks was last seen with a number, whichever source saw it. One that can't say what the
@@ -267,11 +285,13 @@ export function mergeCandidates(lists: PickCandidate[][]): PickCandidate[] {
     }
     const [base, other] = betterPriced(c, prev) ? [c, prev] : [prev, c];
     const [latest, earlier] = time(base.lineAsOf ?? null) >= time(other.lineAsOf ?? null) ? [base, other] : [other, base];
+    const since = upBy(base.since, other.since);
     out.set(c.key, {
       ...base,
       rowId: base.rowId ?? other.rowId,
       adjusted: base.adjusted ?? other.adjusted,
       ...lastSeen(latest, earlier),
+      ...(since ? { since } : {}),
       oneWay: latest.oneWay ?? earlier.oneWay,
       // A board price and the cheat sheet's first price come from different methods, so only compare like with like.
       open: base.source === "cheatsheet" ? (base.open ?? null) : null,
@@ -328,6 +348,8 @@ export type MissReason =
   | "no_books"
   | "stale_prices"
   | "price_time_unknown"
+  /** It looks good, but only by prices from before PrizePicks put its number up. */
+  | "moved_since"
   /** PrizePicks' number was last seen too long ago, or before the prices that make the pick good: it has probably changed. */
   | "old_line"
   /** The injury report says the player may miss the game, or another goalie starts. */
@@ -383,6 +405,12 @@ export function usableCandidates(candidates: PickCandidate[], opts: PickOptions)
   });
 }
 
+/** What 55 in 100 by prices from before a number went up counts for (see EARLY_KEEPS in pricing/trust). */
+const WORTH_EARLY = leaning(WORTH, EARLY_KEEPS);
+
+/** It would be good, but its prices are from before PrizePicks put the number up. It takes newer ones to tell, and most like it turn out not to be. */
+export const goodOnOldPrices = (c: { fair: number; counted?: number | null; early?: boolean }): boolean => c.early === true && countedOf(c) >= WORTH_EARLY;
+
 /** Starts after now and inside the window. */
 export function inWindow(c: Pick<PickCandidate, "startsAt">, opts: Pick<PickOptions, "now" | "horizonHours">): boolean {
   const start = Date.parse(c.startsAt ?? "");
@@ -416,6 +444,7 @@ export function missReason(c: PickCandidate, opts: Omit<PickOptions, "pairMultip
   if (!Number.isFinite(Date.parse(c.pricesAsOf ?? ""))) return "price_time_unknown";
   const fresh = { now: opts.now, startsAt: c.startsAt };
   if (!isCurrent(c.pricesAsOf, fresh)) return "stale_prices";
+  if (goodOnOldPrices(c)) return "moved_since";
   if (!numberHolds(c, opts.now)) return "old_line";
   if (!opts.anyHealth && mayNotPlay(c)) return "may_not_play";
   if (countedOf(c) < opts.threshold) return "below_threshold";
@@ -461,6 +490,7 @@ export function choosePick(candidates: PickCandidate[], opts: PickOptions): Pick
     no_books: 0,
     stale_prices: 0,
     price_time_unknown: 0,
+    moved_since: 0,
     old_line: 0,
     may_not_play: 0,
     below_threshold: 0,

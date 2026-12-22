@@ -99,7 +99,6 @@ export interface OpenedPrice {
   now: number;
 }
 
-/** A PrizePicks projection with every matched venue price. */
 /** Which game a line is in, where PrizePicks' board says so but nobody says which of its teams the player is on. */
 export interface GameHint {
   id: string;
@@ -107,6 +106,7 @@ export interface GameHint {
   teams: [string, string] | null;
 }
 
+/** A PrizePicks projection with every matched venue price. */
 export interface PropRow {
   id: string;
   league: string;
@@ -126,6 +126,9 @@ export interface PropRow {
   observedAt: string | null;
   /** The chance the desk counted for More then (see lib/readings). Added by the server. */
   was?: number | null;
+  /** When PrizePicks put this number up, as far as the desk knows, and whether its prices are from before that (see CheatRow). Added by the server. */
+  since?: string;
+  early?: boolean;
   fixtureId: string | null;
   playerId: string | null;
   matched: boolean;
@@ -260,6 +263,13 @@ export interface CheatRow {
   seenAt?: string;
   /** The sides PrizePicks offers, when known: the free list doesn't say. */
   sides?: Side[];
+  /**
+   * When PrizePicks put this number up: its own time where the whole board says, else when the desk first saw
+   * it. Added by the server, as is `early`: the prices behind the chance are from before that, so it counts for
+   * less, and it can't be called good until there are newer ones (see pricesSince in lib/extra-books).
+   */
+  since?: string;
+  early?: boolean;
   /** Its game, when the player's team isn't known. Added by the server. */
   game?: GameHint;
   /** PrizePicks flags the line odds-adjusted: it pays differently from the standard table. Null when not stated. */

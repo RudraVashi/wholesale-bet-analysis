@@ -28,6 +28,8 @@ export interface BoardOffer {
   startsAt: string;
   /** The game it's in: the same for every player in it. */
   game?: string;
+  /** When PrizePicks put this number up, by its own clock. */
+  since?: string;
   /** Both sides, where the board itself says: tennis. */
   team?: string;
   opponent?: string;
@@ -46,6 +48,9 @@ interface OpOffer {
   active?: boolean;
   playerName?: string | null;
   bookmakerOutcomeId?: string;
+  /** When OddsPapi saw it change, and PrizePicks' own time for that: a number it hasn't touched keeps the time it went up. */
+  changedAt?: string;
+  bookmakerChangedAt?: string;
 }
 interface OpBoardFixture {
   fixtureId?: string;
@@ -74,6 +79,8 @@ export function boardOffers(raw: unknown, catalogue: OddsPapiCatalogue, book: st
           if (!side || p.active !== true || !p.playerName || !id) continue;
           const had = out.get(id) ?? { id, league: t.league, player: flipName(p.playerName), stat, line: c.line, sides: [], startsAt: new Date(start).toISOString(), ...(f.fixtureId ? { game: f.fixtureId } : {}) };
           if (!had.sides.includes(side)) had.sides.push(side);
+          const up = Date.parse(p.bookmakerChangedAt ?? p.changedAt ?? "");
+          if (up > time(had.since)) had.since = new Date(up).toISOString();
           out.set(id, had);
         }
       }
@@ -112,7 +119,8 @@ const time = (iso: string | null | undefined) => {
 /**
  * The free list with the rest of the board added. A line on both keeps the list's row, with what only the
  * board knows (the line's id, the sides offered) and the later sighting. Where they have different numbers,
- * the one seen last is up. A player no sportsbook places is still in the same game as the others in it. `named`: PrizePicks' own spelling of its players, which the board drops suffixes from.
+ * the one seen last is up. A player no sportsbook places is still in the same game as the others in it.
+ * `named`: PrizePicks' own spelling of its players, which the board drops suffixes from.
  */
 export function withBoard(sheet: CheatSheet, board: FullBoard, teams: TeamIndex, named: Map<string, string>, now: number): CheatSheet {
   const league = sheet.sport.toUpperCase();
@@ -120,8 +128,13 @@ export function withBoard(sheet: CheatSheet, board: FullBoard, teams: TeamIndex,
   if (!read) return sheet;
   const listed = time(sheet.generatedAt ?? sheet.fetchedAt);
   const newer = time(read.at) >= listed;
+  // Now and then a player's next game goes up minutes before this one starts. The nearer one is the one to play.
   const offers = new Map<string, BoardOffer>();
-  for (const o of read.offers) if (Date.parse(o.startsAt) > now) offers.set(propKeyOf(o.league, o.player, o.stat), o);
+  for (const o of read.offers) {
+    const key = propKeyOf(o.league, o.player, o.stat);
+    const had = offers.get(key);
+    if (Date.parse(o.startsAt) > now && (!had || o.startsAt <= had.startsAt)) offers.set(key, o);
+  }
 
   const rows: CheatRow[] = [];
   for (const r of sheet.rows) {
@@ -131,7 +144,7 @@ export function withBoard(sheet: CheatSheet, board: FullBoard, teams: TeamIndex,
       rows.push(r);
       continue;
     }
-    if (o.line === r.line) rows.push({ ...r, id: `pp_${o.id}`, sides: o.sides, ...(newer ? { seenAt: read.at } : {}) });
+    if (o.line === r.line) rows.push({ ...r, id: `pp_${o.id}`, sides: o.sides, ...(o.since ? { since: o.since } : {}), ...(newer ? { seenAt: read.at } : {}) });
     else if (!newer) rows.push(r);
     if (o.line === r.line || !newer) offers.delete(key);
   }
@@ -158,6 +171,7 @@ export function withBoard(sheet: CheatSheet, board: FullBoard, teams: TeamIndex,
       id: `pp_${o.id}`,
       seenAt: read.at,
       sides: o.sides,
+      ...(o.since ? { since: o.since } : {}),
       adjustedPayout: null,
       league: o.league,
       player: known.get(who)?.player ?? named.get(who) ?? o.player,
@@ -193,10 +207,10 @@ export function namesIn(rows: Iterable<Pick<CheatRow | PropRow, "league" | "play
  */
 export function boardReadings(rows: PropRow[], board: FullBoard, now: number): Readings {
   const out: Readings = {};
-  const byProp = new Map<string, Map<string, BoardOffer>>();
+  const byProp = new Map<string, Map<string, BoardOffer[]>>();
   const covered = new Map<string, Set<string>>();
   for (const [league, read] of Object.entries(board)) {
-    byProp.set(league, new Map(read.offers.map((o) => [propKeyOf(o.league, o.player, o.stat), o])));
+    byProp.set(league, Map.groupBy(read.offers, (o) => propKeyOf(o.league, o.player, o.stat)));
     const listed = new Set(read.offers.map((o) => canonStatKey(o.stat)));
     covered.set(league, new Set([...oddsPapiStats(league)].filter((s) => listed.has(s))));
   }
@@ -204,10 +218,10 @@ export function boardReadings(rows: PropRow[], board: FullBoard, now: number): R
     const league = r.league.toUpperCase();
     const read = board[league];
     if (!read || r.tier !== "standard" || time(r.startsAt) <= now || time(r.observedAt) >= time(read.at)) continue;
-    const o = byProp.get(league)!.get(propKeyOf(league, r.player, r.stat));
+    const o = byProp.get(league)!.get(propKeyOf(league, r.player, r.stat))?.findLast((x) => Math.abs(Date.parse(x.startsAt) - time(r.startsAt)) <= SAME_GAME_MS);
     const base: Reading = { at: read.at, line: r.line, was: null, more: r.canMore, less: r.canLess, startsAt: r.startsAt };
-    if (o && Math.abs(Date.parse(o.startsAt) - time(r.startsAt)) <= SAME_GAME_MS) {
-      out[r.id] = { ...base, line: o.line, more: o.sides.includes("over"), less: o.sides.includes("under") };
+    if (o) {
+      out[r.id] = { ...base, line: o.line, more: o.sides.includes("over"), less: o.sides.includes("under"), ...(o.since ? { since: o.since } : {}) };
     } else if (!Number.isInteger(r.line) && covered.get(league)!.has(canonStatKey(r.stat))) {
       out[r.id] = { ...base, gone: true };
     }

@@ -12,6 +12,12 @@ export interface Tested {
 }
 
 export const TESTED: Tested[] = [
+  { idea: "Make a number newer than the prices wait", found: "By half-hour-old prices, good-looking lines hit 51 in 100 (1,731 of them) where PrizePicks had changed the number since, and 54 (619) where it hadn't. By new prices 3 in 10 of the first kind were still good.", kept: true, on: "Dec 21, 2026: 424 NBA games" },
+  { idea: "Give a new number a few minutes to settle", found: "No need. Good-looking lines priced a minute after the change said 56.3 and were worth 55.9 by the start (129 of them). Waiting longer made them no better.", kept: false, on: "Dec 21, 2026: 424 NBA games" },
+  { idea: "Take PrizePicks' own changes as a hint", found: "The side it moved away from hit 52 in 100 (5,192 lines), just as the sportsbooks' prices said.", kept: false, on: "Dec 21, 2026: 424 NBA games" },
+  { idea: "Take the sportsbooks' margin out another way", found: "On normal lines every way said the same.", kept: false, on: "Dec 21, 2026: 10,110 props" },
+  { idea: "Push an average of sportsbooks further from 50", found: "Books that agree may each know something the others don't, so some push their average out. The best push was 1.2 times, give or take 0.3: nothing to go by.", kept: false, on: "Dec 21, 2026: 10,110 props" },
+  { idea: "Add Kalshi's player props", found: "Its terms don't allow its prices to be used for this.", kept: false, on: "Dec 21, 2026" },
   { idea: "Four sportsbooks before a pick counts", found: "What four or more agreed on came true. Good-looking lines from one or two books hit 51 in 100 (828 of them), and needed 55.", kept: true, on: "Dec 21, 2026: 424 NBA games" },
   { idea: "Count one book's early price for less", found: "Six hours ahead it kept 67% of its lean, where two books' kept 94%. Held up on games kept aside for the test.", kept: true, on: "Dec 21, 2026: 424 NBA games" },
   { idea: "Trust a good number for 15 minutes", found: "Half of PrizePicks' good numbers were gone within 20 minutes, against 9 in 100 of the rest.", kept: true, on: "Dec 21, 2026: 424 NBA games" },

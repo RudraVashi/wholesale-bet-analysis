@@ -211,6 +211,16 @@ describe("plain words: verdicts", () => {
     assert.equal(of(cand("Ann", 0.7, { startsAt: "2026-12-16T17:00:00Z" })), "started");
   });
 
+  it("waits for newer prices when PrizePicks' number is newer than the ones it has", () => {
+    // Both seen just now, and it would be a very good pick: the prices are from before the number.
+    const early = cand("Ann", 0.58, { fair: 0.65, early: true, since: "2026-12-16T17:54:00Z" });
+    const j = judge(early, bars, NOW);
+    assert.deepEqual([j.verdict, j.reason], ["unsure", "moved_since"]);
+    assert.match(whyVerdict(j, bars), /newer than the sportsbooks' prices: it was new at 11:54 AM, after the desk read them.*Leave it until/);
+    assert.match(whyVerdict(judge({ ...early, since: undefined }, bars, NOW), bars), /it was new, after the desk read them/);
+    assert.equal(of({ ...early, counted: 0.51 }), "skip");
+  });
+
   it("puts a doubtful player ahead of everything else it could say", () => {
     const j = judge(cand("Ann", 0.7, { injury: hurt("questionable"), books: ["fanduel"] }), bars, NOW);
     assert.equal(j.verdict, "sit");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { closestWords, goodCount, goodPicks, goodWords, pastScore, type GoodInput } from "@/lib/good-picks";
+import { alsoTitle, closestWords, goodCount, goodPicks, goodWords, onePerPlayer, pastScore, waitingWords, type GoodInput } from "@/lib/good-picks";
 import { gameKey, propKey, type PickCandidate, type PickRecord } from "@/lib/pick";
 import { barsFrom, judgeAll, tonightCall } from "@/lib/plain";
 import type { NightPick } from "@/lib/pregame";
@@ -108,6 +108,50 @@ describe("good picks: what's on the list", () => {
     }
     // The closest one, on a day without a pick, isn't one.
     assert.equal(list([top], { shown: record(top, { kind: "lean" }) }).now[0]!.picks[0]!.top, false);
+  });
+});
+
+describe("good picks: one a player", () => {
+  const ingram = (stat: string, line: number, counted: number, over: Partial<PickCandidate> = {}) => cand("Brandon Ingram", counted, { stat, line, side: "over", team: "LAC", opponent: "DEN", ...over });
+  const seven = [ingram("Points", 16.5, 0.64), ingram("Pts+Rebs+Asts", 25.5, 0.66), ingram("Pts+Rebs", 21.5, 0.65), ingram("Pts+Asts", 20.5, 0.62)];
+
+  it("counts a player's picks as the one bet they mostly are, the best first", () => {
+    const g = list([...seven, cand("Ada", 0.6)]);
+    assert.deepEqual(names(g.now[0]!.picks), ["Brandon Ingram", "Ada"]);
+    const [lead, ada] = g.now[0]!.picks;
+    assert.equal(lead!.c.stat, "Pts+Rebs+Asts");
+    assert.deepEqual(lead!.also.map((a) => a.c.stat), ["Pts+Rebs", "Points", "Pts+Asts"]);
+    assert.equal(alsoTitle(lead!), "3 more on Brandon Ingram");
+    assert.deepEqual(ada!.also, []);
+    assert.equal(goodCount(g), 2);
+    // They're on the list, so none of them was only good earlier.
+    assert.deepEqual(list(seven, { today: seven.map((c) => noted(c)) }).past, []);
+  });
+
+  it("leads with the one to play, then the one that will have a result", () => {
+    const first = (over: Opts) => list(seven, over).now[0]!.picks[0]!.c.stat;
+    assert.equal(first({ today: [noted(seven[0]!)] }), "Points");
+    assert.equal(first({ today: [noted(seven[0]!)], inEntry: new Map([[seven[3]!.key, true]]) }), "Pts+Asts");
+    assert.equal(first({ inEntry: new Map([[seven[3]!.key, true]]), records: [record(seven[2]!)] }), "Pts+Rebs");
+  });
+
+  it("does the same for numbers to check, and takes another day's for another bet", () => {
+    const old = { lineAsOf: at(-15), was: 0.5 };
+    const g = list([ingram("Points", 16.5, 0.6, old), ingram("Pts+Rebs", 21.5, 0.62, old), cand("Ben", 0.6, old)]);
+    assert.deepEqual(g.look.map((l) => [l.c.player, l.also.length]), [["Brandon Ingram", 1], ["Ben", 0]]);
+    const days = onePerPlayer(list([seven[0]!, ingram("Points", 18.5, 0.6, { startsAt: at(26 * 60) })]).now.flatMap((d) => d.picks));
+    assert.equal(days.length, 2);
+  });
+
+  it("says what it's waiting for, when picks are only good on old prices", () => {
+    const early = { early: true, since: at(-3) };
+    const g = list([ingram("Points", 16.5, 0.56, early), ingram("Pts+Rebs", 21.5, 0.57, early), cand("Ben", 0.6), cand("Ben", 0.56, { ...early, stat: "Assists" })]);
+    assert.deepEqual([names(g.now[0]!.picks), g.waiting.map((c) => [c.player, c.stat])], [["Ben"], [["Brandon Ingram", "Pts+Rebs"]]]);
+    assert.match(waitingWords(g.waiting)!, /^PrizePicks put up new numbers on Brandon Ingram after the desk read/);
+    const who = (...players: string[]) => /numbers on (.*) after/.exec(waitingWords(players.map((player) => ({ player })))!)![1];
+    assert.equal(who("Ann", "Bea"), "Ann and Bea");
+    assert.equal(who("Ann", "Bea", "Cat"), "Ann and two others");
+    assert.equal(waitingWords([]), null);
   });
 });
 

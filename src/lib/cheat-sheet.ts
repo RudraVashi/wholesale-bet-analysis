@@ -1,3 +1,4 @@
+import { gameDay } from "@/lib/format";
 import { crossedLines } from "@/lib/pricing/ladder";
 import { spreadFor, type SpreadTuning } from "@/lib/pricing/move";
 import { isExchange, tradesProps, type CheatRow, type Side, type Tier } from "@/lib/types";
@@ -65,6 +66,27 @@ export function normalizeCheatRow(r: Record<string, unknown>): CheatRow | null {
     fair: thin ? null : fair,
     books,
     ...(thin ? { unused: "thin" as const } : {}),
+  };
+}
+
+/** When the list first had each prop's number. */
+export type FirstSeen = Record<string, { line: number; at: string; startsAt: string }>;
+
+/**
+ * Dates each standard line by when the list first had its number: `at`, when that's now. The list shows 25 lines
+ * of a kind and they come and go, so every one it has had is remembered until its game starts.
+ */
+export function dated(rows: CheatRow[], had: FirstSeen, at: string): { rows: CheatRow[]; seen: FirstSeen } {
+  const seen: FirstSeen = Object.fromEntries(Object.entries(had).filter(([, s]) => Date.parse(s.startsAt) > Date.parse(at)));
+  return {
+    rows: rows.map((r) => {
+      if (r.tier !== "standard" || !r.startsAt) return r;
+      const key = `${r.league}|${r.player}|${r.stat}|${gameDay(r.startsAt)}`;
+      const since = seen[key]?.line === r.line ? seen[key].at : at;
+      seen[key] = { line: r.line, at: since, startsAt: r.startsAt };
+      return { ...r, since };
+    }),
+    seen,
   };
 }
 

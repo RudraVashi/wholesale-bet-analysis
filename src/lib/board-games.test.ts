@@ -11,6 +11,7 @@ import {
   slotsOf,
   slotWindow,
   sourceCounts,
+  sureEdge,
   type BoardLine,
   type LineSource,
 } from "@/lib/board-games";
@@ -359,6 +360,13 @@ describe("board: lines PrizePicks hasn't moved", () => {
     const r = sheetRow({ fair: 0.6, basis: "books", counted: 0.59, se: 0.06, extra: { fair: 0.6, books: ["draftkings", "caesars"], asOf: SEVEN, number: 28.5, moved: true, opened: null } });
     const behind = lineBehind(sheetLine(r, sheet([r]), BE, NOW))!;
     assert.deepEqual([behind.kind, behind.from, behind.number], ["number", null, 28.5]);
+    // The number is newer than their prices, so they haven't moved past it: it moved past them.
+    const early = sheetLine({ ...r, early: true, since: SEVEN }, sheet([r]), BE, NOW);
+    assert.deepEqual([lineBehind(early), early.row.early, early.row.since], [null, true, SEVEN]);
+    // So its edge doesn't count yet either. One that doesn't look good on them keeps its own.
+    assert.ok(sureEdge(sheetLine(r, sheet([r]), BE, NOW))! > 0);
+    assert.equal(sureEdge(early), null);
+    assert.ok(sureEdge(sheetLine({ ...r, fair: 0.51, counted: 0.505, early: true, since: SEVEN }, sheet([r]), BE, NOW))! < 0);
     // Nothing to compare with when only the sheet prices it.
     assert.equal(lineBehind(sheetLine(sheetRow(), sheet([]), BE, NOW)), null);
   });

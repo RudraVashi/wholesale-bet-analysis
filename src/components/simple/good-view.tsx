@@ -2,7 +2,7 @@
 
 import { ChevronDown, CircleCheck, Clock3, Eye } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { PastBadge, TopMark } from "@/components/good/marks";
 import { Checking, Heading, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts";
 import { PickRow, PickWords } from "@/components/simple/pick-row";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useSlip } from "@/lib/client/desk";
 import { useGoodPicks } from "@/lib/client/good-picks";
 import { timeOfDay } from "@/lib/format";
-import { goodCount, pastScore, type GoodPick, type GoodPicks, type PastPick } from "@/lib/good-picks";
+import { ALSO_WORDS, alsoTitle, goodCount, pastScore, waitingWords, type GoodPick, type GoodPicks, type PastPick } from "@/lib/good-picks";
 import { gameWords, inHundred, needInHundred } from "@/lib/plain";
 
 /** How many to check first are listed before "Show the other 6". */
@@ -27,13 +27,29 @@ export function SimpleGood() {
   const { carried } = list;
   const look = all || list.look.length <= LOOK_SHOWN + 1 ? list.look : list.look.slice(0, LOOK_SHOWN);
   const [Icon, color] = good ? [CircleCheck, "var(--good)"] : words.entry ? [CircleCheck, "var(--accent)"] : list.look.length ? [Eye, "var(--warn)"] : [Clock3, "var(--fg-muted)"];
+  const row = (g: GoodPick, under = false) => (
+    <PickRow key={g.c.key} judged={g} bars={desk.bars} slip={slip} inEntry={inEntry.get(g.c.key)} top={g.top} where={!under} unnamed={under} />
+  );
   const rows = (picks: GoodPick[]) => (
     <Panel className="overflow-hidden [&>details:first-child]:border-t-0">
       {picks.map((g) => (
-        <PickRow key={g.c.key} judged={g} bars={desk.bars} slip={slip} inEntry={inEntry.get(g.c.key)} top={g.top} where />
+        <Fragment key={g.c.key}>
+          {row(g)}
+          {g.also.length ? (
+            <details className="group/also">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 px-4 pb-3.5 text-[14px] text-[var(--fg-muted)] hover:text-[var(--fg)] [&::-webkit-details-marker]:hidden">
+                {alsoTitle(g)}
+                <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/also:rotate-180" aria-hidden />
+              </summary>
+              <p className="max-w-[62ch] px-4 pb-3.5 text-[14px] leading-relaxed text-[var(--fg-muted)]">{ALSO_WORDS}</p>
+              {g.also.map((a) => row(a, true))}
+            </details>
+          ) : null}
+        </Fragment>
       ))}
     </Panel>
   );
+  const waiting = waitingWords(list.waiting);
 
   return (
     <div className="mx-auto grid max-w-[1120px] gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -59,6 +75,7 @@ export function SimpleGood() {
                 ) : null}
               </p>
             ) : null}
+            {waiting ? <p className="max-w-[62ch]">{waiting}</p> : null}
             {next ? <p className="max-w-[62ch]">{next}</p> : null}
             <PricesAsOf desk={desk} />
           </div>

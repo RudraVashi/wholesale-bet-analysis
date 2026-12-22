@@ -21,6 +21,7 @@ import { Select } from "@/components/ui/select";
 import { StatTile } from "@/components/ui/stat-tile";
 import { Term } from "@/components/ui/term";
 import { BestEntry } from "@/components/board/best-entry";
+import { earlyStory } from "@/lib/behind";
 import { usePickCandidates } from "@/lib/client/candidates";
 import { StatusPill } from "@/components/ui/status";
 import { ExtraBooksPill } from "@/components/board/extra-books-pill";
@@ -32,6 +33,7 @@ import {
   readFor,
   sheetLine,
   slotsOf,
+  sureEdge,
   type BoardLine,
   type Slot,
 } from "@/lib/board-games";
@@ -65,7 +67,7 @@ import {
   until,
   utcDate,
 } from "@/lib/format";
-import { cheatIndex, matchup, propKey } from "@/lib/pick";
+import { cheatIndex, matchup, normName, propKey } from "@/lib/pick";
 import { sizeStake } from "@/lib/pricing/ev";
 import { entryKey, entryLabel } from "@/lib/pricing/pickem";
 import { priceRow, uniqueOpportunities, type Opportunity, type PricedRow } from "@/lib/pricing/price-row";
@@ -87,8 +89,11 @@ type PaidAction = { kind: "page"; action: "reload" | "more" } | { kind: "slot"; 
 function matches(p: PricedRow, q: string) {
   if (!q) return true;
   const s = q.toLowerCase();
+  // "doncic" finds Dončić.
+  const name = normName(q);
   return (
     p.row.player.toLowerCase().includes(s) ||
+    (name !== "" && normName(p.row.player).includes(name)) ||
     p.row.stat.toLowerCase().includes(s) ||
     (p.row.team ?? "").toLowerCase().includes(s) ||
     (p.row.opponent ?? "").toLowerCase().includes(s)
@@ -225,13 +230,13 @@ export function BoardView() {
         .filter((p) => !hideStarted || !p.started)
         .filter((p) => showUnpriced || p.fair != null)
         .filter((p) => matches(p, query))
-        .filter((p) => !playsOnly || (p.bestLeg?.edge ?? -1) >= settings.minEdge)
+        .filter((p) => !playsOnly || (sureEdge(p) ?? -1) >= settings.minEdge)
         .filter((p) => !behindOnly || lineBehind(p) != null),
     [allLines, allTiers, hideStarted, showUnpriced, query, playsOnly, behindOnly, settings.minEdge],
   );
 
   const pickemRows = useMemo(() => {
-    const edgeOf = (p: BoardLine) => p.bestLeg?.edge ?? (p.fair ? -0.5 : -1);
+    const edgeOf = (p: BoardLine) => sureEdge(p) ?? (p.fair ? -0.5 : -1);
     return shownLines
       .filter((p) => game === "all" || gameOf.get(lineId(p)) === game)
       .sort((a, b) => edgeOf(b) - edgeOf(a));
@@ -245,8 +250,11 @@ export function BoardView() {
         return {
           game: g,
           shown,
-          clearing: shown.filter((l) => (l.bestLeg?.edge ?? -1) >= settings.minEdge).length,
-          best: shown.reduce<number | null>((m, l) => (l.bestLeg?.edge != null ? Math.max(m ?? -1, l.bestLeg.edge) : m), null),
+          clearing: shown.filter((l) => (sureEdge(l) ?? -1) >= settings.minEdge).length,
+          best: shown.reduce<number | null>((m, l) => {
+            const edge = sureEdge(l);
+            return edge != null ? Math.max(m ?? -1, edge) : m;
+          }, null),
           slot: slots.find((s) => s.games.some((x) => x.key === g.key)) ?? null,
           read: readFor(g, reads),
         };
@@ -317,7 +325,7 @@ export function BoardView() {
   }, [priced, hideStarted, query, playsOnly, settings.minEv, game, gameOf]);
 
   const live = allLines.filter((p) => !p.started);
-  const legsPlus = live.filter((p) => (p.bestLeg?.edge ?? -1) >= settings.minEdge);
+  const legsPlus = live.filter((p) => (sureEdge(p) ?? -1) >= settings.minEdge);
   const bestEdge = legsPlus.reduce<number | null>((m, p) => Math.max(m ?? -1, p.bestLeg!.edge!), null);
   const behindCount = live.filter((p) => lineBehind(p) != null).length;
   const betsPlus = uniqueOpportunities(live).filter(({ o }) => o.ev >= settings.minEv);
@@ -466,6 +474,16 @@ export function BoardView() {
         : `${from} Read between the numbers the books hang: ${books}.`;
   }
 
+  /** What stands where a line's edge would while it has none to count on. */
+  function noEdge(p: BoardLine, unpriced: string) {
+    const waits = p.bestLeg?.edge != null;
+    return (
+      <span className="text-[12px] text-[var(--fg-dim)]" title={waits ? earlyStory(p.row.since) : undefined}>
+        {waits ? "waits for new prices" : p.fair ? (p.row.tier === "standard" ? "—" : "payout unpublished") : unpriced}
+      </span>
+    );
+  }
+
   function behindBadge(p: BoardLine, className?: string) {
     const b = lineBehind(p);
     return b ? <BehindBadge b={b} line={p.row.line} lineAsOf={p.row.observedAt} pricesAsOf={pricedAt(p)} now={now} className={className} /> : null;
@@ -513,7 +531,7 @@ export function BoardView() {
               </span>
             </span>
             <span className="shrink-0 text-right">
-              {p.bestLeg?.edge != null ? (
+              {p.bestLeg?.edge != null && sureEdge(p) != null ? (
                 <>
                   <span className="block text-[12px] text-[var(--fg-dim)]">
                     {p.bestLeg.side === "over" ? "More" : "Less"} {pct(p.bestLeg.counted, 1)} counted
@@ -521,9 +539,7 @@ export function BoardView() {
                   <EdgeBar value={p.bestLeg.edge} scale={0.08} text={pts(p.bestLeg.edge)} />
                 </>
               ) : (
-                <span className="text-[12px] text-[var(--fg-dim)]">
-                  {p.fair ? (p.row.tier === "standard" ? "—" : "payout unpublished") : "no fair price"}
-                </span>
+                noEdge(p, "no fair price")
               )}
             </span>
           </button>
@@ -623,7 +639,7 @@ export function BoardView() {
           <td className="r num">{pct(p.fair?.over)}</td>
           <td className="r num">{pct(p.fair?.under)}</td>
           <td className="r">
-            {p.bestLeg?.edge != null ? (
+            {p.bestLeg?.edge != null && sureEdge(p) != null ? (
               <span
                 className="inline-flex items-center gap-1.5"
                 title={`${sheetOnly(p) ? "Cheat sheet" : "Market"} ${pct(p.bestLeg.fair)} · counted ${pct(p.bestLeg.counted)}${p.breakEven != null ? ` · break-even ${pct(p.breakEven)}` : ""}`}
@@ -632,9 +648,7 @@ export function BoardView() {
                 <EdgeBar value={p.bestLeg.edge} scale={0.08} text={pts(p.bestLeg.edge)} />
               </span>
             ) : (
-              <span className="text-[12px] text-[var(--fg-dim)]">
-                {p.fair ? (p.row.tier === "standard" ? "—" : "payout unpublished") : "no fair"}
-              </span>
+              noEdge(p, "no fair")
             )}
           </td>
           <td className="whitespace-nowrap text-[12px] text-[var(--fg-muted)]" title={basisTitle(p)}>

@@ -1,6 +1,6 @@
 import { behindOf, type Behind } from "@/lib/behind";
 import { withoutPrice } from "@/lib/cheat-sheet";
-import { normName, propKey } from "@/lib/pick";
+import { goodOnOldPrices, normName, propKey } from "@/lib/pick";
 import type { Confidence, FairEstimate } from "@/lib/pricing/fair";
 import { crossedLines, type Rung } from "@/lib/pricing/ladder";
 import { fairAsOf, rowSpread, type PickemLeg, type PricedRow } from "@/lib/pricing/price-row";
@@ -106,6 +106,8 @@ export function sheetLine(r: CheatRow, sheet: CheatSheet, breakEven: number | nu
     canLess: r.side === "under",
     startsAt: r.startsAt,
     observedAt: r.seenAt ?? sheet.generatedAt ?? sheet.fetchedAt,
+    ...(r.since ? { since: r.since } : {}),
+    ...(r.early ? { early: true } : {}),
     fixtureId: null,
     playerId: null,
     matched: r.fair != null,
@@ -134,11 +136,11 @@ export const pricedAt = (l: BoardLine): string | null => (l.sheet ? l.sheet.pric
 
 /**
  * How far the books have moved past a standard line, on the side the desk likes. Null when they
- * haven't, the game has started, or the number is a goblin's or demon's (set away from the
- * books' on purpose).
+ * haven't, the game has started, the number is newer than their prices, or it's a goblin's or
+ * demon's (set away from the books' on purpose).
  */
 export function lineBehind(l: BoardLine): Behind | null {
-  if (l.started || l.row.tier !== "standard" || !l.bestLeg || !l.fair) return null;
+  if (l.started || l.row.early || l.row.tier !== "standard" || !l.bestLeg || !l.fair) return null;
   return behindOf({
     side: l.bestLeg.side,
     chance: l.bestLeg.fair,
@@ -147,6 +149,10 @@ export function lineBehind(l: BoardLine): Behind | null {
     opened: l.row.opened,
   });
 }
+
+/** A line's edge, unless it only looks good by prices from before PrizePicks put the number up: then nobody knows it yet (see goodOnOldPrices in lib/pick). */
+export const sureEdge = (l: BoardLine): number | null =>
+  l.bestLeg && goodOnOldPrices({ ...l.bestLeg, early: l.row.early }) ? null : (l.bestLeg?.edge ?? null);
 
 /** One standard line per player and stat; goblins and demons are one row per number. */
 function lineKey(r: PropRow): string {

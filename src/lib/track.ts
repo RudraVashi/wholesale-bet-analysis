@@ -39,6 +39,8 @@ export interface TrackObs {
   counted?: number;
   /** Share of the lean that counts, for how early the price was (see pricing/trust). Missing when that was all of it. */
   kept?: number;
+  /** PrizePicks put the number up after the prices were read, so half as much of the lean counted as `kept` says (see CheatRow). */
+  early?: boolean;
   /** Set when extra books (SportsGameOdds, OddsPapi) priced it: the cheat sheet's own chance of `side`, null when it hadn't. */
   sheet?: number | null;
   /** Set when extra books priced it: their own chance of `side`. */
@@ -152,6 +154,7 @@ export function mergeRows(days: Record<string, TrackDay>, rows: CheatRow[], at: 
       ...(r.basis ? { basis: r.basis } : {}),
       ...(r.counted != null ? { counted: r.counted } : {}),
       ...(r.kept != null ? { kept: r.kept } : {}),
+      ...(r.early ? { early: true } : {}),
       ...(r.extra ? { sheet: r.sheetFair ?? null, extra: r.extra.fair, extraBooks: r.extra.books.length } : {}),
     };
     const prev = d.lines[key];

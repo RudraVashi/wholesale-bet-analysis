@@ -1,16 +1,29 @@
 import { dayKey, dayLabel } from "@/lib/format";
-import { countedOf, kindOf, type PickCandidate, type PickRecord, type PickResult } from "@/lib/pick";
+import { countedOf, kindOf, normName, type PickCandidate, type PickRecord, type PickResult } from "@/lib/pick";
 import { byVerdict, callWords, countWord, entryTitle, inHundred, isGood, needInHundred, plainPick, whyVerdict, type Bars, type Call, type Judged } from "@/lib/plain";
 import type { NightPick, PregameStatus } from "@/lib/pregame";
 
 /**
  * The day's good picks in one list: the ones to play now, the ones to check in the app first, and the
  * ones that were good earlier with what became of them. A pick stays on it once its game starts, so the
- * list can't quietly drop the ones that missed. Pure and client-safe.
+ * list can't quietly drop the ones that missed. A player is on it once: on Dec 21, 2026 all of its seven
+ * picks were one player's, which is one bet that looked like seven. Pure and client-safe.
  */
 
-/** A pick on the list. `top`: it's its day's pick of the day. */
-export type GoodPick<T extends PickCandidate = PickCandidate> = Judged<T> & { top: boolean };
+/** A pick on the list. `top`: it's its day's pick of the day. `also`: the player's others that day, which mostly win or lose with it. */
+export type GoodPick<T extends PickCandidate = PickCandidate> = Judged<T> & { top: boolean; also: GoodPick<T>[] };
+
+const whoOf = (c: PickCandidate) => `${c.league}|${normName(c.player)}|${dayKey(c.startsAt)}`;
+
+/** Picks by player and day, in order: the one `rank` puts highest leads, else the first. */
+export function onePerPlayer<J extends Judged>(picks: J[], rank: (j: J) => number = () => 0): { lead: J; also: J[] }[] {
+  const by = new Map<string, J[]>();
+  for (const j of picks) by.set(whoOf(j.c), [...(by.get(whoOf(j.c)) ?? []), j]);
+  return [...by.values()].map((own) => {
+    const lead = own.reduce((a, b) => (rank(b) > rank(a) ? b : a));
+    return { lead, also: own.filter((j) => j !== lead) };
+  });
+}
 
 /** What became of a pick that was good. */
 export type PastState =
@@ -51,6 +64,8 @@ export interface GoodPicks<T extends PickCandidate = PickCandidate> {
   carried: GoodPick<T>[];
   /** Good if the app still shows the number. */
   look: GoodPick<T>[];
+  /** Good only next to prices older than PrizePicks' number, on players with nothing better: the desk waits for new ones. */
+  waiting: T[];
   /** Good before and not now, latest day first. */
   past: Day<PastPick>[];
 }
@@ -93,12 +108,18 @@ export function goodPicks<T extends PickCandidate>({ judged, inEntry, pregame, r
   const idOf = (key: string, startsAt: string | null) => `${dayKey(startsAt) ?? "?"}|${key}`;
   const daily = records.filter((r) => kindOf(r) === "pick");
   const tops = new Set([...daily, ...(shown && kindOf(shown) === "pick" ? [shown] : [])].map((r) => idOf(r.key, r.startsAt)));
-  const mark = (j: Judged<T>): GoodPick<T> => ({ ...j, top: tops.has(idOf(j.c.key, j.c.startsAt)) });
+  const mark = (j: Judged<T>): GoodPick<T> => ({ ...j, top: tops.has(idOf(j.c.key, j.c.startsAt)), also: [] });
   const order = (a: GoodPick, b: GoodPick) => Number(b.top) - Number(a.top) || byVerdict(a, b);
   const only = (want: (j: Judged<T>) => boolean) => judged.filter(want).map(mark).sort(order);
-  const good = only((j) => isGood(j.verdict));
+  // The one to play leads its player's, then the one the check noted, for as long as it's good: that's the one with a result to come.
+  const noted = new Set(pregame?.today?.picks.map((p) => idOf(p.id, p.startsAt)));
+  const rank = (g: GoodPick<T>) => 4 * Number(g.top) + 2 * Number(inEntry.has(g.c.key)) + Number(noted.has(idOf(g.c.key, g.c.startsAt)));
+  const each = (picks: GoodPick<T>[]) => onePerPlayer(picks, rank).map(({ lead, also }) => ({ ...lead, also }));
+  const good = each(only((j) => isGood(j.verdict)));
   const carried = only((j) => !isGood(j.verdict) && inEntry.has(j.c.key));
-  const look = only((j) => j.verdict === "number" && !inEntry.has(j.c.key));
+  const look = each(only((j) => j.verdict === "number" && !inEntry.has(j.c.key)));
+  const shownFor = new Set([...good, ...carried, ...look].map((g) => whoOf(g.c)));
+  const waiting = onePerPlayer(judged.filter((j) => j.reason === "moved_since" && !shownFor.has(whoOf(j.c)))).map((w) => w.lead.c);
 
   const days = new Map<string, GoodPick<T>[]>();
   for (const g of good) {
@@ -106,7 +127,7 @@ export function goodPicks<T extends PickCandidate>({ judged, inEntry, pregame, r
     days.set(day, [...(days.get(day) ?? []), g]);
   }
 
-  const listed = new Set([...good, ...carried, ...look].map((g) => idOf(g.c.key, g.c.startsAt)));
+  const listed = new Set([...good, ...carried, ...look].flatMap((g) => [g, ...g.also]).map((g) => idOf(g.c.key, g.c.startsAt)));
   const lines = new Map(judged.map((j) => [idOf(j.c.propKey, j.c.startsAt), j]));
   const today = dayOf(now);
   const past = new Map<string, PastPick>();
@@ -142,6 +163,7 @@ export function goodPicks<T extends PickCandidate>({ judged, inEntry, pregame, r
     now: named(days).sort((a, b) => a.day.localeCompare(b.day)),
     carried,
     look,
+    waiting,
     past: named(before).sort((a, b) => b.day.localeCompare(a.day)),
   };
 }
@@ -152,6 +174,7 @@ const byStart = (a: PastPick, b: PastPick) => (a.startsAt ?? "").localeCompare(b
 // ---------------------------------------------------------------------------
 // In words
 
+/** Players with a good pick now: one player's count as one. */
 export const goodCount = (g: GoodPicks): number => g.now.reduce((n, d) => n + d.picks.length, 0);
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -194,6 +217,18 @@ export function goodWords(list: GoodPicks, call: Call, bars: Bars, opts: { early
   }
   return { title: opts.early ? "No good picks yet" : "No good picks right now", why: said.why, then: null, entry: false };
 }
+
+/** What the desk is waiting for before it calls more picks good. Null when it isn't. */
+export function waitingWords(waiting: Pick<PickCandidate, "player">[]): string | null {
+  const [first, second, ...rest] = waiting.map((c) => c.player);
+  if (!first) return null;
+  const who = !second ? first : rest.length === 0 ? `${first} and ${second}` : `${first} and ${countWord(rest.length + 1)} others`;
+  return `PrizePicks put up new numbers on ${who} after the desk read the sportsbooks' prices. They look good on the old prices, but most like that don't on new ones, so the desk is waiting for those.`;
+}
+
+/** Above a player's other good picks. */
+export const ALSO_WORDS = "They mostly win or lose together, so play one of them, not several.";
+export const alsoTitle = ({ c, also }: Pick<GoodPick, "c" | "also">): string => `${also.length} more on ${c.player}`;
 
 /** How a day's good picks did: "5 of 9 hit, 2 to come". Null before any has finished. */
 export function pastScore(picks: PastPick[]): string | null {

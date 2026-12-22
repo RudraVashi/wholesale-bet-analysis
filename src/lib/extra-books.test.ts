@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  againNow,
   compactCatalogue,
   extraKey,
   findPrices,
   flipName,
+  gamesAgain,
   indexFeeds,
   MIN_GAP_MS,
   nextReadAt,
@@ -12,7 +14,9 @@ import {
   oddsPapiProps,
   openedPrice,
   playerKey,
+  pricesSince,
   priceSheetRow,
+  quotedRow,
   sgoEventProps,
   sgoFinishedProps,
   sgoOddIds,
@@ -26,7 +30,7 @@ import { devig } from "@/lib/pricing/devig";
 import { moveChance, spreadFor } from "@/lib/pricing/move";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { priceRow } from "@/lib/pricing/price-row";
-import { kept, leaning, sheetAlt, sheetCounted } from "@/lib/pricing/trust";
+import { EARLY_KEEPS, kept, leaning, sheetAlt, sheetCounted } from "@/lib/pricing/trust";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import type { CheatRow, PropRow } from "@/lib/types";
 
@@ -603,5 +607,145 @@ describe("pacing reads", () => {
     // Then it may use the rest.
     assert.ok(nextReadAt({ ...run, now: twoHoursBefore })! <= twoHoursBefore);
     assert.equal(nextReadAt({ ...run, now: twoHoursBefore, spentToday: 180 }), null);
+  });
+});
+
+describe("a number newer than the prices", () => {
+  // As on the night of Dec 21, 2026: the sportsbooks read at :40, a player's lines cut at :54 on news.
+  const READ = "2026-12-14T17:40:00.000Z";
+  const UP = "2026-12-14T17:54:00.000Z";
+  const FOUR = ["draftkings", "fanduel", "caesars", "betmgm"];
+  const books = (names: string[], line: number, at = READ) => names.map((b) => price(b, line, 1.91, 1.91, at));
+  const listed = (over: Partial<CheatRow> = {}): CheatRow => ({
+    section: "board",
+    adjustedPayout: null,
+    league: "NBA",
+    player: "Brandon Ingram",
+    team: "LAC",
+    opponent: "DEN",
+    startsAt: START,
+    stat: "Points",
+    line: 16.5,
+    tier: "standard",
+    side: "over",
+    fair: null,
+    books: [],
+    since: UP,
+    ...over,
+  });
+
+  it("goes by the prices from after it went up, once four sportsbooks have one", () => {
+    const [old, fresh] = [books(["pinnacle", ...FOUR], 19.5), books(FOUR, 16.5, "2026-12-14T17:56:00.000Z")];
+    const got = pricesSince([...old, ...fresh], UP, "NBA");
+    assert.deepEqual([got.prices, got.early], [fresh, false]);
+    const three = pricesSince([...old, ...fresh.slice(1)], UP, "NBA");
+    assert.deepEqual([three.prices.length, three.early], [8, true]);
+    // Tennis has two to go by.
+    assert.equal(pricesSince([...old, ...fresh.slice(2)], UP, "TENNIS").early, false);
+    // An exchange nobody trades on isn't one of them.
+    assert.equal(pricesSince([...old, ...fresh.slice(1), ...books(["polymarket"], 16.5, UP)], UP, "NBA").early, true);
+  });
+
+  it("takes them all when the number isn't any newer, or nobody knows", () => {
+    const all = books(FOUR, 19.5);
+    for (const since of [undefined, null, "2026-12-14T12:00:00.000Z", "2026-12-14T17:42:00.000Z"]) assert.deepEqual(pricesSince(all, since, "NBA"), { prices: all, quotes: [], early: false });
+    assert.equal(pricesSince([], UP, "NBA").early, false);
+  });
+
+  it("knows a price by when its source last checked it, or by the read where it only says when it changed", () => {
+    const checked = (book: string, changedAt: string) => ({ ...price(book, 16.5, 1.91, 1.91, "2026-12-14T17:56:00.000Z"), changedAt });
+    // Taken off the board before the news, and still in the answer.
+    assert.equal(pricesSince(FOUR.map((b) => checked(b, "2026-12-14T17:20:00.000Z")), UP, "NBA").early, true);
+    assert.equal(pricesSince(FOUR.map((b) => checked(b, "2026-12-14T17:55:30.000Z")), UP, "NBA").early, false);
+    // Pinnacle's price is hours old and still stands.
+    const three = FOUR.slice(1).map((b) => checked(b, "2026-12-14T17:55:30.000Z"));
+    assert.equal(pricesSince([...three, checked("pinnacle", "2026-12-14T09:00:00.000Z")], UP, "NBA").early, false);
+  });
+
+  it("counts half of what old prices say, until there are new ones", () => {
+    const old = priceSheetRow(listed(), books(FOUR, 19.5));
+    const known = priceSheetRow(listed({ since: READ }), books(FOUR, 19.5));
+    assert.deepEqual([old.early, known.early], [true, undefined]);
+    assert.equal(old.fair, known.fair);
+    assert.ok(known.counted! > 0.6, "it looked like a very good pick");
+    assert.ok(Math.abs(logit(old.counted!) - EARLY_KEEPS * logit(known.counted!)) < 1e-9);
+    // Two minutes later the sportsbooks have the new number too, and there's nothing in it.
+    const now = priceSheetRow(listed(), [...books(["pinnacle"], 19.5), ...books(FOUR, 16.5, "2026-12-14T17:56:00.000Z")]);
+    assert.deepEqual([now.early, now.extra!.books, now.pricesAsOf], [undefined, FOUR, "2026-12-14T17:56:00.000Z"]);
+    assert.ok(Math.abs(now.counted! - 0.5) < 1e-9);
+    // A goblin sits away from the books' number on purpose, and there's no telling what it pays.
+    assert.equal(priceSheetRow(listed({ tier: "goblin", line: 12.5 }), books(FOUR, 19.5)).early, undefined);
+  });
+
+  it("dates a page read from PrizePicks alone by when it was read, and one with its own prices only when it's known", () => {
+    const page = (over: Partial<PropRow> = {}): PropRow => ({
+      id: "pp_1",
+      league: "NBA",
+      player: "Brandon Ingram",
+      team: "LAC",
+      opponent: "DEN",
+      stat: "Points",
+      period: "Full game",
+      line: 16.5,
+      tier: "standard",
+      canMore: true,
+      canLess: true,
+      startsAt: START,
+      observedAt: UP,
+      fixtureId: null,
+      playerId: null,
+      matched: true,
+      unmatchedReason: null,
+      quotes: [],
+      api: { noVig: null, novigFair: null },
+      ...over,
+    });
+    const all = books(FOUR, 19.5);
+    const bought = quotedRow(page(), all);
+    assert.deepEqual([bought.early, bought.since, bought.quotes.length], [true, UP, 8]);
+    assert.equal(quotedRow(page({ since: "2026-12-14T17:30:00.000Z" }), all).early, undefined);
+    const more = (r: PropRow) => priceRow(r, DEFAULT_SETTINGS, FALLBACK_PAYOUTS, NOW).legs.find((l) => l.side === "over")!;
+    const [half, full] = [more(bought), more(quotedRow(page({ observedAt: READ }), all))];
+    assert.ok(half.counted < full.counted && half.fair === full.fair);
+    assert.ok(Math.abs(logit(half.counted) - EARLY_KEEPS * logit(full.counted)) < 1e-9);
+
+    const own = (["over", "under"] as const).map((side) => ({ book: "novig", side, line: 16.5, sameLine: true, american: -110, decimal: 1.91, contract: null, implied: 0.524, stale: false, observedAt: READ, confirmedAt: UP }));
+    assert.equal(quotedRow(page({ quotes: own }), all).early, undefined);
+    // Known to be new: the page's own fresh price counts toward the four.
+    const known = quotedRow(page({ quotes: own, since: UP }), [...all, ...books(FOUR.slice(1), 16.5, UP)]);
+    assert.deepEqual([known.early, new Set(known.quotes.map((q) => q.book)).size, known.quotes.every((q) => q.line === 16.5)], [undefined, 4, true]);
+  });
+
+  it("reads a game again by itself, and only once it's been a while", () => {
+    const feed = (id: string, player: string, fetchedAt?: string): ExtraFeed["props"][number] => ({ league: "NBA", player, stat: "points", startsAt: START, game: id, prices: [{ book: "draftkings", line: 19.5, over: 1.91, under: 1.91, changedAt: null }], ...(fetchedAt ? { fetchedAt } : {}) });
+    const index = indexFeeds([{ source: "sgo", league: "NBA", fetchedAt: READ, props: [feed("g1", "Brandon Ingram"), feed("g2", "LeBron James"), feed("g3", "Naz Reid", "2026-12-14T17:57:00.000Z")] }], NOW);
+    const line = (player: string, after = 5 * 60_000) => ({ league: "nba", player, stat: "Points", startsAt: START, after });
+    assert.deepEqual(gamesAgain(index, [line("Lebron James"), line("Brandon Ingram"), line("LeBron James"), line("Nobody")], NOW), [
+      { league: "NBA", id: "g2", startsAt: START },
+      { league: "NBA", id: "g1", startsAt: START },
+    ]);
+    // Read three minutes ago, by itself: its prices carry that time, and the rest of the league's keep theirs.
+    assert.deepEqual(gamesAgain(index, [line("Naz Reid")], NOW), []);
+    assert.deepEqual(gamesAgain(index, [line("Brandon Ingram", 30 * 60_000)], NOW), []);
+    const at = (player: string) => findPrices(index, { league: "NBA", player, stat: "Points", startsAt: START }).map((p) => p.fetchedAt);
+    assert.deepEqual([at("Naz Reid"), at("Brandon Ingram")], [["2026-12-14T17:57:00.000Z"], [READ]]);
+  });
+
+  it("keeps half of a day's one-game reads for games about to start, and never asks twice in a row", () => {
+    const games = (hours: number, n = 6) => Array.from({ length: n }, (_, i) => ({ league: "NBA", id: `g${i}`, startsAt: new Date(NOW + hours * H).toISOString() }));
+    const ids = (list: ReturnType<typeof games>, over: Partial<Parameters<typeof againNow>[1]> = {}) => againNow(list, { today: 0, left: 500, asked: {}, now: NOW, ...over }).map((g) => g.id);
+    assert.deepEqual(ids(games(6)), ["g0", "g1", "g2", "g3"]);
+    assert.deepEqual(ids(games(6), { today: 13 }), ["g0", "g1"]);
+    assert.deepEqual(ids(games(6), { today: 15 }), []);
+    assert.deepEqual(ids(games(1), { today: 15 }), ["g0", "g1", "g2", "g3"]);
+    assert.deepEqual(ids(games(1), { today: 29 }), ["g0"]);
+    assert.deepEqual(ids(games(1), { today: 30 }), []);
+    assert.deepEqual(ids(games(1), { left: 1 }), ["g0"]);
+    assert.deepEqual(ids(games(1), { left: -40 }), []);
+    // One that's far off doesn't stand in the way of one that's close.
+    assert.deepEqual(ids([...games(6, 1), { ...games(1, 1)[0]!, id: "soon" }], { today: 20 }), ["soon"]);
+    // Asked a minute ago, and it failed: not again yet.
+    const asked = { g0: new Date(NOW - 60_000).toISOString(), g1: new Date(NOW - 6 * 60_000).toISOString() };
+    assert.deepEqual(ids(games(1, 3), { asked }), ["g1", "g2"]);
   });
 });

@@ -264,7 +264,7 @@ export function whyVerdict({ c, verdict, reason }: Judged, bars: Bars): string {
     case "started":
       return "The game has started, so it can't be played now.";
     case "unsure":
-      return reason ? UNSURE[reason] : "There isn't enough to judge it on.";
+      return reason === "moved_since" ? newNumberWords(c) : reason ? UNSURE[reason] : "There isn't enough to judge it on.";
   }
 }
 
@@ -354,7 +354,7 @@ export function recentWords(c: PickCandidate): string | null {
     .join(" ");
 }
 
-const UNSURE: Record<MissReason, string> = {
+const UNSURE: Record<Exclude<MissReason, "moved_since">, string> = {
   one_book: "Too few sportsbooks have a price on it to trust what they say. Picks only one to three of them price have missed far more than they should.",
   no_books: "No sportsbook has a price on it.",
   stale_prices: "Its prices are too old to trust this close to the game.",
@@ -363,6 +363,10 @@ const UNSURE: Record<MissReason, string> = {
   may_not_play: "The player may not play.",
   below_threshold: "It doesn't hit often enough.",
 };
+
+/** Why a pick that looks good has to wait: its number is newer than the prices. */
+const newNumberWords = (c: PickCandidate): string =>
+  `PrizePicks' number is newer than the sportsbooks' prices: it was new${c.since ? ` at ${timeOfDay(c.since)}` : ""}, after the desk read them. When PrizePicks changes a number the sportsbooks have mostly moved theirs too, so a pick that looks good next to their old prices usually isn't. Leave it until the desk has new ones.`;
 
 /** Why PrizePicks' number on a pick can't be counted on. */
 function numberWords(c: PickCandidate): string {

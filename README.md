@@ -19,7 +19,7 @@ $10 you'd get about $7.53 back", never EV, Kelly or de-vig:
 | Page | What it tells you |
 |------|-------------------|
 | **Picks** | One answer for right now: what's worth playing, or that nothing is and when the desk looks again (see The check before games). Below it, every pick by game with a label (Worth playing, Check the payout, Good in a 3-pick, Skip, May not play, Can't tell), the reason, and what the player did in the last 10 games. Picks that look hot but aren't good bets are called out. |
-| **Good picks** | Every good pick of the day in one list, with the pick of the day marked: the ones to play now, the ones to check in the app first because PrizePicks has probably changed the number, and the ones that were good earlier with how they did, so a miss stays on it. |
+| **Good picks** | Every good pick of the day in one list, with the pick of the day marked: the ones to play now, the ones to check in the app first because PrizePicks has probably changed the number, and the ones that were good earlier with how they did, so a miss stays on it. A player gets one row, with their other good picks folded under it: those mostly hit or miss together. |
 | **My slip** | Whether the picks are worth playing together, what they pay, how often they hit, what $10 comes back as on average, how much to put on it, and who to swap out. Builds a slip of 2 to 6 picks for you, and saves what you played so it can keep score. |
 | **Games** | How often each team should win, and the least your app has to pay for one bet, or several together, to be worth it. |
 | **Results** | Whether you're up or down, each bet, how the desk's daily pick has done, and **Is the desk any good?**: what its picks have proven so far, and what they haven't. |
@@ -93,6 +93,14 @@ counted chance and break-even Analysis shows (`src/lib/plain.ts`), and a word's 
    most: on PrizePicks' own lines in 303 NBA games it kept 67% from six hours ahead, where two that
    agreed kept 94%. The desk counts that off, less and less as the start gets closer (half of the
    loss is gone by about 3 hours out), and checked it on 121 later games it hadn't looked at.
+   **A number newer than the prices waits.** When PrizePicks changes a number the sportsbooks have
+   mostly moved theirs too, say because a star will only play part of the game, and prices from
+   before don't show it. In 424 NBA games lines that looked good by prices half an hour old hit 51
+   in 100 (1,731 of them) when PrizePicks had changed the number since, and 54 when it hadn't. So
+   the prices from after a number went up are the ones that count, once four books have one (two in
+   tennis). Until then the old ones count for half, the line can't be a good pick, and the desk
+   reads that game again (see Extra books). PrizePicks' whole board says when each number went up;
+   for a line it leaves out, that's when the desk first saw it.
    **A good pick takes four sportsbooks** (two in tennis). In 424 NBA games the lines only one or
    two books made look good hit 51 in 100, of 828, and needed 55. What four or more agreed on came
    true.
@@ -111,7 +119,7 @@ counted chance and break-even Analysis shows (`src/lib/plain.ts`), and a word's 
    the same 182 games the books' number moved a step or more on 31% of props; a line left at
    the old number was then worth 57.7% or better 36% of the time, and those hit 64%. When
    PrizePicks' number was read before the books' latest prices, the line says to check the
-   app first.
+   app first. A number newer than their prices isn't behind them, so it isn't flagged.
 5. **It learns nightly.** From 5 AM Eastern, with no page open, it reads the last game day's
    closing prices and final stats (one of SportsGameOdds' 2,500 free monthly reads per game, so
    it needs that key), scores every line it had priced in those games, and adjusts three things:
@@ -144,7 +152,7 @@ counted chance and break-even Analysis shows (`src/lib/plain.ts`), and a word's 
 | **AI analyst** (under Pick of the Day) | Optional. Gemini (free tier) or Claude reads the desk's numbers for today's 30 best-priced lines, plus each player's injury report, notes and venue, and gives a second opinion: ranked picks with reasons and risks, a 2-pick idea, traps, or a pass. Every pick it makes is kept and graded from box scores, so the card shows its track record against what the market expected. Off until you add a key (see below). |
 | **Game lines** | Winners, spreads and totals for NBA, NFL, NHL and college games. Winners are priced by Kalshi and Polymarket (vig removed, both venues shown); spreads and totals come from Kalshi's ladders ("wins by over 8.5", "over 226.5"), read at any line between two quoted strikes (never extrapolated), with pushes on whole-number lines. Tap picks to build a combo, type your app's line and payout (1.96x, +150, 51¢), and see the chance it all hits, the break-even payout, EV per $1, any combo boost, the weakest leg, how each price has moved since you added it, and a warning when legs share a game. **I placed this** saves it to the Ledger, where it grades itself from Kalshi's final scores. |
 | **Board** | Per league: source health (line age, price as-of time, credits), PrizePicks legs vs break-even, and +EV straight bets. **Grouped by game**, with a chip per game to show just that one: every game on the free cheat sheet or PrizePicks' whole board is listed (no credits), merged with the paid page and any game times you load into one line per prop (the newest number wins; a moved line says what it was). **Load every standard line · 1 cr** on a game reads up to 100 standard lines starting at its time, priced by the extra books (see API credits). Lines without a fair price are hidden unless you tick them in. Players who may not play are marked with their listing. Click a row for the player's two-season history against that line (for the side worth playing) and every price behind it. **PrizePicks behind the books** counts the lines it hasn't moved yet, with a filter to show only those. **Best entry** builds the strongest entry of your chosen type (e.g. 6-pick Flex) from every priced line (PrizePicks' whole board, saved boards and the free cheat sheet) with four or more sportsbooks, recent prices and nobody who may sit out. Lines at the standard payout in different games come first; spots those can't fill go to odds-adjusted lines from other games, then to a second pick from a game already used, and it says so. It shows the EV, the chance of profit, who it left out and why, the minimum payout that still makes it worth it when legs are odds-adjusted, and every entry type ranked. Picks from the same game are priced with how they move together, and it never builds an entry with every pick on one team (PrizePicks needs two). The "legs clearing" tile filters the table to those legs. |
-| **Good picks** | Every line in every sport that counts what each pick of a 3-pick Power needs or more, with Pick of the Day marked: its market and counted chance, how far that is over a 3-pick's and a 2-pick's bar, the books behind it, and when PrizePicks was last seen with the number. Set apart: picks that are only good in the entry the desk would play now, and ones whose number has probably changed since. Below are today's earlier good picks and the last day's, with their results. Free. |
+| **Good picks** | Every line in every sport that counts what each pick of a 3-pick Power needs or more, with Pick of the Day marked: its market and counted chance, how far that is over a 3-pick's and a 2-pick's bar, the books behind it, and when PrizePicks was last seen with the number. One row a player, with their other good lines under it: those mostly hit or miss together. Set apart: picks that are only good in the entry the desk would play now, and ones whose number has probably changed since. A note names the players whose new numbers are waiting for newer prices. Below are today's earlier good picks and the last day's, with their results. Free. |
 | **Goblins & demons** | Every goblin (easier, pays less) and demon (harder, pays more) line from your saved boards and the cheat sheet, priced by the books and researched from two seasons of the player's game logs (ESPN, free): the desk's history chance (see below), last 10, this season, last season, head-to-head vs tonight's opponent, home and away, minutes or ice-time trend, rest, the same game context as Pick of the Day, plain-English reasons for and against, and a streak check against the streak study. The desk chance is the books' no-vig price for that number, or for the number they hang moved to it. When none of them is on the line, or the price there can't be used (see How it prices), the desk reads it off another line priced for the same player and stat (marked ≈), so the easier number always comes out at least as likely as the harder one. History is shown beside it and counts only when there's no price at all (marked "history only" and listed last): on finished games, adding it to a book's price didn't make the price any better. Pick up to six and it shows the chance all hit and the smallest Power payout worth taking, since PrizePicks doesn't publish goblin and demon payouts. |
 | **Esports** | CS2, Valorant and other esports lines. No book prices esports props, so this doesn't price them: it tracks PrizePicks itself. For each line, where it opened, where it is now, how many times it moved, and the pick count PrizePicks reports (and its change over the last hour), with a summary of how many lines moved and whether the moved ones drew more picks. "Watch" flags lines drawing as many picks as the ones already moved, still at their opening number (the count doesn't say which side). Every check is kept for two weeks, so you can see how lines closed. Checks are manual: 1 credit per game with lines, nothing when there are none. |
 | **Slip** | Re-prices your legs (from saved boards or the cheat sheet), compares every entry type, shows the hit distribution and a Kelly stake (less what you already have on the same games, once that reaches the limit for them). **Results:** once games start, each leg grades itself from ESPN box scores (NBA, NFL, NHL; free) with the player's number, and a Results card shows hits so far, what the entry pays as Flex or Power (voided legs shrink it the way PrizePicks does: any 3-pick with one void pays as a 2-pick Power), whether it's still alive, and buttons to log the result to the ledger or clear the slip. Pregame numbers fold away once every game has started. **Payout check:** type the payout the PrizePicks app shows for the same picks as a Power play and it says whether that's worth it (and the smallest payout that is), since PrizePicks doesn't publish what odds-adjusted lines pay. **Build best N** fills it with the N likeliest picks for any sport, by the same rules as Best entry: standard payouts and different games first, then whatever it takes to fill the rest, and it says which picks went against a preference and who was left out because they may not play. **Before you play** checks the slip before you enter it: who may sit, which numbers PrizePicks moved and which chances dropped, with a swap for each (see below). Swaps, removals, Clear and Build best can be undone for 10 seconds. **Same-game links:** picks that share a game are priced with how they move together, and a card shows each linked pair's both-hit chance next to the unrelated one. A warning shows if every pick is on one team, which PrizePicks doesn't allow. |
@@ -228,7 +236,10 @@ for a third of the time left before the game, between 30 minutes and 3 hours. Re
 minutes apart, one at a time, and paced so the month lasts: each day gets an even share of what's left,
 half of it kept for the two hours before the games, and a busy day may take half as much again, with a
 reserve (100 SportsGameOdds objects, 10 OddsPapi requests) held back. Up to a quarter of a day's
-SportsGameOdds share goes to the nightly lesson, one object per finished game. Six in ten of a day's OddsPapi
+SportsGameOdds share goes to the nightly lesson, one object per finished game. **One game by itself** is read again,
+for one object, when a line in it would be good but PrizePicks' number is newer than the prices, or when a good
+pick's prices are halfway to too old for its game (15 minutes, in the last hour and a half). That's up to 4 at once
+and 30 a day, half of them kept for the last two hours before a game, and none twice within 5 minutes. Six in ten of a day's OddsPapi
 requests go to PrizePicks' whole board and the rest to Pinnacle; on days with tennis it's four in ten each for
 the board and tennis. **Settings → Data: extra
 books** shows each source's usage (read from the source itself), when each league was read, the next
@@ -267,9 +278,11 @@ free cheat sheet. The desk looks for them by itself, with no page open, for as l
   gone, which the answer names). One of the day's credits waits for this until the last games are 45 minutes off,
   and until it's done the pages say the desk is checking. When neither is left, the entry is shown with a warning
   to look at the numbers first (`src/lib/readings.ts`, `src/lib/reread.ts`).
+- **Making sure of the prices.** Each look reads PrizePicks' board before the sportsbooks, so their prices are the
+  newer of the two. Where they aren't, the game is read again before anything in it is called good (see Extra books).
 - **What it finds** is judged like any other line and shown on Picks and Good picks: an entry of 2 to 6 picks from
   different games with the least the app has to pay for it, or that there's nothing. Looking more doesn't
-  lower the bar. The good picks and the first entry are saved with the sportsbooks' last prices on them, and
+  lower the bar. The good picks, one a player, and the first entry are saved with the sportsbooks' last prices on them, and
   scored the next day from box scores (see Is the desk any good?).
 
 It needs an extra-books key to judge picks by. **Settings → The check before games** sets the credits a day (0 to
@@ -279,11 +292,12 @@ in `.env.local` turns it off.
 
 Replaying the evenings of Dec 1 to 14, 2026 (real closing prices and results; the prices in between, and when
 PrizePicks moved its numbers, made up), there was an entry on 12 of 14 nights, and every number in it was still
-PrizePicks' when it was found. At a random moment after that they all held 77 times in 100, or 45 with the page's
-warning on it. The two weeks took 2 PrizePicks credits, where it was 28 to 30 before the desk could read the whole
-board, and about 120 OddsPapi requests. The good picks hit 62 times in 100 where their chances said 59, on 136 of
-them, so that's luck as much as anything. PrizePicks pays less than normal on many such lines, which the replay
-can't know, so check the payout.
+PrizePicks' when it was found. Looking every 10 minutes after that, they all still held 73 times in 100, or 34 with
+the page's warning on it. The two weeks took 4 PrizePicks credits, where it was 28 to 30 before the desk could read
+the whole board, about 160 OddsPapi requests, and 102 SportsGameOdds objects for games read by themselves. There
+were 153 good picks, 143 counting each player once a night. They hit 63 times in 100 where their chances said 59, on
+the 145 that played, so that's luck as much as anything. PrizePicks pays less than normal on many such lines, which
+the replay can't know, so check the payout.
 
 **Two desks on one PC.** `npm run dev` and `npm run phone` from two folders each keep their own saved data. Set
 `DESK_SHARED_DIR` in one to the other's `.cache` folder (`DESK_SHARED_DIR=../.cache`) and they share everything
@@ -321,6 +335,7 @@ pick against the latest free reads and says what to do:
 |-----------|------|--------|------------|
 | Is the player expected to play? | ESPN's injury report (NBA, NFL, NHL); for goalie saves, ESPN's starting goalie | Out, doubtful or on injured reserve and not due back by game day, or another goalie is confirmed | Questionable or day-to-day, or another goalie is expected |
 | Does PrizePicks still have that number? | The cheat sheet and your saved boards, whichever saw it last | It has another number now (with the chance there) | The line can't be found any more, or the pick only turned good after the number was last seen, so it has probably changed |
+| Are the prices newer than the number? | When PrizePicks put it up, and when the sportsbooks were read | | The number is newer, so nobody knows yet how good it is: leave it until there are new prices |
 | Has the chance dropped? | The same prices as everywhere else | | Down 2 points or more since you added it |
 
 Each flagged pick comes with buttons: use the new number, swap in the next-best pick (chosen the way Build

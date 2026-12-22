@@ -89,6 +89,14 @@ describe("what became of a pick's line", () => {
     assert.equal(flipped.listed, true);
   });
 
+  it("says to wait when the number is newer than the prices, however good it looks", () => {
+    const early = cand({ player: "Toumani Camara", fair: 0.62, counted: 0.55, early: true, since: "2026-12-16T00:52:00Z" });
+    const found = check(camara, now(camara, [early])).findings.filter((f) => f.kind === "new_number");
+    assert.deepEqual(found.map((f) => f.level), ["look"]);
+    assert.match(found[0]!.text, /^This number was new at 6:52 PM, after the sportsbooks' prices were read\./);
+    assert.deepEqual(kinds(check(camara, now(camara, [{ ...early, early: undefined }]))), []);
+  });
+
   it("spots a moved number, and reads the pick's side of it", () => {
     const m = now(camara, [cand({ player: "Toumani Camara", line: 5.5, side: "under", fair: 0.54 })]);
     assert.equal(m.price, null);

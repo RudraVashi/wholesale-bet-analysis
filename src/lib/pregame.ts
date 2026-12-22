@@ -312,8 +312,10 @@ export function shareBegun(starts: Iterable<number>, now: number): number {
  * Goes up when the way picks are chosen changes. A record only says something about the rules that made
  * it, so each night is kept with its own. 2, from Dec 21, 2026: early prices count for less (see
  * lib/pricing/trust), a good number is trusted for minutes instead of an hour, and the whole board is read.
+ * 3, later that day: a number newer than the sportsbooks' prices waits for new ones (see pricesSince in
+ * lib/extra-books), and a player's picks count as one.
  */
-export const RULES = 2;
+export const RULES = 3;
 
 /** A pick that was good enough when a look first saw it, or was in the entry. */
 export interface NightPick {

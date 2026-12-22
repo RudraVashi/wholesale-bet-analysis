@@ -149,6 +149,10 @@ describe("learning from a day's games", () => {
     const early = learnedSummary(learnedFrom(asShipped)).early[0]!;
     assert.deepEqual([early.league, early.lines], ["NBA", 600]);
     close(early.lost, fadeShipped * fadeAt(6), 1e-9);
+    // A number newer than its prices lost its lean to news, not to time.
+    const news = tracked(0.5, { fair: 0.62, counted: 0.56, early: true, ...five, extra: 0.62 });
+    assert.equal(lessonsOf("NBA", DAY, 2, [], [news], START).fade!.n, 0);
+    assert.equal(lessonsOf("NBA", DAY, 2, [], [{ ...news, first: { ...news.first, early: undefined }, last: { ...news.last, early: undefined } }], START).fade!.n, 1);
     // Chances only the cheat sheet gave say nothing about it, nor does one book's: that's known to be rough.
     const one = tracked(0.5, { fair: 0.6, counted: 0.6, basis: "books", books: 1, extraBooks: 1, extra: 0.6 });
     assert.equal(lessonsOf("NBA", DAY, 2, [], [fromSheet(0.6, 0.5), one], START).fade!.n, 0);

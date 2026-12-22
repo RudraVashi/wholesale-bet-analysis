@@ -1,7 +1,9 @@
 import "server-only";
 import {
+  againNow,
   compactCatalogue,
   findPrices,
+  gamesAgain,
   indexFeeds,
   MIN_GAP_MS,
   nextReadAt,
@@ -9,15 +11,15 @@ import {
   ODDSPAPI_BOOK,
   ODDSPAPI_TOURNAMENTS,
   oddsPapiProps,
-  openedPrice,
+  quotedRow,
   SGO_BOOKS,
   SGO_LEAGUES,
   sgoEventProps,
   sgoFinishedProps,
   sgoOddIds,
   SOURCE_LABEL,
-  withExtraQuotes,
   playerKey,
+  type Again,
   type ExtraFeed,
   type ExtraIndex,
   type FinishedProp,
@@ -25,7 +27,6 @@ import {
   type PriceOptions,
 } from "@/lib/extra-books";
 import { boardDue, boardOffers, type FullBoard } from "@/lib/full-board";
-import { spreadFor } from "@/lib/pricing/move";
 import { isFullGame } from "@/lib/pricing/price-row";
 import { listKeys, readJson, removeJson, withLock, writeJson } from "@/lib/server/cache";
 import { joinProps, TENNIS, TENNIS_SPORT, tennisCatalogue, tennisFixtures, tennisOffers, tennisProps, type TennisCatalogue } from "@/lib/tennis";
@@ -109,6 +110,9 @@ interface SourceState {
   day: string | null;
   spentToday: number;
   learnedToday?: number;
+  /** SportsGameOdds: games read again by themselves today, and when each was last asked for. */
+  againToday?: number;
+  againAt?: Record<string, string>;
   error: ApiErrorInfo | null;
   retryAfter: string | null;
   /** OddsPapi: the catalogue looked out of date. */
@@ -165,6 +169,8 @@ function roll(st: SourceState, now: number) {
     st.day = day;
     st.spentToday = 0;
     st.learnedToday = 0;
+    st.againToday = 0;
+    st.againAt = {};
     st.boardToday = 0;
     st.tennisToday = 0;
   }
@@ -276,19 +282,10 @@ export async function extraIndex(now = Date.now()): Promise<ExtraIndex> {
   return indexFeeds(await allFeeds(), now);
 }
 
-/**
- * Board rows with every usable extra-book price added to their quotes (see withExtraQuotes),
- * the spread that moves prices to their number, and where those books opened. Full-game
- * lines only: the extra books' prices are all for full games.
- */
+/** Board rows priced by the extra books too (see quotedRow). Full-game lines only: the extra books' prices are all for full games. */
 export async function withBookQuotes(rows: PropRow[], opts: PriceOptions = {}, now = Date.now()): Promise<PropRow[]> {
   const index = await extraIndex(now);
-  return rows.map((r) => {
-    if (!isFullGame(r.period)) return r;
-    const spread = spreadFor(r.league, r.stat, opts.spreads);
-    const prices = findPrices(index, r);
-    return { ...withExtraQuotes(r, prices), spread, opened: openedPrice(prices, r.line, { ...opts, spread }), ...(opts.fades ? { fades: opts.fades } : {}) };
-  });
+  return rows.map((r) => (isFullGame(r.period) ? quotedRow(r, findPrices(index, r), opts) : r));
 }
 
 // ---------------------------------------------------------------------------
@@ -378,6 +375,14 @@ const boardReadsLeft = (st: SourceState, now: number): number => Math.max(0, Mat
 // ---------------------------------------------------------------------------
 // Reading.
 
+/** What to ask SportsGameOdds for: both sides of every stat the desk prices, from its six sportsbooks. Each one's opening number comes free with its price, and shows which lines have moved. */
+const sgoAsk = (sport: (typeof SGO_LEAGUES)[number]["sport"]) => ({
+  oddID: sgoOddIds(sport).join(","),
+  includeOpposingOdds: "true",
+  includeOpenCloseOdds: "true",
+  bookmakerID: SGO_BOOKS.join(","),
+});
+
 async function readSgo(st: SourceState, wanted: Map<string, number>, now: number, manual: boolean) {
   const key = keyFor("sgo");
   if (!key || (st.retryAfter && Date.parse(st.retryAfter) > now)) return;
@@ -402,11 +407,7 @@ async function readSgo(st: SourceState, wanted: Map<string, number>, now: number
           oddsAvailable: "true",
           started: "false",
           startsBefore: new Date(now + HORIZON_MS).toISOString(),
-          oddID: sgoOddIds(l.sport).join(","),
-          includeOpposingOdds: "true",
-          // Each book's opening number comes free with its price, and shows which lines have moved.
-          includeOpenCloseOdds: "true",
-          bookmakerID: SGO_BOOKS.join(","),
+          ...sgoAsk(l.sport),
           limit: "50",
         });
         if (cursor) q.set("cursor", cursor);
@@ -441,6 +442,73 @@ async function readSgo(st: SourceState, wanted: Map<string, number>, now: number
     const scale = Math.min(3, (runUnits + counted) / runUnits);
     for (const f of fresh) if (st.cost[f.league] != null) st.cost[f.league] = Math.ceil(st.cost[f.league]! * scale);
   }
+}
+
+/** The games that would be read again for these lines now. */
+function gamesDue(st: SourceState, feeds: ExtraFeed[], lines: Again[], now: number) {
+  if (Date.parse(st.retryAfter ?? "") > now) return [];
+  const left = Math.floor(remaining("sgo", st, false) ?? 0);
+  return againNow(gamesAgain(indexFeeds(feeds, now), lines, now), { today: st.againToday ?? 0, left, asked: st.againAt ?? {}, now });
+}
+
+/** Whether reading these lines' games again would read anything. Reads only the saved state. */
+export async function againDue(lines: Again[], now = Date.now()): Promise<boolean> {
+  if (!keyFor("sgo") || lines.length === 0) return false;
+  const st = (await readState()).sgo;
+  roll(st, now);
+  return gamesDue(st, await readFeeds("sgo"), lines, now).length > 0;
+}
+
+/**
+ * Reads the sportsbooks again for the games of these lines alone, one SportsGameOdds unit a game: the first
+ * lines' first, up to the day's room. The rest of the league keeps its prices, and is read again when it was
+ * going to be. True when any game's prices are new.
+ */
+export async function rereadGames(lines: Again[]): Promise<boolean> {
+  const key = keyFor("sgo");
+  if (!key || lines.length === 0) return false;
+  await Promise.all([inflight, finishing]);
+  const done = await withLock("books-read", 15 * 60_000, async () => {
+    const state = await readState();
+    const st = state.sgo;
+    const now = Date.now();
+    roll(st, now);
+    const feeds = await readFeeds("sgo");
+    const games = gamesDue(st, feeds, lines, now);
+    if (games.length === 0) return false;
+    // Noted before asking: one that fails would otherwise be asked for again on every page load.
+    const at = new Date(now).toISOString();
+    st.againAt = { ...st.againAt, ...Object.fromEntries(games.map((g) => [g.id, at])) };
+    await writeJson(STATE_KEY, state);
+    const fresh: ExtraFeed[] = [];
+    try {
+      for (const l of SGO_LEAGUES) {
+        const ids = games.filter((g) => g.league === l.league).map((g) => g.id);
+        const feed = feeds.find((f) => f.league === l.league);
+        if (!feed || ids.length === 0) continue;
+        const q = new URLSearchParams({ eventIDs: ids.join(","), ...sgoAsk(l.sport), limit: String(ids.length) });
+        const body = (await getJson("sgo", `${SGO_BASE}/events?${q}`, key, { "x-api-key": key })) as { data?: { eventID?: string }[] };
+        const events = Array.isArray(body?.data) ? body.data : [];
+        const units = Math.max(1, events.length);
+        spend(st, units, now);
+        st.againToday = (st.againToday ?? 0) + units;
+        if (events.length === 0) continue;
+        // A price that isn't in the answer was taken down: the game's old ones all go.
+        const read = new Set(events.map((e) => e.eventID));
+        const props = events.flatMap((e) => sgoEventProps(e, l.league, l.sport)).map((p) => ({ ...p, fetchedAt: at }));
+        fresh.push({ ...feed, props: [...feed.props.filter((p) => !read.has(p.game ?? undefined)), ...props] });
+      }
+      st.error = null;
+    } catch (err) {
+      if (!(err instanceof SourceError)) throw err;
+      st.error = err.info;
+      if (err.status === 429) st.retryAfter = new Date(now + (err.retryAfterMs ?? 15 * 60_000)).toISOString();
+    }
+    if (fresh.length) await saveFeeds("sgo", fresh);
+    await writeJson(STATE_KEY, state);
+    return fresh.length > 0;
+  }).catch(() => null);
+  return done === true;
 }
 
 /** SportsGameOdds' own usage count (free to read). Returns what it counted beyond the desk, or null when unread. */
@@ -740,10 +808,7 @@ async function readFinished(key: string, l: (typeof SGO_LEAGUES)[number], day: s
           finalized: "true",
           startsAfter: new Date(from - 1).toISOString(),
           startsBefore: new Date(from + 86_400_000).toISOString(),
-          oddID: sgoOddIds(l.sport).join(","),
-          includeOpposingOdds: "true",
-          includeOpenCloseOdds: "true",
-          bookmakerID: SGO_BOOKS.join(","),
+          ...sgoAsk(l.sport),
           limit: "10",
         });
         if (cursor) q.set("cursor", cursor);

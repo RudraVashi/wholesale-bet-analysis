@@ -3,6 +3,7 @@ import { readyToGrade } from "@/lib/grade";
 import { countedOf, type PickCandidate } from "@/lib/pick";
 import { isGood, marginFor, tonightCall, worthAt } from "@/lib/plain";
 import { playerKey } from "@/lib/extra-books";
+import { onePerPlayer } from "@/lib/good-picks";
 import { closeAt } from "@/lib/learn";
 import {
   bestPage,
@@ -48,7 +49,7 @@ import {
   wantedLeagues,
 } from "@/lib/server/extra-books";
 import { gradePicks } from "@/lib/server/grade";
-import { judgeSaved, type Judgement } from "@/lib/server/judge";
+import { judgeFresh, type Judgement } from "@/lib/server/judge";
 import { learnFromFinished, priceOptions } from "@/lib/server/learn";
 import { buyPage } from "@/lib/server/pages";
 import { apiConfigured, PrizePicksApiError, readUsage } from "@/lib/server/prizepicks-api";
@@ -63,10 +64,11 @@ import type { ApiUsage, StatPage } from "@/lib/types";
 
 /**
  * The check before games, with no page open (see lib/pregame for when it looks and what it buys).
- * Each look reads the free list, reads the sportsbooks when their last prices are running out and
- * PrizePicks' whole board when a game is close, buys a page when one is worth its credit, judges every
- * saved line the way the pages do, reads an entry's numbers again before it counts, and notes the good
- * picks so their results can be checked the next day. Two desks sharing a folder (DESK_SHARED_DIR) take turns: whichever gets there first looks, and
+ * Each look reads the free list, reads PrizePicks' whole board when a game is close and the sportsbooks
+ * when their last prices are running out, buys a page when one is worth its credit, judges every saved
+ * line the way the pages do (with a game's prices read again where they're too old for it), reads an
+ * entry's numbers again before it counts, and notes the good picks so their results can be checked the
+ * next day. Two desks sharing a folder (DESK_SHARED_DIR) take turns: whichever gets there first looks, and
  * both show what it found.
  */
 
@@ -121,7 +123,7 @@ const coveredStarts = (index: ReadonlyMap<string, { game?: string | null; starts
 ];
 
 /** Reads the board, and lays what it shows over the lines bought before. */
-async function readBoard(): Promise<boolean> {
+export async function readBoard(): Promise<boolean> {
   if (!(await refreshFullBoard())) return false;
   const now = Date.now();
   await noteReadings(boardReadings(await savedRows(), await readFullBoard(now), now), now);
@@ -133,11 +135,6 @@ export async function pageWantsBoard(lines: { league: string; startsAt: string |
   if (!extraBooksConfigured()) return false;
   const { left, last } = await boardAllowance(now);
   return boardForPage({ starts: gameStarts(lines.filter((l) => covered(l.league))), last, left, now });
-}
-
-/** Reads the board for a page, and notes what each line was worth with it. */
-export async function readBoardForPage(): Promise<void> {
-  if (await readBoard()) await judgeSaved(Date.now());
 }
 
 /** Whether the board can say if PrizePicks still has this pick's number: it leaves out whole ones. */
@@ -247,7 +244,7 @@ async function settle(nights: Night[], was: Judgement, late: boolean): Promise<J
       night.sure = [...new Set([...(night.sure ?? []), ...plan.filter(stood).map((c) => c.propKey)])];
     };
     if (plan.every(onBoard) && (await boardAllowance(now)).left > 0 && (await readBoard())) {
-      seen = await judgeSaved(Date.now());
+      seen = await judgeFresh();
       const up = new Set(seen.candidates.filter((c) => Date.parse(c.lineAsOf ?? "") >= now - MIN).map((c) => c.key));
       note((c) => up.has(c.key));
       await save(nights);
@@ -265,7 +262,7 @@ async function settle(nights: Night[], was: Judgement, late: boolean): Promise<J
     await save(nights);
     if (!got) return seen;
     await noteReadings(got.readings, now);
-    seen = await judgeSaved(Date.now());
+    seen = await judgeFresh();
     if (got.read) return seen;
   }
   return seen;
@@ -282,15 +279,20 @@ async function look(): Promise<void> {
 
   const listed = (await getCheatSheets()).sheets.flatMap((s) => s.rows);
   const wanted = wantedLeagues(listed);
+  const boardIsDue = async () => fullBoardDue(coveredStarts(await extraIndex()).filter(Number.isFinite));
+  // PrizePicks' numbers first: only prices read after a number went up say how good it is.
+  const first = await boardIsDue();
+  if (first) await readBoard();
   if (await extraBooksDue(wanted)) await refreshExtraBooks(wanted);
   if (await tennisDue(listed)) await refreshTennis(listed);
-  if (await fullBoardDue(coveredStarts(await extraIndex()).filter(Number.isFinite))) await readBoard();
+  // The day's first prices are what say which games there are.
+  if (!first && (await boardIsDue())) await readBoard();
 
   night.unread = undefined;
-  let found = await settle(nights, await judgeSaved(Date.now()), false);
+  let found = await settle(nights, await judgeFresh(), false);
   const { bought, done } = await maybeBuy(nights, Date.now());
   if (bought) {
-    found = await judgeSaved(Date.now());
+    found = await judgeFresh();
     const ids = new Set(bought.page.rows.map((r) => r.id));
     bought.note.found = found.judged.filter((j) => isGood(j.verdict) && j.c.rowId != null && ids.has(j.c.rowId)).length;
     found = await settle(nights, found, false);
@@ -309,7 +311,10 @@ async function look(): Promise<void> {
     const { league, player, team, opponent, stat, line, side, startsAt } = c;
     night.picks.push({ id: c.key, league, player, team, opponent, stat, line, side, startsAt, chance: countedOf(c), at: iso(now) });
   };
-  for (const { c, verdict } of judged) if (isGood(verdict) && settled(c) && night.picks.length < KEEP_PICKS) note(c);
+  // As the Good picks page shows them: one a player, and the one noted before for as long as it's good.
+  const inEntry = new Set(call.entry?.legs.map((l) => l.c.key));
+  const good = judged.filter((j) => isGood(j.verdict) && settled(j.c));
+  for (const { lead } of onePerPlayer(good, (j) => 2 * Number(inEntry.has(j.c.key)) + Number(seen.has(j.c.key)))) if (night.picks.length < KEEP_PICKS) note(lead.c);
   // One that leans on a number seen a while ago doesn't count: PrizePicks may have another by now.
   if (call.entry?.result && !call.recheck && !call.old) {
     const { entry, legs, result } = call.entry;

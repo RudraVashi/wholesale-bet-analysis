@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { gameKey, propKey, type PickCandidate } from "@/lib/pick";
+import { barsFrom, judgeAll } from "@/lib/plain";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
-import { REREAD_PICKS, rereadPlan } from "@/lib/reread";
+import { REREAD_PICKS, repricePlan, rereadPlan } from "@/lib/reread";
 
 const NOW = Date.parse("2026-12-16T23:30:00Z");
 const TIP = "2026-12-17T01:00:00.000Z";
@@ -102,5 +103,20 @@ describe("reading an entry's numbers again", () => {
   it("reads the likelier side of a line listed the other way", () => {
     const more = pick("ann", 0.4, 30, 0.4, { side: "over", key: `${propKey("ann", "Points", 20.5)}|over` });
     assert.deepEqual(rereadPlan([more, pick("bea", 0.6, 2)], OPTS).map((c) => [c.player, c.side]), [["ann", "under"]]);
+  });
+});
+
+describe("reading a game's prices again", () => {
+  const plan = (picks: PickCandidate[]) => repricePlan(judgeAll(picks, barsFrom(FALLBACK_PAYOUTS, 0.01, 0.02), NOW), NOW);
+
+  it("starts with numbers newer than the prices, the likeliest first, then good picks", () => {
+    const early = (player: string, counted: number) => pick(player, counted, 1, null, { early: true, since: ago(3) });
+    const got = plan([pick("ann", 0.6, 2), early("bea", 0.53), early("cat", 0.56), pick("dee", 0.52, 2), early("eve", 0.51), pick("fay", 0.6, 30)]);
+    assert.deepEqual(got.map((l) => l.player), ["cat", "bea", "ann"]);
+    assert.deepEqual(got[0], { league: "NBA", player: "cat", stat: "Points", startsAt: TIP, after: 5 * 60_000 });
+    // A good pick's prices only need to be recent, for how far off its game is: 90 minutes here, then six hours.
+    assert.equal(got[2]!.after, 15 * 60_000);
+    assert.equal(plan([pick("ann", 0.6, 2, 0.6, { startsAt: new Date(NOW + 6 * 3600_000).toISOString() })])[0]!.after, 60 * 60_000);
+    assert.deepEqual(plan([pick("dee", 0.52, 2)]), []);
   });
 });
