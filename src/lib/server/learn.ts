@@ -11,17 +11,18 @@ import {
 } from "@/lib/learn";
 import { canonStatKey } from "@/lib/research";
 import { readJson, withLock, writeJson } from "@/lib/server/cache";
-import { extraBooksConfigured, readFinishedDay } from "@/lib/server/extra-books";
+import { extraBooksConfigured, finishedProps, readFinishedDay } from "@/lib/server/extra-books";
 import { syncedSettings } from "@/lib/server/sync-store";
-import { loadDays, saveCloses } from "@/lib/server/track";
+import { loadDays, saveFinished } from "@/lib/server/track";
 import { gameDay, type TrackLine } from "@/lib/track";
 
 /**
  * The nightly lesson. Once a game day is over, its finished games are read from
  * SportsGameOdds (one unit of the monthly allowance per game) for every league the desk
- * tracked that day. Tracked lines get the books' closing price, and the day's results
- * adjust how the desk prices (see lib/learn). It runs while the desk is open, at most once
- * an hour; a night it misses is read the next time, up to a week back.
+ * tracked that day. Tracked lines get the books' closing price and the player's number, so
+ * every chance the desk gave is graded, and the day's results adjust how the desk prices
+ * (see lib/learn). It runs by itself, page open or not, at most once an hour; a night it
+ * misses is read the next time, up to a week back.
  */
 
 /** Kept when the cache is cleared, like everything named books-*: it came out of the monthly allowance. */
@@ -59,6 +60,7 @@ export async function priceOptions(): Promise<PriceOptions> {
     allowInterpolation: s.allowInterpolation,
     spreads: tuning.spreads,
     sheetLean: tuning.sheetLean,
+    fades: tuning.fades,
   };
 }
 
@@ -78,7 +80,9 @@ async function run(now: number): Promise<boolean> {
     for (const league of LEARN_LEAGUES) {
       const key = learnedKey(league, d.day);
       const lines = Object.values(d.lines).filter((l) => l.league === league);
-      if (saved.days[key] || (saved.empty?.[key] ?? 0) >= MAX_EMPTY || lines.length === 0) continue;
+      if ((saved.empty?.[key] ?? 0) >= MAX_EMPTY || lines.length === 0) continue;
+      // A day learned before the desk graded its own lines is gone over again while its games are on file: that's free.
+      if (saved.days[key] && (saved.days[key].fade || !(await finishedProps(league, d.day)))) continue;
       const games = new Set(lines.map((l) => [l.team, l.opponent].sort().join("@") + l.startsAt)).size;
       const got = await readFinishedDay(league, d.day, Math.max(games, 8));
       // Out of room, or the source is down: the rest waits too.
@@ -90,12 +94,12 @@ async function run(now: number): Promise<boolean> {
       }
       const opts = await priceOptions();
       const closes = new Map<string, FinishedProp>(got.props.map((p) => [propId(p.player, p.stat), p]));
-      const closeOf = (l: TrackLine) => {
+      const finished = (l: TrackLine) => {
         const p = closes.get(propId(l.player, l.stat));
-        return p ? closeAt(p, l.line, opts) : null;
+        return p ? { close: closeAt(p, l.line, opts), score: p.score } : null;
       };
-      const pairs = await saveCloses(d.day, league, closeOf);
-      saved.days[key] = lessonsOf(league, d.day, got.games, got.props, pairs, new Date(now).toISOString());
+      const graded = await saveFinished(d.day, league, finished);
+      saved.days[key] = lessonsOf(league, d.day, got.games, got.props, graded, new Date(now).toISOString());
       await writeJson(KEY, saved);
     }
   }

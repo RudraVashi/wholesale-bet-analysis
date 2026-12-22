@@ -117,6 +117,56 @@ export function counted(over: number, se: number): { over: number; under: number
 }
 
 /**
+ * How much of a lean is gone by the time a game starts, for a price from a day to an hour ahead. Measured on
+ * PrizePicks' own numbers in 303 NBA games (Oct 20 to Nov 30, 2026: 16,792 lines, each priced as this desk
+ * does at the time and again at the start). One book alone is a rough guess early on: it kept 67% of its lean
+ * from six hours ahead and 89% from one. Where two agreed, 94% and 98% held. Put to the test on 121 games it
+ * hadn't seen (Dec 1 to 20), what's counted here held to within a few points at every hour. These are the
+ * shares lost far ahead of the game: by one book's prices, and by several's.
+ */
+const FADE_ONE = 0.477;
+const FADE_FAR = 0.107;
+/** Prices this close to the start are as good as the last ones. */
+const FADE_FROM_H = 1 / 3;
+/** Half of the loss has happened by this long before that. */
+const FADE_HALF_H = 2.8;
+
+/** How far along the loss is, `hours` before a game: 0 in the last 20 minutes, towards 1 days ahead. */
+export function fadeAt(hours: number): number {
+  const h = Math.max(0, hours - FADE_FROM_H);
+  return h / (h + FADE_HALF_H);
+}
+
+/** The share several books' prices lose far ahead, as the desk ships with it. Later nights move it, by league (see lib/learn). */
+export const fadeShipped = FADE_FAR;
+/** How sure that is, in the units new nights add up in: what the games behind it would add. Other leagues than the NBA move more quickly. */
+export const fadeSure = (league: string): number => (league.toUpperCase() === "NBA" ? 10 : 3);
+
+/** What later nights have made of it, by league. */
+export type Fades = Record<string, number>;
+
+/** The share of a lean to count, for prices from `books` books read at `at` on a game starting at `startsAt`. 1 when either time isn't known. */
+export function kept(p: { league: string; startsAt: string | null | undefined; at: string | number | null | undefined; books: number }, fades?: Fades | null): number {
+  const start = Date.parse(p.startsAt ?? "");
+  const read = typeof p.at === "number" ? p.at : Date.parse(p.at ?? "");
+  if (!Number.isFinite(start) || !Number.isFinite(read)) return 1;
+  const far = p.books < 2 ? FADE_ONE : (fades?.[p.league.toUpperCase()] ?? FADE_FAR);
+  return 1 - Math.min(0.9, Math.max(0, far)) * fadeAt((start - read) / 3_600_000);
+}
+
+/** A counted chance with only `share` of its lean from 50% (in log-odds). */
+export const leaning = (p: number, share: number): number => (share === 1 ? p : invLogit(share * logit(p)));
+
+/**
+ * The free list's chance for a goblin or demon no sportsbook prices. It takes a book's margin off by
+ * scaling both sides alike, and the margin sits mostly on the unlikely one, so its favorites come out too
+ * low. Against 1,610 closing prices (Dec 14 to 20, 2026) its lean from 50% was a tenth short, for goblins
+ * and demons both and in both halves of the week. Standard lines are near even, where it makes no difference.
+ */
+const EVEN_SPLIT = 1.1;
+export const sheetAlt = (fair: number): number => leaning(Math.min(0.99, Math.max(0.01, fair)), EVEN_SPLIT);
+
+/**
  * How much of a cheat-sheet chance to believe when no sportsbook prices the line. The sheet
  * lists the day's best-looking props, and most of what makes them look good is error: across
  * 172 NBA and NFL standard lines (Dec 14 2026) the books' closing prices kept 23% of its lean

@@ -9,9 +9,9 @@ import { useDeskLines } from "@/lib/client/desk-lines";
 import { useLegGrades } from "@/lib/client/grade";
 import { useLimitCheck } from "@/lib/client/limits";
 import { bentNote, buildEntry, tookAdjusted, type BuildReport } from "@/lib/entry-builder";
-import { entryExpectedReturn, type LegResult, type PropRef } from "@/lib/ledger";
-import { countedOf, usableCandidates, type PickCandidate } from "@/lib/pick";
-import { sizeStake } from "@/lib/pricing/ev";
+import { entryExpectedReturn, isSaved, ridingOn, type LegResult, type PropRef } from "@/lib/ledger";
+import { countedOf, gameKey, usableCandidates, type PickCandidate } from "@/lib/pick";
+import { GAME_CAP, sizeStake } from "@/lib/pricing/ev";
 import { entryKey, entryLabel, evaluateEntry, findEntry, rankEntries, type EntryEval } from "@/lib/pricing/pickem";
 import { checkLeg, checkSlip, hasStarted, lineIndex, lineNow, pickNow, stageOf, swapsFor, toReplace, type CheckLeg, type Swap } from "@/lib/slip-check";
 import type { PayoutEntry } from "@/lib/types";
@@ -57,7 +57,7 @@ export function useSlipDesk() {
   const isStarted = (l: SlipLeg) => now > 0 && hasStarted(l, now);
   const anyStarted = slip.legs.some(isStarted);
   const allStarted = slip.legs.length > 0 && slip.legs.every(isStarted);
-  const logged = ledger.bets.some((b) => b.fromSlip?.some((id) => slip.legs.some((l) => l.id === id)));
+  const logged = isSaved(ledger.bets, slip.legs.map(refOf));
 
   const legs = slip.legs.map((leg) => {
     const line = lineNow(leg, index, lines.rows.get(leg.rowId));
@@ -79,7 +79,11 @@ export function useSlipDesk() {
   const best = ranked[0] ?? null;
   const adjustedLegs = legs.filter((l) => l.line.price?.adjusted === true).length;
   const selected = ranked.find((r) => entryKey(r.entry) === chosenEntry) ?? best;
-  const stakeFor = (e: EntryEval) => sizeStake(e.kelly, settings.bankroll, settings.kellyMultiplier, settings.maxEntryPct);
+  // Entries on the same games win and lose together, so what's already on them counts toward one limit.
+  const gameOf = (p: Pick<PropRef, "team" | "opponent" | "startsAt" | "player">) => gameKey(p.team, p.opponent, p.startsAt, p.player);
+  const riding = logged ? 0 : ridingOn(ledger.bets, new Set(slip.legs.map(gameOf)), payouts, gameOf);
+  const room = Math.max(0, GAME_CAP * settings.maxEntryPct * settings.bankroll - riding);
+  const stakeFor = (e: EntryEval) => Math.min(room, sizeStake(e.kelly, settings.bankroll, settings.kellyMultiplier, settings.maxEntryPct));
 
   // PrizePicks doesn't publish what odds-adjusted picks pay, so the payout is read off the app: the Power play at that number.
   const picksKey = slip.legs.map((l) => `${l.id}@${l.line}`).join("|");
@@ -248,6 +252,8 @@ export function useSlipDesk() {
     chosenEntry,
     choose: setChosenEntry,
     stakeFor,
+    /** Money on open bets that share a game with this slip. */
+    riding,
     adjustedLegs,
     shownRaw,
     setShownRaw: (raw: string) => setShownFor({ picks: picksKey, raw }),

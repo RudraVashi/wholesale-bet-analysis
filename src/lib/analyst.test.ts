@@ -29,7 +29,7 @@ function cand(over: Partial<PickCandidate> & { player: string; gameKey: string }
     side: "under",
     startsAt: "2026-12-12T01:00:00Z",
     fair: 0.62,
-    books: ["fanduel", "novig"],
+    books: ["fanduel", "novig", "draftkings", "caesars"],
     pricesAsOf: "2026-12-11T03:55:00Z",
     source: "cheatsheet",
     rowId: null,

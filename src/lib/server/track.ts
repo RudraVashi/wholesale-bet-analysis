@@ -4,7 +4,7 @@ import { researchLeague, researchLine, type GameLogEntry } from "@/lib/research"
 import { listKeys, readJson, writeJson } from "@/lib/server/cache";
 import { gradeWith, logsFor, logsKey } from "@/lib/server/grade";
 import type { CloseAt } from "@/lib/learn";
-import { chanceOf, closingLines, gameDay, mergeRows, sheetChance, trackKey, type TrackDay, type TrackLine, type TrackResult } from "@/lib/track";
+import { chanceOf, gameDay, mergeRows, sheetChance, trackKey, type TrackDay, type TrackLine, type TrackResult } from "@/lib/track";
 import type { CheatRow, CheatSheet } from "@/lib/types";
 
 /**
@@ -91,24 +91,32 @@ export async function loadDays(since?: string): Promise<TrackDay[]> {
   return out;
 }
 
+/** What a night's finished games say about one saved line: where the books closed on it, and the player's number. */
+export interface Finished {
+  close: CloseAt | null;
+  score: number | null;
+}
+
 /**
- * Saves where the books closed on one league's lines for one game day, and returns the cheat
- * sheet's chance of More next to that close for each standard line both priced.
+ * Saves where the books closed on one league's lines for one game day, and how each line did, so every
+ * chance the desk gave is graded whether or not anyone opens the Track record. Returns the day's lines.
  */
-export function saveCloses(
-  day: string,
-  league: string,
-  closeOf: (l: TrackLine) => CloseAt | null,
-): Promise<{ sheet: number; close: number }[]> {
+export function saveFinished(day: string, league: string, of: (l: TrackLine) => Finished | null, now = Date.now()): Promise<TrackLine[]> {
   return serial(async () => {
     const d = (await readDays([day]))[day]!;
     const lines = Object.values(d.lines).filter((l) => l.league === league);
-    for (const l of lines) l.close = closeOf(l);
+    for (const l of lines) {
+      const f = of(l);
+      l.close = f?.close ?? null;
+      if (f?.score == null || l.result) continue;
+      l.result = f.score > l.line ? "over" : f.score < l.line ? "under" : "push";
+      l.actual = f.score;
+      l.gradedAt = new Date(now).toISOString();
+      delete l.note;
+      delete l.skip;
+    }
     if (lines.length) await writeJson(keyFor(day), d);
-    return closingLines(lines).flatMap((l) => {
-      const sheet = l.tier === "standard" ? sheetChance(l.last, "over") : null;
-      return sheet != null && l.close ? [{ sheet, close: l.close.over }] : [];
-    });
+    return lines;
   });
 }
 

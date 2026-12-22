@@ -5,6 +5,7 @@ import {
   indexFeeds,
   MIN_GAP_MS,
   nextReadAt,
+  ODDSPAPI_BOARD,
   ODDSPAPI_BOOK,
   ODDSPAPI_TOURNAMENTS,
   oddsPapiProps,
@@ -16,15 +17,18 @@ import {
   sgoOddIds,
   SOURCE_LABEL,
   withExtraQuotes,
+  playerKey,
   type ExtraFeed,
   type ExtraIndex,
   type FinishedProp,
   type OddsPapiCatalogue,
   type PriceOptions,
 } from "@/lib/extra-books";
+import { boardDue, boardOffers, type FullBoard } from "@/lib/full-board";
 import { spreadFor } from "@/lib/pricing/move";
 import { isFullGame } from "@/lib/pricing/price-row";
 import { listKeys, readJson, removeJson, withLock, writeJson } from "@/lib/server/cache";
+import { joinProps, TENNIS, TENNIS_SPORT, tennisCatalogue, tennisFixtures, tennisOffers, tennisProps, type TennisCatalogue } from "@/lib/tennis";
 import { gameDay } from "@/lib/track";
 import type { ApiErrorInfo, ExtraBooksHealth, ExtraSource, ExtraSourceHealth, PropRow } from "@/lib/types";
 
@@ -50,6 +54,29 @@ const LEARN_KEEP = 200;
 /** SportsGameOdds' free plan allows 10 requests a minute; finished games are read slowly, to leave room for live prices. */
 const SGO_PER_MINUTE = 9;
 const FINISHED_SPACING_MS = 10_000;
+/**
+ * Where a day's OddsPapi requests go: PrizePicks' whole board, which nothing else shows; tennis, on days
+ * PrizePicks has any; and Pinnacle for the other leagues, one sharp book next to six more, the rest.
+ * A busy night may use half as much again.
+ */
+const SHARES = { board: 0.6, tennis: 0 };
+const TENNIS_DAY = { board: 0.4, tennis: 0.4 };
+const BUSY = 1.5;
+/** The books tennis is priced from: the sharpest, and the one that hangs the most numbers. One request each. */
+const TENNIS_BOOKS = ["pinnacle", "betrivers"] as const;
+/** What one look at tennis takes: the matches, PrizePicks' lines on them, and each book's prices. */
+const TENNIS_COST = 2 + TENNIS_BOOKS.length;
+/** Tournaments one request can ask for. */
+const TENNIS_TOURNAMENTS = 5;
+/** Matches are read from this long before the first of them, and again after this long. */
+const TENNIS_LEAD_MS = 90 * 60_000;
+const TENNIS_GAP_MS = 3.5 * 3600_000;
+/** How far ahead a look at tennis reaches: a day in Australia is an evening and a night here. */
+const TENNIS_AHEAD_MS = 14 * 3600_000;
+/** The board isn't read twice within this. */
+const BOARD_GAP_MS = 4 * 60_000;
+/** Lines are kept this long after a read; a game's go when it starts. */
+const BOARD_KEEP_MS = 12 * 3600_000;
 /** "Read now" waits this long after the last read: SportsGameOdds' free plan updates every 10 minutes. */
 const MANUAL_MIN_MS = 10 * 60_000;
 /** OddsPapi wants half a second between calls; a 429 still counts against the month. */
@@ -59,6 +86,7 @@ const CATALOGUE_RECHECK_MS = 86_400_000;
 
 const STATE_KEY = "books-state";
 const CATALOGUE_KEY = "books-oddspapi-markets";
+const BOARD_KEY = "fullboard";
 const feedsKey = (s: ExtraSource) => `books-feeds-${s}`;
 /** A finished day's games, kept for another desk sharing this folder: each would otherwise pay for them. */
 const FINISHED = "books-finished-";
@@ -85,6 +113,13 @@ interface SourceState {
   retryAfter: string | null;
   /** OddsPapi: the catalogue looked out of date. */
   staleCatalogue?: boolean;
+  /** OddsPapi: when PrizePicks' board was last asked for, and how many of today's requests that took. */
+  boardAt?: string | null;
+  boardToday?: number;
+  /** OddsPapi: when tennis was last read, what it took today, and the last day (US Eastern) PrizePicks had any. */
+  tennisAt?: string | null;
+  tennisToday?: number;
+  tennisDay?: string | null;
 }
 
 type State = Record<ExtraSource, SourceState>;
@@ -130,6 +165,8 @@ function roll(st: SourceState, now: number) {
     st.day = day;
     st.spentToday = 0;
     st.learnedToday = 0;
+    st.boardToday = 0;
+    st.tennisToday = 0;
   }
   if (st.usageMonth && st.usageMonth !== monthOf(now)) {
     st.used = 0;
@@ -250,7 +287,7 @@ export async function withBookQuotes(rows: PropRow[], opts: PriceOptions = {}, n
     if (!isFullGame(r.period)) return r;
     const spread = spreadFor(r.league, r.stat, opts.spreads);
     const prices = findPrices(index, r);
-    return { ...withExtraQuotes(r, prices), spread, opened: openedPrice(prices, r.line, { ...opts, spread }) };
+    return { ...withExtraQuotes(r, prices), spread, opened: openedPrice(prices, r.line, { ...opts, spread }), ...(opts.fades ? { fades: opts.fades } : {}) };
   });
 }
 
@@ -297,6 +334,7 @@ function oddsPapiDue(st: SourceState, wanted: Map<string, number>, now: number, 
   const tours = ODDSPAPI_TOURNAMENTS.filter((t) => wanted.has(t.league));
   if (tours.length === 0 || (!manual && backingOff(st, now))) return [];
   const cost = 1 + catalogueCost;
+  const mine = pinnacleShare(st, now);
   if (manual) {
     const last = Math.max(...tours.map((t) => Date.parse(st.read[t.league] ?? "") || 0));
     return now - last >= MANUAL_MIN_MS && (remaining("oddspapi", st, true) ?? Infinity) >= cost ? tours : [];
@@ -308,8 +346,7 @@ function oddsPapiDue(st: SourceState, wanted: Map<string, number>, now: number, 
       now,
       fetchedAt: Number.isFinite(last) ? last : null,
       firstStart: wanted.get(t.league)!,
-      remaining: remaining("oddspapi", st, false),
-      spentToday: st.spentToday,
+      ...mine,
       resetsAt: monthEnd(now),
       cost,
     });
@@ -317,6 +354,26 @@ function oddsPapiDue(st: SourceState, wanted: Map<string, number>, now: number, 
   });
   return due ? tours : [];
 }
+
+const sharesOn = (st: SourceState, now: number) => (st.tennisDay === gameDay(new Date(now).toISOString()) ? TENNIS_DAY : SHARES);
+
+/** What's left of the month for Pinnacle in the other leagues, and what of today's requests went to it. */
+function pinnacleShare(st: SourceState, now: number): { remaining: number | null; spentToday: number } {
+  const left = remaining("oddspapi", st, false);
+  const { board, tennis } = sharesOn(st, now);
+  return { remaining: left == null ? null : left * (1 - board - tennis), spentToday: Math.max(0, st.spentToday - (st.boardToday ?? 0) - (st.tennisToday ?? 0)) };
+}
+
+/** Requests a share of the month allows today, on a busy day. */
+function todaysRequests(st: SourceState, share: number, now: number): number {
+  const left = remaining("oddspapi", st, false);
+  if (left == null) return 1;
+  const daysLeft = Math.max(1, (monthEnd(now) - now) / 86_400_000);
+  return Math.min(left, ((left + st.spentToday) / daysLeft) * share * BUSY);
+}
+
+/** Times PrizePicks' board may still be read today. */
+const boardReadsLeft = (st: SourceState, now: number): number => Math.max(0, Math.floor(todaysRequests(st, sharesOn(st, now).board, now)) - (st.boardToday ?? 0));
 
 // ---------------------------------------------------------------------------
 // Reading.
@@ -422,8 +479,9 @@ async function readOddsPapi(st: SourceState, wanted: Map<string, number>, now: n
   try {
     let catalogue = stored?.catalogue ?? null;
     if (needCatalogue) {
-      catalogue = compactCatalogue(await call("/markets", {}));
-      await writeJson(CATALOGUE_KEY, { fetchedAt: new Date(now).toISOString(), catalogue });
+      const all = await call("/markets", {});
+      catalogue = compactCatalogue(all);
+      await writeJson(CATALOGUE_KEY, { fetchedAt: new Date(now).toISOString(), catalogue, tennis: tennisCatalogue(all) });
       st.staleCatalogue = false;
     }
     if (!catalogue) return;
@@ -454,6 +512,158 @@ async function readOddsPapi(st: SourceState, wanted: Map<string, number>, now: n
   } catch {
     // Keep counting here until the next check.
   }
+}
+
+// ---------------------------------------------------------------------------
+// PrizePicks' whole board (see lib/full-board).
+
+/** The board as last read, without games under way. */
+export async function readFullBoard(now = Date.now()): Promise<FullBoard> {
+  const saved = (await readJson<FullBoard>(BOARD_KEY)) ?? {};
+  const out: FullBoard = {};
+  for (const [league, read] of Object.entries(saved)) {
+    if (now - Date.parse(read.at) > BOARD_KEEP_MS) continue;
+    out[league] = { ...read, offers: read.offers.filter((o) => Date.parse(o.startsAt) > now) };
+  }
+  return out;
+}
+
+/** Times the board may still be read today, and when it last was. Reads only the saved state. */
+export async function boardAllowance(now = Date.now()): Promise<{ left: number; last: number | null }> {
+  if (!keyFor("oddspapi")) return { left: 0, last: null };
+  const st = (await readState()).oddspapi;
+  roll(st, now);
+  const last = Date.parse(st.boardAt ?? "");
+  const blocked = Boolean(st.retryAfter && Date.parse(st.retryAfter) > now);
+  return { left: blocked ? 0 : boardReadsLeft(st, now), last: Number.isFinite(last) ? last : null };
+}
+
+/** Whether a game is close enough for the board to be worth one of today's reads. */
+export async function fullBoardDue(starts: Iterable<number>, now = Date.now()): Promise<boolean> {
+  const { left, last } = await boardAllowance(now);
+  return boardDue({ starts, last, left, now });
+}
+
+/**
+ * Reads PrizePicks' board for every league at once: one OddsPapi request, no PrizePicks credits. True when
+ * it was read just now, by this desk or another one sharing the folder.
+ */
+export async function refreshFullBoard(): Promise<boolean> {
+  const key = keyFor("oddspapi");
+  if (!key) return false;
+  await inflight;
+  const done = await withLock("books-read", 15 * 60_000, async () => {
+    const state = await readState();
+    const st = state.oddspapi;
+    const now = Date.now();
+    roll(st, now);
+    if (now - (Date.parse(st.boardAt ?? "") || 0) < BOARD_GAP_MS) return true;
+    const catalogue = (await readJson<{ catalogue: OddsPapiCatalogue }>(CATALOGUE_KEY))?.catalogue;
+    if (!catalogue || (st.retryAfter && Date.parse(st.retryAfter) > now) || boardReadsLeft(st, now) < 1) return false;
+    let read = false;
+    try {
+      const q = new URLSearchParams({ tournamentIds: ODDSPAPI_TOURNAMENTS.map((t) => t.id).join(","), bookmaker: ODDSPAPI_BOARD, apiKey: key });
+      const raw = await getJson("oddspapi", `${OP_BASE}/odds-by-tournaments?${q}`, key).finally(() => {
+        spend(st, 1, now);
+        st.boardToday = (st.boardToday ?? 0) + 1;
+      });
+      const at = new Date(now).toISOString();
+      const offers = boardOffers(raw, catalogue, ODDSPAPI_BOARD, now);
+      // An empty answer says nothing about what's up: the last one stands.
+      if (offers.length) {
+        const board: FullBoard = { ...(await readJson<FullBoard>(BOARD_KEY)) };
+        for (const t of ODDSPAPI_TOURNAMENTS) board[t.league] = { at, offers: offers.filter((o) => o.league === t.league) };
+        await writeJson(BOARD_KEY, board);
+        st.boardAt = at;
+        read = true;
+      }
+    } catch (err) {
+      if (!(err instanceof SourceError)) throw err;
+      st.error = err.info;
+      if (err.status === 429) st.retryAfter = new Date(now + (err.retryAfterMs ?? 10 * 60_000)).toISOString();
+    }
+    await writeJson(STATE_KEY, state);
+    return read;
+  }).catch(() => null);
+  return done === true;
+}
+
+// ---------------------------------------------------------------------------
+// Tennis (see lib/tennis).
+
+type Line = { league: string; startsAt: string | null; player: string };
+const tennisLines = (lines: Line[], now: number) =>
+  lines.filter((l) => l.league.toUpperCase() === TENNIS && Date.parse(l.startsAt ?? "") > now && Date.parse(l.startsAt ?? "") <= now + TENNIS_AHEAD_MS);
+
+/** Whether tennis is worth a look now: PrizePicks' free list has matches, one starts soon, and today's share has room. */
+export async function tennisDue(lines: Line[], now = Date.now()): Promise<boolean> {
+  const tennis = tennisLines(lines, now);
+  if (!keyFor("oddspapi") || tennis.length === 0 || inflight) return false;
+  if (Math.min(...tennis.map((l) => Date.parse(l.startsAt!))) - now > TENNIS_LEAD_MS) return false;
+  const st = (await readState()).oddspapi;
+  roll(st, now);
+  st.tennisDay = st.day;
+  if (now - (Date.parse(st.tennisAt ?? "") || 0) < TENNIS_GAP_MS || Date.parse(st.retryAfter ?? "") > now) return false;
+  return todaysRequests(st, TENNIS_DAY.tennis, now) - (st.tennisToday ?? 0) >= TENNIS_COST;
+}
+
+/**
+ * Reads the tennis matches PrizePicks has lines on: its lines, and two books' prices for the tournaments
+ * with the most of them. Four OddsPapi requests, and a fifth the first time, for the list of markets.
+ */
+export async function refreshTennis(lines: Line[]): Promise<void> {
+  const key = keyFor("oddspapi");
+  if (!key) return;
+  await inflight;
+  await withLock("books-read", 15 * 60_000, async () => {
+    const state = await readState();
+    const st = state.oddspapi;
+    const now = Date.now();
+    roll(st, now);
+    st.tennisDay = st.day;
+    if (now - (Date.parse(st.tennisAt ?? "") || 0) < TENNIS_GAP_MS) return;
+    st.tennisAt = new Date(now).toISOString();
+    const call = async (path: string, params: Record<string, string>) => {
+      const body = await getJson("oddspapi", `${OP_BASE}${path}?${new URLSearchParams({ ...params, apiKey: key })}`, key).finally(() => {
+        spend(st, 1, now);
+        st.tennisToday = (st.tennisToday ?? 0) + 1;
+      });
+      await sleep(OP_SPACING_MS);
+      return body;
+    };
+    try {
+      const stored = await readJson<{ fetchedAt: string; catalogue: OddsPapiCatalogue; tennis?: TennisCatalogue }>(CATALOGUE_KEY);
+      let markets = stored?.tennis;
+      if (!markets) {
+        const all = await call("/markets", {});
+        markets = tennisCatalogue(all);
+        await writeJson(CATALOGUE_KEY, { fetchedAt: new Date(now).toISOString(), catalogue: compactCatalogue(all), tennis: markets });
+      }
+      const until = new Date(now + TENNIS_AHEAD_MS).toISOString();
+      const fixtures = tennisFixtures(
+        await call("/fixtures", { sportId: String(TENNIS_SPORT), from: new Date(now).toISOString(), to: until, statusId: "0", hasOdds: "true", bookmakers: ODDSPAPI_BOARD }),
+        now,
+      );
+      const count = new Map<number, number>();
+      for (const f of fixtures) count.set(f.tournament, (count.get(f.tournament) ?? 0) + 1);
+      const tournamentIds = [...count].sort((a, b) => b[1] - a[1]).slice(0, TENNIS_TOURNAMENTS).map(([id]) => id);
+      if (tournamentIds.length) {
+        const ask = (bookmaker: string) => call("/odds-by-tournaments", { tournamentIds: tournamentIds.join(","), bookmaker });
+        const listed = new Set(tennisLines(lines, now).map((l) => playerKey(l.player)));
+        const offers = tennisOffers(await ask(ODDSPAPI_BOARD), markets, fixtures, ODDSPAPI_BOARD, now, listed);
+        const prices: ExtraFeed["props"][] = [];
+        for (const book of TENNIS_BOOKS) prices.push(tennisProps(await ask(book), markets, fixtures, book, now));
+        const at = new Date(now).toISOString();
+        await saveFeeds("oddspapi", [{ source: "oddspapi", league: TENNIS, fetchedAt: at, props: joinProps(prices) }]);
+        await writeJson(BOARD_KEY, { ...(await readJson<FullBoard>(BOARD_KEY)), [TENNIS]: { at, offers } });
+      }
+    } catch (err) {
+      if (!(err instanceof SourceError)) throw err;
+      st.error = err.info;
+      if (err.status === 429) st.retryAfter = new Date(now + (err.retryAfterMs ?? 10 * 60_000)).toISOString();
+    }
+    await writeJson(STATE_KEY, state);
+  }).catch(() => null);
 }
 
 /** How many finished games may be read now without eating into the day's live prices. */
@@ -494,6 +704,9 @@ export function readFinishedDay(league: string, day: string, games: number): Pro
   );
   return run;
 }
+
+/** A finished day's props already read, for free. Null when that day hasn't been. */
+export const finishedProps = async (league: string, day: string): Promise<FinishedProp[] | null> => (await readJson<FinishedDay>(`${FINISHED}${day}-${league}`))?.props ?? null;
 
 async function readFinished(key: string, l: (typeof SGO_LEAGUES)[number], day: string, games: number): Promise<FinishedRead> {
   const had = await readJson<FinishedDay>(`${FINISHED}${day}-${l.league}`);
@@ -623,8 +836,7 @@ function nextAt(source: ExtraSource, st: SourceState, wanted: Map<string, number
         now,
         fetchedAt: Number.isFinite(last) ? last : null,
         firstStart: wanted.get(l)!,
-        remaining: remaining(source, st, false),
-        spentToday: st.spentToday,
+        ...(source === "oddspapi" ? pinnacleShare(st, now) : { remaining: remaining(source, st, false), spentToday: st.spentToday }),
         resetsAt: monthEnd(now),
         cost: source === "sgo" ? (st.cost[l] ?? 8) : 1,
       });

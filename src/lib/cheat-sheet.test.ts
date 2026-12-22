@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { settleSheet } from "@/lib/cheat-sheet";
 import { priceSheetRow } from "@/lib/extra-books";
+import { sheetAlt } from "@/lib/pricing/trust";
 import type { CheatRow } from "@/lib/types";
 
 const row = (line: number, fair: number | null, over: Partial<CheatRow> = {}): CheatRow =>
@@ -41,12 +42,12 @@ describe("a sheet's prices next to one another", () => {
 
   it("checks a standard line at what the desk counts of it, on the More side", () => {
     // The sheet's 62% for More counts as 53%, so a goblin at 70% fits; at 56% it doesn't.
-    assert.equal(settleSheet([row(21.5, 0.7), row(26.5, 0.62)])[0]!.fair, 0.7);
+    assert.equal(settleSheet([row(21.5, 0.7), row(26.5, 0.62)])[0]!.fair, sheetAlt(0.7));
     assert.equal(settleSheet([row(21.5, 0.56), row(26.5, 0.62)])[0]!.fair, null);
     // Less at 62% is More at 47%: a demon at 45% is too close to it, one at 32% isn't.
     const less = row(26.5, 0.62, { side: "under" });
     assert.equal(settleSheet([less, row(31.5, 0.45)])[1]!.fair, null);
-    assert.equal(settleSheet([less, row(31.5, 0.32)])[1]!.fair, 0.32);
+    assert.equal(settleSheet([less, row(31.5, 0.32)])[1]!.fair, sheetAlt(0.32));
   });
 
   it("keeps players, stats and games apart", () => {

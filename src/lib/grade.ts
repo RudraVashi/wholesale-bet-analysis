@@ -8,6 +8,7 @@
  */
 import type { PickResult } from "@/lib/pick";
 import { canonTeam, researchLeague, statValue, type GameLogEntry, type ResearchLeague } from "@/lib/research";
+import { TENNIS, TENNIS_OVER_MS } from "@/lib/tennis";
 import type { Side } from "@/lib/types";
 
 const HOUR = 3600_000;
@@ -49,6 +50,7 @@ export interface GradeOutcome {
 export function readyToGrade(r: Pick<GradeRequest, "league" | "startsAt">, now: number): boolean {
   const rl = researchLeague(r.league);
   const t = Date.parse(r.startsAt ?? "");
+  if (r.league.toUpperCase() === TENNIS) return Number.isFinite(t) && now >= t + TENNIS_OVER_MS;
   return rl != null && Number.isFinite(t) && now >= t + GAME_OVER_AFTER[rl];
 }
 
@@ -58,7 +60,7 @@ const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).repla
 export function gradeFromLogs(req: GradeRequest, logs: GameLogEntry[], now: number): GradeOutcome {
   const base = { id: req.id, actual: null };
   const rl = researchLeague(req.league);
-  if (!rl) return { ...base, result: null, note: `Auto-grading covers NBA, NFL and NHL; grade ${req.league} by hand.`, retry: false };
+  if (!rl) return { ...base, result: null, note: `Auto-grading covers NBA, NFL, NHL and tennis; grade ${req.league} by hand.`, retry: false };
   const start = Date.parse(req.startsAt ?? "");
   if (!Number.isFinite(start)) return { ...base, result: null, note: "No start time saved; grade it by hand.", retry: false };
   if (now < start + GAME_OVER_AFTER[rl]) return { ...base, result: null, note: "Game not over yet.", retry: true };

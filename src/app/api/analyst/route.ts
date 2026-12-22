@@ -15,8 +15,9 @@ const Candidate = z.object({
   propKey: z.string().max(300),
   league: z.string().max(20),
   player: z.string().max(80),
-  team: z.string().max(10).nullable(),
-  opponent: z.string().max(10).nullable(),
+  // In tennis these are the two players.
+  team: z.string().max(80).nullable(),
+  opponent: z.string().max(80).nullable(),
   stat: z.string().max(60),
   line: z.number().finite(),
   side: z.enum(["over", "under"]),
@@ -33,6 +34,7 @@ const Candidate = z.object({
     .nullable()
     .optional(),
   lineAsOf: z.string().max(40).nullable().optional(),
+  was: z.number().min(0).max(1).nullable().optional(),
   books: z.array(z.string().max(40)).max(30),
   pricesAsOf: z.string().max(40).nullable(),
   source: z.enum(["board", "cheatsheet"]),

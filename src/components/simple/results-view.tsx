@@ -2,6 +2,7 @@
 
 import { RefreshCw } from "lucide-react";
 import Link from "next/link";
+import { ProofCard } from "@/components/proof/proof-card";
 import { Heading, Panel } from "@/components/simple/parts";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ResultBadge } from "@/components/ui/result-badge";
@@ -78,7 +79,8 @@ export function SimpleResults() {
         ) : null}
       </div>
 
-      <aside>
+      <aside className="space-y-4" aria-label="How the desk is doing">
+        <ProofCard />
         <Panel className="px-4 py-4" aria-labelledby="desk-picks">
           <h2 id="desk-picks" className="text-[16px] font-semibold text-[var(--fg)]">
             The desk&apos;s daily pick

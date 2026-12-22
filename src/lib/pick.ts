@@ -2,17 +2,17 @@ import { mayNotPlay, type GoalieCheck } from "@/lib/availability";
 import type { InjuryNote } from "@/lib/context";
 import { dayKey } from "@/lib/format";
 import { normName } from "@/lib/names";
-import { ageShare, isCurrent, stillUp } from "@/lib/pricing/fresh";
+import { ageShare, isCurrent, seenOnList, stillUp } from "@/lib/pricing/fresh";
 import { fairAsOf, type PricedRow } from "@/lib/pricing/price-row";
 import { SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
 import type { Recent } from "@/lib/recent";
-import type { CheatSheet, OpenedPrice, Side } from "@/lib/types";
+import type { CheatSheet, GameHint, OpenedPrice, Side } from "@/lib/types";
 
 export { normName };
 
 /**
  * Pick of the Day: the single standard PrizePicks line most likely to hit, among
- * lines that clear the 2-pick break-even with at least two books agreeing and
+ * lines that clear the 2-pick break-even with at least four books agreeing and
  * prices that still count for the game. Lines are judged by their counted chance: the
  * sportsbooks', discounted for how noisy their prices are (see pricing/trust), so a line
  * one book prices high doesn't beat one six books agree on. A line only the cheat sheet
@@ -31,6 +31,8 @@ export interface PickCandidate {
   player: string;
   team: string | null;
   opponent: string | null;
+  /** Its game, when the player's team isn't known. */
+  game?: GameHint;
   stat: string;
   line: number;
   side: Side;
@@ -52,8 +54,9 @@ export interface PickCandidate {
   number?: number | null;
   moved?: boolean;
   opened?: OpenedPrice | null;
-  /** When PrizePicks was last seen with this number. */
+  /** When PrizePicks was last seen with this number, and the chance counted for this side then. */
   lineAsOf?: string | null;
+  was?: number | null;
   books: string[];
   /** When the book prices behind `fair` were observed. */
   pricesAsOf: string | null;
@@ -78,6 +81,9 @@ export interface PickCandidate {
 
 export type PriceBasis = "books" | "sheet";
 
+/** From this chance up a pick is good enough for some entry (see barsFrom in lib/plain), so its number has to be the one in the app. */
+export const WORTH = 0.55;
+
 /** The same line's other side: the cheat sheet lists only the one it leans to, and the two chances add to 1. */
 export function otherSide(c: PickCandidate): PickCandidate {
   const side = c.side === "over" ? "under" : "over";
@@ -87,6 +93,7 @@ export function otherSide(c: PickCandidate): PickCandidate {
     side,
     fair: 1 - c.fair,
     counted: c.counted != null ? 1 - c.counted : undefined,
+    was: c.was != null ? 1 - c.was : c.was,
     // The first price was for the side it listed.
     open: null,
     sheetFair: c.sheetFair != null ? 1 - c.sheetFair : c.sheetFair,
@@ -103,10 +110,18 @@ export function propKey(player: string, stat: string, line: number): string {
   return `${normName(player)}|${normName(stat)}|${line}`;
 }
 
-export function gameKey(team: string | null, opponent: string | null, startsAt: string | null, player: string): string {
-  if (team && opponent) {
-    return `${[team, opponent].map((t) => t.toUpperCase()).sort().join("-")}|${startsAt?.slice(0, 13) ?? "?"}`;
-  }
+/** Both teams in its game, when they're known: the player's own first, when that's known too. */
+export const teamsIn = (p: Pick<PickCandidate, "team" | "opponent" | "game">): [string, string] | null =>
+  p.team && p.opponent ? [p.team, p.opponent] : (p.game?.teams ?? null);
+
+/** "PHX vs DET", with a question mark for a team nobody names. */
+export const matchup = (p: Pick<PickCandidate, "team" | "opponent" | "game">): string =>
+  !p.team && !p.opponent && p.game?.teams ? p.game.teams.join(" vs ") : `${p.team ?? "?"} vs ${p.opponent ?? "?"}`;
+
+export function gameKey(team: string | null, opponent: string | null, startsAt: string | null, player: string, game?: GameHint): string {
+  const teams = teamsIn({ team, opponent, game });
+  if (teams) return `${teams.map((t) => t.toUpperCase()).sort().join("-")}|${startsAt?.slice(0, 13) ?? "?"}`;
+  if (game) return `game|${game.id}`;
   return `solo|${normName(player)}|${startsAt ?? "?"}`;
 }
 
@@ -158,6 +173,7 @@ export function candidatesFromBoard(
         moved: p.fair.method !== "exact",
         opened: r.opened ?? null,
         lineAsOf: r.observedAt,
+        was: r.was == null ? null : leg.side === "over" ? r.was : 1 - r.was,
         books: p.fair.books,
         pricesAsOf: asOf,
         source: "board",
@@ -176,7 +192,8 @@ export function candidatesFromCheatSheet(sheet: CheatSheet): PickCandidate[] {
   for (const r of sheet.rows) {
     if (r.tier !== "standard" || r.fair == null) continue;
     const pk = propKey(r.player, r.stat, r.line);
-    out.push({
+    const oneWay = r.sides?.length === 1;
+    const c: PickCandidate = {
       key: `${pk}|${r.side}`,
       propKey: pk,
       league: r.league,
@@ -187,7 +204,8 @@ export function candidatesFromCheatSheet(sheet: CheatSheet): PickCandidate[] {
       line: r.line,
       side: r.side,
       startsAt: r.startsAt,
-      gameKey: gameKey(r.team, r.opponent, r.startsAt, r.player),
+      ...(r.game ? { game: r.game } : {}),
+      gameKey: gameKey(r.team, r.opponent, r.startsAt, r.player, r.game),
       fair: r.fair,
       counted: r.counted ?? sheetCounted(r.fair),
       se: r.se ?? SHEET_SD,
@@ -195,16 +213,20 @@ export function candidatesFromCheatSheet(sheet: CheatSheet): PickCandidate[] {
       number: r.extra?.number ?? null,
       moved: r.extra?.moved ?? false,
       opened: r.extra?.opened ?? null,
-      lineAsOf: sheet.generatedAt ?? sheet.fetchedAt,
+      lineAsOf: r.seenAt ?? sheet.generatedAt ?? sheet.fetchedAt,
+      was: r.was == null ? null : r.side === "over" ? r.was : 1 - r.was,
       books: r.books,
       // A line the extra books priced is as old as their read, not the sheet's.
       pricesAsOf: r.pricesAsOf ?? sheet.pricesAsOf,
       source: "cheatsheet",
-      rowId: null,
+      rowId: r.id ?? null,
       adjusted: r.adjustedPayout,
+      ...(r.sides ? { oneWay } : {}),
       open: r.open ?? null,
       sheetFair: r.sheetFair,
-    });
+    };
+    // The likelier side isn't always one PrizePicks offers.
+    out.push(oneWay && r.sides![0] !== r.side ? otherSide(c) : c);
   }
   return out;
 }
@@ -219,6 +241,15 @@ const betterPriced = (a: PickCandidate, b: PickCandidate) =>
   a.basis !== b.basis && (a.basis === "books" || b.basis === "books")
     ? a.basis === "books"
     : time(a.pricesAsOf) > time(b.pricesAsOf);
+
+/**
+ * When PrizePicks was last seen with a number, whichever source saw it. One that can't say what the
+ * pick was worth then confirms the number all the same: an older chance only counts if it was good.
+ */
+const lastSeen = (latest: PickCandidate, earlier: PickCandidate): Pick<PickCandidate, "lineAsOf" | "was"> => ({
+  lineAsOf: latest.lineAsOf,
+  was: latest.was ?? (earlier.was != null && Math.max(earlier.was, 1 - earlier.was) >= WORTH ? earlier.was : null),
+});
 
 /**
  * One candidate per prop and side, the better priced one, keeping what the other knows. When
@@ -240,24 +271,25 @@ export function mergeCandidates(lists: PickCandidate[][]): PickCandidate[] {
       ...base,
       rowId: base.rowId ?? other.rowId,
       adjusted: base.adjusted ?? other.adjusted,
-      // Either source seeing the number confirms it.
-      lineAsOf: latest.lineAsOf,
+      ...lastSeen(latest, earlier),
       oneWay: latest.oneWay ?? earlier.oneWay,
       // A board price and the cheat sheet's first price come from different methods, so only compare like with like.
       open: base.source === "cheatsheet" ? (base.open ?? null) : null,
     });
   }
   const prop = (c: PickCandidate) => `${c.league.toUpperCase()}|${normName(c.player)}|${normName(c.stat)}|${c.gameKey}`;
-  const newest = new Map<string, { line: number; at: number }>();
+  const newest = new Map<string, PickCandidate>();
   for (const c of out.values()) {
-    const at = time(c.lineAsOf ?? null);
     const prev = newest.get(prop(c));
-    if (!prev || at > prev.at) newest.set(prop(c), { line: c.line, at });
+    if (!prev || time(c.lineAsOf ?? null) > time(prev.lineAsOf ?? null)) newest.set(prop(c), c);
   }
   const only = new Map([...out.values()].filter((c) => c.oneWay).map((c) => [c.propKey, c.side]));
-  return [...out.values()].filter((c) => {
+  return [...out.values()].flatMap((c) => {
     const n = newest.get(prop(c))!;
-    return (c.line === n.line || time(c.lineAsOf ?? null) === n.at) && (only.get(c.propKey) ?? c.side) === c.side;
+    const later = time(n.lineAsOf ?? null) > time(c.lineAsOf ?? null);
+    if ((later && c.line !== n.line) || (only.get(c.propKey) ?? c.side) !== c.side) return [];
+    // The cheat sheet lists one side, but seeing the number confirms it for both.
+    return [later ? { ...c, ...lastSeen(c.side === n.side ? n : otherSide(n), c) } : c];
   });
 }
 
@@ -291,11 +323,12 @@ export interface PickPair {
 }
 
 export type MissReason =
+  /** Fewer books than it takes to believe it (see BOOKS_NEEDED), but at least one. */
   | "one_book"
   | "no_books"
   | "stale_prices"
   | "price_time_unknown"
-  /** The books hang another number, and PrizePicks' was last seen too long ago to say it still has this one. */
+  /** PrizePicks' number was last seen too long ago, or before the prices that make the pick good: it has probably changed. */
   | "old_line"
   /** The injury report says the player may miss the game, or another goalie starts. */
   | "may_not_play"
@@ -306,7 +339,7 @@ export interface PickOutcome {
   pair: PickPair | null;
   /**
    * Without a pick: the most likely line that passes every check except the
-   * bar (two or more books, recent prices). Below break-even, so a lean, not a bet.
+   * bar (four or more books, recent prices). Below break-even, so a lean, not a bet.
    */
   lean: ScoredPick | null;
   leanPair: PickPair | null;
@@ -320,19 +353,28 @@ export interface PickOutcome {
   considered: number;
 }
 
-export const PICK_DEFAULTS = { minBooks: 2, horizonHours: 36 } as const;
+/**
+ * Sportsbooks it takes to believe a pick. What four or more agree on comes true: 7,207 of PrizePicks' last
+ * numbers (119 NBA games, Dec 1 to 20, 2026) went the way they leaned at least as often as they said. Where
+ * two or three did, lines called 55 in 100 hit 40 (of 52), and against one or two books' prices 828 lines
+ * that looked good (424 games, from Oct 20) hit 51.
+ */
+export const BOOKS_NEEDED = 4;
+/** Tennis is priced from two, one of them Pinnacle, whose chances for it moved by less than half a point on average from half a day ahead (838 matches, autumn 2026). */
+export const booksNeeded = (league: string): number => (league.toUpperCase() === "TENNIS" ? 2 : BOOKS_NEEDED);
+export const PICK_DEFAULTS = { horizonHours: 36 } as const;
 
 /** `age`: how much of its usable time the price has used up (see ageShare in pricing/fresh). */
 export function confidenceOf(books: number, cushion: number, age: number | null): PickConfidence {
-  if (books >= 3 && cushion >= 0.03 && age != null && age <= 0.5) return "high";
-  if (books >= 2 && cushion >= 0.015) return "medium";
+  if (books >= BOOKS_NEEDED + 1 && cushion >= 0.03 && age != null && age <= 0.5) return "high";
+  if (books >= BOOKS_NEEDED && cushion >= 0.015) return "medium";
   return "low";
 }
 
 /** Sportsbooks behind a chance, for confidence: none when only the cheat sheet prices it. */
 export const booksBehind = (c: Pick<PickCandidate, "basis" | "books">): number => (c.basis === "sheet" ? 0 : c.books.length);
 
-/** Lines that pass every check except the bar: two or more books, recent prices, starting in the window, nobody who may not play. Most likely first. */
+/** Lines that pass every check except the bar: four or more books, recent prices, starting in the window, nobody who may not play. Most likely first. */
 export function usableCandidates(candidates: PickCandidate[], opts: PickOptions): ScoredPick[] {
   const out = choosePickInternals(candidates, opts);
   return out.scored.filter((c) => {
@@ -347,13 +389,34 @@ export function inWindow(c: Pick<PickCandidate, "startsAt">, opts: Pick<PickOpti
   return Number.isFinite(start) && start > opts.now && start <= opts.now + (opts.horizonHours ?? PICK_DEFAULTS.horizonHours) * 3600_000;
 }
 
+/** Whether a pick was about as good when PrizePicks' number was last read: what makes it good isn't news since. */
+export const wasGood = (c: PickCandidate): boolean => c.was != null && c.was >= Math.min(WORTH, countedOf(c) - 0.015);
+
+/** It only turned good after PrizePicks was last seen with the number, which it has mostly changed since (see numberHolds). */
+export const turnedGood = (c: PickCandidate): boolean => c.was != null && countedOf(c) >= WORTH && !wasGood(c);
+
+/**
+ * Whether PrizePicks' number can be counted on at all. It follows the sportsbooks', so a pick that turned
+ * good after the number was read is mostly one PrizePicks has changed since: on Dec 16, 2026, six of six
+ * seen again had been. Where there's no telling what it was worth then, half an hour is the limit. A pick
+ * that was good all along can still go in an entry for an hour, but it isn't called good for that long:
+ * see judge in lib/plain.
+ */
+export function numberHolds(c: PickCandidate, now: number): boolean {
+  const sameNumber = c.number == null || c.number === c.line;
+  if (!Number.isFinite(Date.parse(c.lineAsOf ?? ""))) return sameNumber;
+  const good = countedOf(c) >= WORTH;
+  if (!stillUp(c.lineAsOf, c.startsAt, now)) return sameNumber && !good;
+  return !good || (c.was == null ? seenOnList(c.lineAsOf, now) : wasGood(c));
+}
+
 /** The first check a line fails, or null when it passes them all. */
 export function missReason(c: PickCandidate, opts: Omit<PickOptions, "pairMultiplier">): MissReason | null {
-  if (c.books.length < (opts.minBooks ?? PICK_DEFAULTS.minBooks)) return c.books.length === 0 ? "no_books" : "one_book";
+  if (c.books.length < (opts.minBooks ?? booksNeeded(c.league))) return c.books.length === 0 ? "no_books" : "one_book";
   if (!Number.isFinite(Date.parse(c.pricesAsOf ?? ""))) return "price_time_unknown";
   const fresh = { now: opts.now, startsAt: c.startsAt };
   if (!isCurrent(c.pricesAsOf, fresh)) return "stale_prices";
-  if (c.number != null && c.number !== c.line && !stillUp(c.lineAsOf, c.startsAt, opts.now)) return "old_line";
+  if (!numberHolds(c, opts.now)) return "old_line";
   if (!opts.anyHealth && mayNotPlay(c)) return "may_not_play";
   if (countedOf(c) < opts.threshold) return "below_threshold";
   return null;
@@ -663,7 +726,7 @@ export function marketMove(records: Pick<PickRecord, "fair" | "closeFair" | "sta
 
 /**
  * A second line from another game for a pick that has none: one that clears
- * the bar if any does, else the most likely line two or more books agree on
+ * the bar if any does, else the most likely line four or more books agree on
  * (flagged as below the bar).
  */
 export function findPartner(
@@ -681,7 +744,7 @@ export function findPartner(
 }
 
 export interface MarketSummary {
-  /** Lines two or more books price with recent prices, starting in the window. */
+  /** Lines four or more books price with recent prices, starting in the window. */
   trusted: number;
   /** Of those, how many PrizePicks marks odds-adjusted. */
   adjusted: number;

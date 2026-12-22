@@ -3,9 +3,10 @@ import { describe, it } from "node:test";
 import { indexFeeds, type ExtraProp } from "@/lib/extra-books";
 import {
   bestPage,
+  canReread,
   gameStarts,
   leftBehind,
-  MAX_PAGES,
+  MAX_CREDITS,
   pagesLeft,
   pregameRecord,
   shareBegun,
@@ -102,7 +103,8 @@ describe("before games: which page to buy", () => {
     assert.deepEqual([p.league, p.stat, p.from], ["NBA", "Assists", at(60)]);
     // The window ends after the last game's start, which the API leaves out otherwise.
     assert.ok(Date.parse(p.to) > NOW + 90 * MIN && Date.parse(p.to) < NOW + 92 * MIN);
-    assert.ok(p.worth > 1.8 && p.worth < 3, String(p.worth));
+    // Half of what the books' moves promise, until pages have shown better.
+    assert.ok(p.worth > 0.9 && p.worth < 1.5, String(p.worth));
     assert.equal(p.lines, 26);
   });
 
@@ -141,6 +143,18 @@ describe("before games: which page to buy", () => {
     assert.equal(bestPage({ index: index(props), now: NOW, scores: scores("Rebounds") })!.stat, "Points");
   });
 
+  it("goes by every page's record for a stat it hasn't bought, and keeps buying when pages hold less than promised", () => {
+    const props = ["a", "b", "c"].flatMap((g) => ripe(g, 60, "Points"));
+    const worth = (scores: [string, { expected: number; found: number; lines: number }][]) => bestPage({ index: index(props), now: NOW, scores: new Map(scores) })?.worth ?? 0;
+    const poor = { expected: 10, found: 2, lines: 270 };
+    assert.ok(worth([["NBA|Rebounds", poor]]) < worth([]));
+    assert.ok(worth([["NBA|Rebounds", { ...poor, found: 9 }]]) > worth([]));
+    // Two weeks of one good pick for every five promised.
+    assert.ok(worth([["NBA|Points", { expected: 70, found: 14, lines: 1900 }], ["NBA|Rebounds", { expected: 70, found: 14, lines: 1900 }]]) > 0.3);
+    // Stats that came back empty say nothing about the others.
+    assert.equal(worth([["NBA|Steals", { expected: 5, found: 0, lines: 0 }]]), worth([]));
+  });
+
   it("doesn't pay again for a stat that only ever came back empty", () => {
     const props = ["a", "b", "c", "d"].flatMap((g) => ripe(g, 60, "Points"));
     assert.equal(bestPage({ index: index(props), now: NOW })!.stat, "Points");
@@ -157,7 +171,7 @@ describe("before games: which page to buy", () => {
 });
 
 describe("before games: what it may spend", () => {
-  const base: Allowance = { now: NOW, cap: 3, spent: 0, remaining: 51, reserve: 10, resetsAt: Date.parse("2027-01-01T00:00:00Z"), begun: 1 };
+  const base = { now: NOW, cap: 3, spent: 0, remaining: 51, reserve: 10, resetsAt: Date.parse("2027-01-01T00:00:00Z"), begun: 1, hold: false } satisfies Allowance & Record<string, unknown>;
 
   it("spends up to the cap when the month can carry it", () => {
     assert.equal(pagesLeft(base), 3);
@@ -165,7 +179,7 @@ describe("before games: what it may spend", () => {
     assert.equal(pagesLeft({ ...base, spent: 3, remaining: 48 }), 0);
     assert.equal(pagesLeft({ ...base, cap: 1 }), 1);
     assert.equal(pagesLeft({ ...base, cap: 0 }), 0);
-    assert.equal(pagesLeft({ ...base, cap: 9, remaining: 900 }), MAX_PAGES);
+    assert.equal(pagesLeft({ ...base, cap: 9, remaining: 900 }), MAX_CREDITS);
   });
 
   it("slows down so the credits last, and never touches the reserve", () => {
@@ -190,6 +204,24 @@ describe("before games: what it may spend", () => {
     assert.equal(pagesLeft({ ...base, begun }), 1);
     assert.equal(pagesLeft({ ...base, begun: shareBegun(starts, NOW + 450 * MIN), spent: 1, remaining: 50 }), 2);
     assert.equal(shareBegun([], NOW), 0);
+  });
+
+  it("keeps one to read an entry's numbers again, unless it's the only one", () => {
+    const held = { ...base, hold: true };
+    assert.equal(pagesLeft(held), 2);
+    assert.equal(pagesLeft({ ...held, spent: 2, remaining: 49 }), 0);
+    assert.equal(pagesLeft({ ...held, cap: 2 }), 1);
+    assert.equal(pagesLeft({ ...held, cap: 1 }), 1);
+    // The afternoon's share of the day is two.
+    assert.equal(pagesLeft({ ...held, begun: 0.6 }), 1);
+  });
+
+  it("has a credit for reading numbers again until the day's are used, whatever the hour", () => {
+    assert.equal(canReread({ ...base, spent: 2, remaining: 49 }), true);
+    assert.equal(canReread({ ...base, spent: 3, remaining: 48 }), false);
+    assert.equal(canReread({ ...base, cap: 0 }), false);
+    assert.equal(canReread({ ...base, remaining: 10 }), false);
+    assert.equal(canReread({ ...base, remaining: null }), false);
   });
 });
 

@@ -1,15 +1,27 @@
 import "server-only";
+import { withReadings } from "@/lib/readings";
 import { cachedBoards, readBoard } from "@/lib/server/board";
 import { extraBooksConfigured, extraBooksHealth, wantedLeagues, withBookQuotes } from "@/lib/server/extra-books";
 import { priceOptions } from "@/lib/server/learn";
 import { cachedPages, readPages } from "@/lib/server/pages";
+import { readReadings } from "@/lib/server/readings";
 import { cachedSlots, readSlots } from "@/lib/server/slots";
-import type { BoardPayload } from "@/lib/types";
+import type { BoardPayload, PropRow } from "@/lib/types";
 
-/** What the desk has saved of a league's PrizePicks lines: the paid page, game times, and pages bought before games. Spends nothing. */
+/**
+ * What the desk has saved of a league's PrizePicks lines: the paid page, game times, and pages bought
+ * before games, each line at the number it was last seen with. Spends nothing.
+ */
 export async function savedBoard(league: string): Promise<BoardPayload> {
-  const [board, slots, pages] = await Promise.all([readBoard(league), readSlots(league), readPages(league)]);
-  return { ...board, slots, pages };
+  const [board, slots, pages, readings] = await Promise.all([readBoard(league), readSlots(league), readPages(league), readReadings()]);
+  const latest = <T extends { rows: PropRow[] }>(x: T): T => ({ ...x, rows: withReadings(x.rows, readings) });
+  return { ...latest(board), slots: slots.map(latest), pages: pages.map(latest) };
+}
+
+/** Every PrizePicks line saved from paid reads, across leagues, each at the number it was last seen with. */
+export async function savedRows(): Promise<PropRow[]> {
+  const boards = await Promise.all((await savedLeagues()).map((l) => savedBoard(l.league)));
+  return boards.flatMap((b) => [b, ...(b.slots ?? []), ...(b.pages ?? [])].flatMap((x) => x.rows));
 }
 
 /**

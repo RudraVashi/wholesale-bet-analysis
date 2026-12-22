@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   const inRange = since ? saved.filter((d) => d.day >= since).flatMap((d) => Object.values(d.lines)) : all;
   const lines = filterLines(inRange, {
     league: league && league !== "all" ? league : null,
-    minBooks: Number.isFinite(books) ? Math.max(1, Math.min(3, books)) : 1,
+    minBooks: Number.isFinite(books) ? Math.max(1, Math.min(4, books)) : 1,
     standardOnly: q.get("std") === "1",
   });
   const recent = closingLines(lines)

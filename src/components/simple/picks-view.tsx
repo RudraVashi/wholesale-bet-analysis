@@ -6,7 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { SinceLastVisit } from "@/components/board/since-last-visit";
 import { AnswerCard } from "@/components/simple/answer-card";
 import { GamePicks } from "@/components/simple/game-picks";
-import { Heading, LabelKey, LookUpBox, Panel } from "@/components/simple/parts";
+import { Checking, Heading, LabelKey, LookUpBox, Panel } from "@/components/simple/parts";
 import { PickWords } from "@/components/simple/pick-row";
 import { UndoBar, type Undoable } from "@/components/ui/undo-bar";
 import { candidateSlipLeg } from "@/lib/client/candidates";
@@ -43,10 +43,12 @@ export function PicksView() {
   const games = useMemo(() => byGame(judged), [judged]);
   const hot = useMemo(() => tempting(judged, inEntry).slice(0, 3), [judged, inEntry]);
   const counts = tally(judged);
-  const evening = cheat.data?.pregame && eveningScore(cheat.data.pregame.record);
+  const evening = cheat.data?.pregame && eveningScore(cheat.data.pregame);
+  const good = counts.play + counts.check + counts.trio;
   const note = [
-    `${counts.play + counts.check + counts.trio + counts.skip} checked`,
-    counts.play + counts.check + counts.trio ? `${counts.play + counts.check + counts.trio} good` : null,
+    `${good + counts.number + counts.skip} checked`,
+    good ? `${good} good` : null,
+    counts.number ? `${counts.number} to check in the app` : null,
     counts.sit ? `${counts.sit} may not play` : null,
     counts.unsure ? `${counts.unsure} too early to judge` : null,
   ];
@@ -60,7 +62,7 @@ export function PicksView() {
   return (
     <div className="mx-auto grid max-w-[1120px] gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="space-y-6">
-        {ready ? <AnswerCard call={call} desk={desk} slip={slip} onFill={fill} /> : <Waiting />}
+        {ready ? <AnswerCard call={call} desk={desk} slip={slip} onFill={fill} /> : <Checking />}
         <Welcome />
         <SinceLastVisit now={now} plain />
         {ready && games.length ? (
@@ -126,7 +128,7 @@ function Welcome() {
         <li>The desk reads what sportsbooks charge on each PrizePicks pick and works out how often it should hit.</li>
         <li>
           It tells you which picks are worth playing and which to skip. Early in the day it&apos;s nearly all skips. Good ones mostly turn up in the last hour and a
-          half before games, when the desk checks every 10 minutes by itself.
+          half before games, when the desk checks every 10 minutes by itself. Good picks, in the menu, lists them all.
         </li>
         <li>When something is worth it, put it on your slip here, then enter the same picks in the PrizePicks app yourself.</li>
       </ol>
@@ -148,12 +150,3 @@ function Welcome() {
   );
 }
 
-function Waiting() {
-  return (
-    <Panel className="px-4 py-5 sm:px-6" role="status">
-      <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">Checking today&apos;s picks…</h1>
-      <p className="mt-1.5 text-[15px] text-[var(--fg-muted)]">Reading prices, lines and injury reports. This takes a few seconds.</p>
-      <div className="mt-5 h-2.5 w-full animate-pulse rounded-full bg-[var(--panel-3)]" />
-    </Panel>
-  );
-}

@@ -7,12 +7,14 @@ import {
   entryPayout,
   equityCurve,
   expectedProfit,
+  isSaved,
   gradableLegs,
   gradeGameBet,
   legGradeId,
   pickemOutcome,
   PUSH_NOTE,
   realizedProfit,
+  ridingOn,
   summarize,
   type LedgerBet,
   type LegResult,
@@ -147,6 +149,38 @@ describe("game-line combos", () => {
     assert.equal(patch.result, "won");
     assert.ok(patch.notes?.includes(PUSH_NOTE));
     assert.equal(gradeGameBet(combo({ result: "lost" }), results), null);
+  });
+});
+
+describe("money already on a game", () => {
+  const leg = (team: string, result: "open" | "hit" = "open") => ({
+    label: team,
+    fair: 0.57,
+    result,
+    prop: { league: "NBA", player: team, team, opponent: "ZZZ", stat: "Points", line: 10.5, side: "over" as const, startsAt: "2026-12-22T00:00:00Z" },
+  });
+  const bet = (id: string, stake: number, legs: ReturnType<typeof leg>[]): LedgerBet => ({ id, placedAt: "2026-12-21T22:00:00Z", kind: "pickem", venue: "prizepicks", label: id, stake, entryKey: "power-2", legs, result: "open" });
+  const gameOf = (p: { team: string | null }) => p.team ?? "?";
+
+  it("knows an entry that's saved from one that only shares a pick with it", () => {
+    const ref = (player: string, over: Partial<PropRef> = {}): PropRef => ({ league: "NBA", player, team: "AAA", opponent: "BBB", stat: "Points", line: 11.5, side: "under", startsAt: "2026-12-22T01:00:00.000Z", ...over });
+    const saved = { ...bet("a", 10, []), fromSlip: ["1", "2"], legs: [ref("Ann"), ref("Bea")].map((prop) => ({ label: "", fair: 0.6, result: "open" as const, prop })) };
+    // In any order, and however the team was known when it was added.
+    assert.equal(isSaved([saved], [ref("Bea", { team: null, opponent: null }), ref("Ann")]), true);
+    assert.equal(isSaved([saved], [ref("Ann"), ref("Cat")]), false);
+    assert.equal(isSaved([saved], [ref("Ann")]), false);
+    assert.equal(isSaved([saved], [ref("Ann"), ref("Bea"), ref("Cat")]), false);
+    assert.equal(isSaved([saved], [ref("Ann", { side: "over" }), ref("Bea")]), false);
+    assert.equal(isSaved([saved], [ref("Ann", { startsAt: "2026-12-24T01:00:00.000Z" }), ref("Bea")]), false);
+    assert.equal(isSaved([saved], []), false);
+    assert.equal(isSaved([{ ...saved, fromSlip: undefined }], [ref("Ann"), ref("Bea")]), false);
+  });
+
+  it("counts open bets that share a game once each, and nothing that's settled", () => {
+    const bets = [bet("a", 10, [leg("AAA"), leg("BBB")]), bet("b", 5, [leg("BBB"), leg("CCC")]), bet("c", 7, [leg("CCC"), leg("DDD")]), bet("d", 20, [leg("AAA", "hit"), leg("BBB", "hit")])];
+    assert.equal(ridingOn(bets, new Set(["AAA", "BBB"]), FALLBACK_PAYOUTS, gameOf), 15);
+    assert.equal(ridingOn(bets, new Set(["ZZZ"]), FALLBACK_PAYOUTS, gameOf), 0);
+    assert.equal(ridingOn([], new Set(["AAA"]), FALLBACK_PAYOUTS, gameOf), 0);
   });
 });
 

@@ -2,13 +2,15 @@
 
 import { Check, ChevronDown, Plus } from "lucide-react";
 import Link from "next/link";
+import { TopMark } from "@/components/good/marks";
 import { ChanceMeter, VerdictChip } from "@/components/simple/verdict";
 import { Button } from "@/components/ui/button";
+import { Details } from "@/components/ui/details";
 import { candidateSlipLeg } from "@/lib/client/candidates";
 import { MAX_LEGS, type useSlip } from "@/lib/client/desk";
 import { countedOf, type PickCandidate } from "@/lib/pick";
-import { monthDay } from "@/lib/format";
-import { didWords, inEntryWords, isGood, oneWayWords, plainStat, pressWord, pricedBy, recentWords, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
+import { monthDay, timeOfDay, unbroken } from "@/lib/format";
+import { didWords, gameWords, inEntryWords, isGood, oneWayWords, plainStat, pressWord, pricedBy, recentWords, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
 import type { PayoutEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -40,7 +42,7 @@ export function AddToSlip({ judged: { c, verdict }, slip, inEntry }: { judged: J
   const good = isGood(verdict) || inEntry != null;
   return (
     <Button variant={good ? "default" : "secondary"} className="h-10" disabled={full} onClick={() => slip.add(leg)}>
-      <Plus size={16} aria-hidden /> {full ? `Your slip is full (${MAX_LEGS})` : good ? "Add to my slip" : "Add it anyway"}
+      <Plus size={16} aria-hidden /> {full ? `Your slip is full (${MAX_LEGS})` : good || verdict === "number" ? "Add to my slip" : "Add it anyway"}
     </Button>
   );
 }
@@ -52,6 +54,8 @@ export function PickRow({
   slip,
   inEntry,
   unnamed,
+  top,
+  where,
   open,
 }: {
   judged: Judged;
@@ -61,6 +65,10 @@ export function PickRow({
   inEntry?: PayoutEntry;
   /** The player's name is already above the list. */
   unnamed?: boolean;
+  /** It's the pick of the day. */
+  top?: boolean;
+  /** Say which game, where the list isn't already one game's. */
+  where?: boolean;
   open?: boolean;
 }) {
   const { c, verdict } = judged;
@@ -68,21 +76,31 @@ export function PickRow({
   // In the entry the picks count together, so one a little short by itself isn't held to the bar.
   const need = inEntry && countedOf(c) < bars.trio ? undefined : bars.trio;
   return (
-    <details className="group/pick border-t border-[var(--grid)]" open={open}>
-      <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 px-4 py-3.5 hover:bg-[var(--panel-2)] sm:grid-cols-[minmax(0,1fr)_minmax(150px,230px)_172px] sm:gap-x-5 [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0">
-          {unnamed ? null : <span className="block truncate text-[16px] font-medium leading-snug text-[var(--fg)]">{c.player}</span>}
-          <PickWords pick={c} className={cn("block leading-snug text-[var(--fg-muted)]", unnamed ? "text-[16px]" : "text-[15px]")} />
-          <Did pick={c} className="mt-0.5 block" />
-        </span>
-        <span className="flex items-center justify-end gap-2 sm:order-3 sm:justify-between">
-          <VerdictChip verdict={inEntry ? (c.adjusted === false ? "play" : "check") : verdict} word={inEntry ? "In today's entry" : undefined} />
-          <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/pick:rotate-180" aria-hidden />
-        </span>
-        {rated ? <ChanceMeter p={countedOf(c)} need={need} className="col-span-2 sm:order-2 sm:col-span-1" /> : <span className="hidden sm:order-2 sm:block" />}
-      </summary>
+    <Details
+      className="group/pick border-t border-[var(--grid)]"
+      open={open}
+      summary={
+        // On a phone the game and the last games get the full width, under the label.
+        <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3.5 hover:bg-[var(--panel-2)] sm:grid-cols-[minmax(0,1fr)_minmax(150px,230px)_172px] sm:gap-x-5 lg:max-xl:grid-cols-[minmax(0,1fr)_180px_172px] [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0">
+            {top ? <TopMark className="mb-0.5" /> : null}
+            {unnamed ? null : <span className="block text-[16px] font-medium leading-snug text-[var(--fg)]">{c.player}</span>}
+            <PickWords pick={c} className={cn("block leading-snug text-[var(--fg-muted)]", unnamed ? "text-[16px]" : "text-[15px]")} />
+          </span>
+          <span className="flex items-center justify-end gap-2 sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:justify-between">
+            <VerdictChip verdict={inEntry ? (c.adjusted === false ? "play" : "check") : verdict} word={inEntry ? "In today's entry" : undefined} />
+            <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/pick:rotate-180" aria-hidden />
+          </span>
+          <span className="col-span-2 space-y-0.5 sm:col-span-1 sm:col-start-1 sm:row-start-2">
+            {where ? <span className="block text-[13px] leading-snug text-[var(--fg-dim)]">{unbroken(gameWords(c))}</span> : null}
+            <Did pick={c} className="block" />
+          </span>
+          {rated ? <ChanceMeter p={countedOf(c)} need={need} className="col-span-2 mt-2 sm:col-span-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0" /> : null}
+        </summary>
+      }
+    >
       <PickDetail judged={judged} bars={bars} slip={slip} inEntry={inEntry} />
-    </details>
+    </Details>
   );
 }
 
@@ -137,6 +155,7 @@ function PickDetail({ judged, bars, slip, inEntry }: { judged: Judged; bars: Bar
     ]);
   if (c.injury?.note) facts.push(["Injury news", `${c.injury.note} (ESPN)`]);
   if (verdict !== "started") facts.push(["Priced by", pricedBy(c)]);
+  if (verdict !== "started" && c.lineAsOf) facts.push(["PrizePicks", `Had this number at ${timeOfDay(c.lineAsOf)}`]);
   const notes = [oneWayWords(c), tieWords(c)].filter((n) => n != null);
   return (
     <div className="space-y-3.5 px-4 pb-4 pt-0.5 text-[15px] leading-relaxed">

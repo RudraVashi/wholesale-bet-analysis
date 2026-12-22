@@ -2,15 +2,28 @@ import { NextRequest, NextResponse } from "next/server";
 import { EXTRA_LEAGUES } from "@/lib/extra-books";
 import { normalizeLeague, refreshBoard } from "@/lib/server/board";
 import { extraBooksConfigured } from "@/lib/server/extra-books";
+import { judgeSaved } from "@/lib/server/judge";
 import { isSameOrigin } from "@/lib/server/same-origin";
 import { savedBoard, withBooks } from "@/lib/server/saved-board";
 import { loadSlot } from "@/lib/server/slots";
+import type { BoardPayload } from "@/lib/types";
 
 /** GET reads the local cache only and never spends credits. */
 export async function GET(req: NextRequest) {
   const league = normalizeLeague(req.nextUrl.searchParams.get("league"));
   if (!league) return NextResponse.json({ error: { code: "bad_league", message: "Unsupported league" } }, { status: 400 });
   return NextResponse.json(await withBooks(await savedBoard(league)));
+}
+
+/**
+ * A league's saved lines after a load, with the load's own word on how it went. What the new lines are
+ * worth is kept with their numbers while the two belong together (see lib/readings); if that fails the
+ * load still stands.
+ */
+async function afterLoad(league: string, load: Pick<BoardPayload, "usage" | "fromCache" | "note" | "error">) {
+  if (!load.fromCache && !load.error) await judgeSaved(Date.now()).catch(() => null);
+  const { usage, fromCache, note, error } = load;
+  return NextResponse.json(await withBooks({ ...(await savedBoard(league)), usage, fromCache, note, error }));
 }
 
 /**
@@ -34,11 +47,10 @@ export async function POST(req: NextRequest) {
   const force = body.force === true;
 
   if (body.action === "slot" || body.action === "slot-more") {
-    const base = await savedBoard(league);
     if (!extraBooksConfigured() || !EXTRA_LEAGUES.has(league)) {
       return NextResponse.json(
         await withBooks({
-          ...base,
+          ...(await savedBoard(league)),
           error: {
             code: "no_prices",
             message: `No extra book prices ${league} props, so its lines would load without a fair price. Nothing was spent.`,
@@ -48,20 +60,9 @@ export async function POST(req: NextRequest) {
     }
     const startsAt = typeof body.startsAt === "string" ? body.startsAt : "";
     const res = await loadSlot(league, startsAt, body.action === "slot-more" ? "more" : "load", { reserve, force });
-    return NextResponse.json(
-      await withBooks({
-        ...base,
-        slots: res.slots,
-        usage: res.usage,
-        fromCache: Boolean(res.error),
-        note: res.note,
-        error: res.error,
-      }),
-    );
+    return afterLoad(league, { ...res, fromCache: Boolean(res.error) });
   }
 
   const action = body.action === "more" ? "more" : "reload";
-  const board = await refreshBoard(league, action, { reserve, force });
-  const { slots, pages } = await savedBoard(league);
-  return NextResponse.json(await withBooks({ ...board, slots, pages }));
+  return afterLoad(league, await refreshBoard(league, action, { reserve, force }));
 }

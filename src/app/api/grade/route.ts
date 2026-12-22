@@ -9,8 +9,9 @@ const Pick = z.object({
   id: z.string().max(400),
   league: z.string().max(20),
   player: z.string().max(80),
-  team: z.string().max(10).nullable(),
-  opponent: z.string().max(10).nullable(),
+  // In tennis these are the two players.
+  team: z.string().max(80).nullable(),
+  opponent: z.string().max(80).nullable(),
   stat: z.string().max(60),
   line: z.number().finite(),
   side: z.enum(["over", "under"]),

@@ -19,9 +19,10 @@ export function usableFor(at: number, startsAt: number | null): number {
 }
 
 /**
- * True while a number PrizePicks was last seen with at `seenAt` is taken as still up: at least an hour,
- * longer than a price. In the last four hours before a game it changes about 9 in 100 of them an hour
- * (690 lines watched Dec 10 to 16, 2026), and unlike a price you see the number again in the app.
+ * True while a number PrizePicks was last seen with at `seenAt` may still be up: at least an hour, longer
+ * than a price. In the last hours before a game it changes about one in five of them an hour (235 pairs of
+ * sightings, Dec 10 to 17, 2026), and unlike a price you see the number again in the app. One that only
+ * looks good since it was read is another matter: see numberHolds in lib/pick.
  */
 export function stillUp(seenAt: string | null | undefined, startsAt: string | null, now: number): boolean {
   const at = Date.parse(seenAt ?? "");
@@ -29,6 +30,24 @@ export function stillUp(seenAt: string | null | undefined, startsAt: string | nu
   const start = Date.parse(startsAt ?? "");
   return now - at <= Math.max(HOUR, usableFor(at, Number.isFinite(start) ? start : null));
 }
+
+/**
+ * How long a good number can be counted on. PrizePicks takes those down far sooner than the rest: of 477
+ * worth 55 in 100 or more (185 NBA games, Oct 20 to Nov 30, 2026), a third were gone within 10 minutes and
+ * half within 20, against 6 and 9 in 100 of all its lines.
+ */
+const JUST_SEEN_MS = 15 * MIN;
+
+/** True when PrizePicks was seen with a number in the last 15 minutes: taken as the one in the app. */
+export function justSeen(seenAt: string | null | undefined, now: number): boolean {
+  return now - Date.parse(seenAt ?? "") <= JUST_SEEN_MS;
+}
+
+/** The free list is read every 10 minutes and can itself be 20 behind. */
+const LISTED_MS = 30 * MIN;
+
+/** True when a number may still be the one the free list has: as recent as that list gets. */
+export const seenOnList = (seenAt: string | null | undefined, now: number): boolean => now - Date.parse(seenAt ?? "") <= LISTED_MS;
 
 /** A game's start time and the time now: what a price's age is judged against. */
 export interface FreshAt {

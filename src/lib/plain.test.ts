@@ -12,11 +12,13 @@ import {
   callWords,
   entryTitle,
   gameBetWords,
+  gameWords,
   inEntryWords,
   inHundred,
   judge,
   judgeAll,
   lookAgain,
+  marginFor,
   needInHundred,
   often,
   overTime,
@@ -29,6 +31,8 @@ import {
   didWords,
   eveningScore,
   eveningWords,
+  holdBack,
+  isGood,
   lately,
   oneWayWords,
   recentWords,
@@ -76,7 +80,7 @@ function cand(player: string, counted: number, over: Partial<PickCandidate> = {}
     fair: counted,
     counted,
     basis: "books",
-    books: ["fanduel", "draftkings"],
+    books: ["fanduel", "draftkings", "caesars", "betmgm"],
     pricesAsOf: FRESH,
     lineAsOf: FRESH,
     source: "board",
@@ -164,8 +168,12 @@ describe("plain words: chances", () => {
   it("takes its bars from the payout table", () => {
     assert.equal(bars.need, 0.57735);
     assert.ok(Math.abs(bars.play - 0.58735) < 1e-9);
-    // Three picks right at the 3-pick bar return exactly the 2% asked for at 6×.
-    assert.ok(Math.abs(6 * bars.trio ** 3 - 1.02) < 1e-9);
+    // Three picks right at the 3-pick bar still about break even at 6× when each is a point worse than it looks.
+    assert.ok(Math.abs(6 * bars.trio ** 3 - (1 + marginFor(3, 0.02))) < 1e-9, `${bars.trio}`);
+    assert.ok(6 * (bars.trio - 0.01) ** 3 > 0.998, `${bars.trio}`);
+    // A bigger margin in Settings is asked for instead.
+    assert.equal(marginFor(3, 0.1), 0.1);
+    assert.ok(marginFor(6, 0.02) > marginFor(2, 0.02));
     assert.equal(needInHundred(bars.trio), 56);
     // No 3-pick in the table: the 2-pick's bar is the only one.
     const pairs = { ...FALLBACK_PAYOUTS, entries: FALLBACK_PAYOUTS.entries.filter((e) => e.picks === 2) };
@@ -182,9 +190,10 @@ describe("plain words: verdicts", () => {
     assert.equal(of(cand("Ann", 0.6, { adjusted: null })), "check");
     // Short of what a 2-pick needs, but enough for a 3-pick, whatever PrizePicks may pay on it.
     assert.equal(of(cand("Ann", 0.58)), "trio");
-    assert.equal(of(cand("Ann", 0.555)), "trio");
-    assert.equal(of(cand("Ann", 0.555, { adjusted: true })), "trio");
-    assert.equal(of(cand("Ann", 0.553)), "skip");
+    assert.equal(of(cand("Ann", 0.561)), "trio");
+    assert.equal(of(cand("Ann", 0.561, { adjusted: true })), "trio");
+    // It would break even, but that's within what these prices are off by.
+    assert.equal(of(cand("Ann", 0.557)), "skip");
     assert.equal(of(cand("Ann", 0.53)), "skip");
     // The market's chance alone never earns a verdict.
     assert.equal(of(cand("Ann", 0.51, { fair: 0.62 })), "skip");
@@ -193,7 +202,9 @@ describe("plain words: verdicts", () => {
   it("won't judge what it can't, and says why", () => {
     const one = judge(cand("Ann", 0.7, { books: ["fanduel"] }), bars, NOW);
     assert.equal(one.verdict, "unsure");
-    assert.match(whyVerdict(one, bars), /Only one sportsbook/);
+    assert.match(whyVerdict(one, bars), /^Too few sportsbooks/);
+    // Three agree, and that has gone wrong too often.
+    assert.equal(judge(cand("Ann", 0.7, { books: ["fanduel", "draftkings", "caesars"] }), bars, NOW).reason, "one_book");
     const old = judge(cand("Ann", 0.7, { pricesAsOf: "2026-12-16T09:00:00Z" }), bars, NOW);
     assert.equal(old.verdict, "unsure");
     assert.match(whyVerdict(old, bars), /too old/);
@@ -214,9 +225,9 @@ describe("plain words: verdicts", () => {
     assert.match(said(0.511), /about 51 times in 100, a coin flip\. Even in a 3-pick it needs 56, so over time it loses money\.$/);
     assert.match(said(0.553), /about 55 times in 100\. Even in a 3-pick it needs 56/);
     assert.match(said(0.511, { adjusted: true }), /PrizePicks may also pay less/);
-    assert.match(said(0.555), /about 56 times in 100\. That's good enough in a 3-pick if the other two are as good, but not in a 2-pick, where it needs 58\.$/);
+    assert.match(said(0.561), /about 56 times in 100\. That's good enough in a 3-pick if the other two are as good, but not in a 2-pick, where it needs 58\.$/);
     assert.match(said(0.581), /in a 2-pick it only breaks even\.$/);
-    assert.match(said(0.555, { adjusted: true }), /PrizePicks may pay less than normal on it, so check the payout/);
+    assert.match(said(0.561, { adjusted: true }), /PrizePicks may pay less than normal on it, so check the payout/);
     assert.match(said(0.6, { adjusted: null }), /can't see what PrizePicks pays/);
   });
 
@@ -291,7 +302,31 @@ describe("plain words: the night's list", () => {
     const games = byGame(list);
     assert.deepEqual(games.map((g) => g.title), ["DET vs PHX", "AAA vs BBB"]);
     assert.deepEqual(games[0]!.picks.map((j) => j.c.player), ["Bea", "Ann", "Cat"]);
-    assert.deepEqual(tally(list), { play: 2, check: 0, trio: 0, skip: 1, sit: 1, unsure: 0, started: 0 });
+    assert.deepEqual(tally(list), { play: 2, check: 0, trio: 0, number: 0, skip: 1, sit: 1, unsure: 0, started: 0 });
+  });
+
+  it("keeps a game together when only some of its players' teams are known, or none", () => {
+    const game = (id: string, teams: [string, string] | null) => ({ team: null, opponent: null, game: { id, teams } });
+    const at = (c: PickCandidate) => ({ ...c, gameKey: gameKey(c.team, c.opponent, c.startsAt, c.player, c.game) });
+    const list = judgeAll(
+      [
+        at(cand("Ann", 0.51, { team: "PHX", opponent: "DET" })),
+        at(cand("Bea", 0.52, game("g1", ["DET", "PHX"]))),
+        at(cand("Dee", 0.51, game("g2", null))),
+        at(cand("Cat", 0.52, game("g2", null))),
+        at(cand("Eve", 0.51, game("g3", null))),
+        at(cand("Fay", 0.51, { team: null, opponent: null })),
+      ],
+      bars,
+      NOW,
+    );
+    assert.deepEqual(byGame(list).map((g) => [g.title, g.picks.map((j) => j.c.player)]), [
+      ["Cat's game", ["Cat", "Dee"]],
+      ["DET vs PHX", ["Bea", "Ann"]],
+      ["Eve", ["Eve"]],
+      ["Fay", ["Fay"]],
+    ]);
+    assert.match(gameWords(list.find((j) => j.c.player === "Bea")!.c), /^DET vs PHX, /);
   });
 
   it("points out picks that are hot lately but not good enough", () => {
@@ -329,8 +364,8 @@ describe("plain words: tonight's answer", () => {
     assert.equal(title, "Nothing worth betting right now");
     assert.match(why, /^4 picks checked\. The closest hits about 51 times in 100, and even in a 3-pick it needs about 56/);
     // Hours before the games, finding nothing isn't the last word.
-    assert.match(callWords(call, bars, true).title, /early/);
-    assert.match(callWords(call, bars, true).why, /so far\./);
+    assert.match(callWords(call, bars, { early: true }).title, /early/);
+    assert.match(callWords(call, bars, { early: true }).why, /so far\./);
   });
 
   it("counts a line once, however many sides of it there are", () => {
@@ -356,7 +391,9 @@ describe("plain words: tonight's answer", () => {
     assert.equal(call.kind, "check");
     assert.equal(call.entry!.entry.picks, 3);
     assert.equal(call.normal, 6);
-    assert.ok(Math.abs(call.needs! - 1.02 / 0.56 ** 3) < 1e-9);
+    // What they'd still have to pay with each of them a point worse than it looks.
+    assert.equal(call.needs, worthAt(call.entry!.result!.pAll, marginFor(3, 0.02)));
+    assert.equal(atLeast(call.needs!), "6×");
     const { title, why } = callWords(call, bars);
     assert.match(title, /three picks/);
     assert.match(why, /^These three are good enough at PrizePicks' normal 6×/);
@@ -372,8 +409,8 @@ describe("plain words: tonight's answer", () => {
     // A third pick that's a coin flip adds a miss and nothing else.
     assert.deepEqual(names(call), ["Ann", "Bea"]);
     assert.equal(call.normal, 3);
-    // What two picks like these call for, plus the 2% margin.
-    assert.ok(Math.abs(call.needs! - 1.02 / (0.64 * 0.63)) < 1e-9);
+    // What two picks like these call for, plus their own error.
+    assert.equal(call.needs, worthAt(call.entry!.result!.pAll, marginFor(2, 0.02)));
     assert.match(callWords(call, bars).why, /^These two .* normal 3×/);
   });
 
@@ -388,9 +425,10 @@ describe("plain words: tonight's answer", () => {
     assert.equal(at(0.57, 6), 3);
     assert.equal(at(0.62, 6), 3);
     // Good enough for a 6-pick and nothing smaller.
-    assert.equal(at(0.5535, 6), 6);
-    assert.equal(at(0.5535, 4), 0);
-    assert.equal(at(0.545, 6), 0);
+    assert.equal(at(0.5575, 6), 6);
+    assert.equal(at(0.5575, 4), 0);
+    // It would make money at what it says, but not with every pick a point worse.
+    assert.equal(at(0.5535, 6), 0);
   });
 
   it("says so when there's one good pick and nothing to go with it", () => {
@@ -428,9 +466,65 @@ describe("plain words: tonight's answer", () => {
   });
 });
 
+describe("plain words: numbers PrizePicks may have changed", () => {
+  const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+
+  it("says to look in the app at a pick that turned good after its number was read", () => {
+    const turned = judge(cand("Ann", 0.6, { lineAsOf: ago(50), was: 0.5 }), bars, NOW);
+    assert.equal(turned.verdict, "number");
+    const why = whyVerdict(turned, bars);
+    assert.match(why, /^The sportsbooks' prices moved after the desk last saw PrizePicks' number at 11:10 AM, so PrizePicks has probably changed it too\. Look in the app: if it still says 11\.5, this hits about 60 times in 100/);
+    assert.match(why, /it needs 56 in a 3-pick or 58 in a 2-pick\. If it's another number, leave it\.$/);
+    // Good back then too, but hours ago.
+    const old = judge(cand("Ann", 0.56, { lineAsOf: ago(200), was: 0.56 }), bars, NOW);
+    assert.equal(old.verdict, "number");
+    assert.match(whyVerdict(old, bars), /^The desk last saw PrizePicks' number at 8:40 AM, so it may have changed since\. .* needs 56 in a 3-pick\. If/);
+    // Not a reason to look when it wouldn't be good anyway, and no reason to play someone hurt.
+    assert.equal(judge(cand("Ann", 0.52, { lineAsOf: ago(50), was: 0.5 }), bars, NOW).verdict, "skip");
+    assert.equal(judge(cand("Ann", 0.6, { lineAsOf: ago(50), was: 0.5, injury: hurt("questionable") }), bars, NOW).verdict, "sit");
+    assert.equal(isGood("number"), false);
+    const order = judgeAll([cand("Cat", 0.51), cand("Ann", 0.7, { lineAsOf: ago(50), was: 0.5 }), cand("Bea", 0.56)], bars, NOW);
+    assert.deepEqual(order.map((j) => j.verdict), ["trio", "number", "skip"]);
+  });
+
+  it("builds an entry on numbers just seen before any other, and says when it can't", () => {
+    const good = [cand("Ann", 0.6), cand("Bea", 0.6)];
+    const older = [cand("Cat", 0.66, { lineAsOf: ago(40), was: 0.66 }), cand("Dee", 0.65, { lineAsOf: ago(45), was: 0.65 })];
+    const now = tonightCall([...older, ...good], OPTS);
+    assert.deepEqual([now.entry!.legs.map((l) => l.c.player).sort(), now.old, now.recheck], [["Ann", "Bea"], false, false]);
+    assert.equal(now.numbersAt, FRESH);
+
+    const then = tonightCall(older, OPTS);
+    assert.deepEqual([then.kind, then.old, then.recheck, then.numbersAt], ["play", true, true, ago(45)]);
+    const { title, why } = callWords(then, bars);
+    assert.equal(title, "Worth playing, if the app still shows these numbers");
+    assert.match(why, /last saw PrizePicks' numbers on them at 11:15 AM, so check each one in the app\. If one has changed, skip the entry\.$/);
+    const odd = callWords(tonightCall(older.map((c) => ({ ...c, adjusted: true })), OPTS), bars);
+    assert.match(odd.title, /if the numbers and the payout are right/);
+    assert.match(odd.why, /if a number has changed, skip the entry, and look at the payout/);
+  });
+
+  it("waits with an entry while the desk can still read its numbers again", () => {
+    const picks = [cand("Ann", 0.62), cand("Bea", 0.61)];
+    // The check before games is stricter: these were read at its last look.
+    const call = tonightCall(picks, { ...OPTS, settled: (c) => c.player === "Ann" });
+    assert.deepEqual([call.kind, call.recheck, call.old], ["play", true, false]);
+    assert.equal(holdBack(call, { confirms: null }), call);
+    assert.equal(holdBack(call, undefined), call);
+    const held = holdBack(call, { confirms: "any" });
+    assert.deepEqual([held.kind, held.entry, held.held], ["hold", null, 2]);
+    const { title, why } = callWords(held, bars, { nextLookAt: "2026-12-16T22:40:00Z" });
+    assert.equal(title, "Checking PrizePicks' numbers first");
+    assert.match(why, /^The desk may have two picks worth playing together, but it last saw .* at 11:55 AM, .* next check, around 4:40 PM, and shows the entry if they still hold\.$/);
+    // Nothing to wait for when every number is settled.
+    const settled = tonightCall(picks, { ...OPTS, settled: () => true });
+    assert.equal(holdBack(settled, { confirms: "any" }), settled);
+  });
+});
+
 describe("plain words: where a chance comes from", () => {
   it("names the books, or says it's only the cheat sheet", () => {
-    assert.equal(pricedBy(cand("Ann", 0.52)), "2 sportsbooks, 11:55 AM");
+    assert.equal(pricedBy(cand("Ann", 0.52)), "4 sportsbooks, 11:55 AM");
     assert.equal(pricedBy(cand("Ann", 0.52, { books: ["fanduel"], pricesAsOf: null })), "1 sportsbook");
     assert.match(pricedBy(cand("Ann", 0.52, { basis: "sheet" })), /^Only the free cheat sheet, 11:55 AM\. It runs high/);
   });
@@ -471,18 +565,33 @@ describe("plain words: where a chance comes from", () => {
 });
 
 describe("plain words: the check before games", () => {
-  const record: PregameStatus["record"] = { nights: 0, entries: 0, scored: 0, hit: 0, picks: { graded: 0, hits: 0, expected: 0 } };
+  const record: PregameStatus["record"] = { since: null, nights: 0, entries: 0, scored: 0, hit: 0, chances: [], picks: { graded: 0, hits: 0, expected: 0 }, close: null };
   // Games at 6 PM Central, so it looks from 4:30.
-  const waiting: PregameStatus = { off: null, cap: 3, left: 50, active: false, opensAt: "2026-12-16T22:30:00Z", firstGame: TIP, nextLookAt: "2026-12-16T22:30:00Z", today: null, record };
+  const waiting: PregameStatus = {
+    off: null,
+    cap: 3,
+    left: 50,
+    active: false,
+    opensAt: "2026-12-16T22:30:00Z",
+    firstGame: TIP,
+    nextLookAt: "2026-12-16T22:30:00Z",
+    confirms: null,
+    board: null,
+    today: null,
+    before: null,
+    record,
+    older: null,
+  };
   const at = (time: string) => Date.parse(`2026-12-16T${time}:00Z`);
   const looked = (time: string, over: Partial<NonNullable<PregameStatus["today"]>> = {}): PregameStatus => ({
     ...waiting,
     active: true,
-    today: { looks: 3, lookedAt: `2026-12-16T${time}:00Z`, checked: 240, spent: 1, pages: [], entry: null, ...over },
+    today: { looks: 3, lookedAt: `2026-12-16T${time}:00Z`, checked: 240, spent: 1, pages: [], picks: [], sure: [], entry: null, reread: null, ...over },
   });
 
   it("says when it starts, and that nothing yet isn't the last word", () => {
-    assert.equal(eveningWords(waiting, NOW, false), "From Wed 4:30 PM the desk checks by itself every 10 minutes until the games start. Look again after that.");
+    assert.equal(eveningWords(waiting, NOW, false), "From 4:30 PM today the desk checks by itself every 10 minutes until the games start. Look again after that.");
+    assert.match(eveningWords(waiting, NOW - 24 * 3600_000, false)!, /^From Wed 4:30 PM the desk/);
     assert.equal(stillEarly(waiting, NOW), true);
     assert.equal(stillEarly(waiting, at("22:31")), false);
   });
@@ -498,6 +607,21 @@ describe("plain words: the check before games", () => {
     const gone = looked("23:10", { entry: { at: "2026-12-16T22:41:00Z", entry: "power-3" } });
     assert.match(eveningWords(gone, at("23:15"), false)!, /The 3-pick it found at 4:41 PM isn't worth it anymore/);
     assert.doesNotMatch(eveningWords(gone, at("23:15"), true)!, /anymore/);
+    // Old news a couple of hours later.
+    assert.doesNotMatch(eveningWords(gone, at("23:15") + 2 * 3600_000, false)!, /anymore/);
+  });
+
+  it("says when PrizePicks had changed the numbers it was about to show", () => {
+    const entry = { at: "2026-12-16T22:41:00Z", entry: "power-3" };
+    const said = (asked: number, stood: number, over = {}) => eveningWords(looked("23:10", { reread: { at: "2026-12-16T23:10:00Z", asked, stood }, ...over }), at("23:15"), false)!;
+    assert.match(said(3, 1), /At 5:10 PM it looked like there were picks worth playing, but PrizePicks had changed 2 of its 3 numbers, so the desk left them out\.$/);
+    assert.match(said(2, 0), /PrizePicks had changed its numbers, so/);
+    assert.match(said(1, 0), /PrizePicks had changed its number, so/);
+    assert.doesNotMatch(said(3, 3), /changed/);
+    // An entry found since is the later news, and one still up needs no words.
+    assert.match(said(3, 1, { entry: { ...entry, at: "2026-12-16T23:12:00Z" } }), /isn't worth it anymore/);
+    assert.match(said(3, 1, { entry }), /had changed 2 of its 3/);
+    assert.doesNotMatch(eveningWords(looked("23:10", { entry, reread: { at: "2026-12-16T23:10:00Z", asked: 3, stood: 1 } }), at("23:15"), true)!, /changed|anymore/);
   });
 
   it("says nothing when it's off or no games are left", () => {
@@ -508,10 +632,12 @@ describe("plain words: the check before games", () => {
   });
 
   it("keeps score of what it found, against what the chances said", () => {
-    assert.equal(eveningScore(record), null);
+    assert.equal(eveningScore({ record, older: null }), null);
     const some = { ...record, picks: { graded: 12, hits: 8, expected: 6.9 } };
-    assert.equal(eveningScore(some), "Good picks from the check before games: 8 of 12 hit, and their chances said about 7. That's too few to prove anything yet.");
-    assert.doesNotMatch(eveningScore({ ...record, picks: { graded: 80, hits: 46, expected: 46.2 } })!, /too few/);
+    assert.equal(eveningScore({ record: some, older: null }), "Good picks from the check before games: 8 of 12 hit, and their chances said about 7. That's too few to prove anything yet.");
+    assert.doesNotMatch(eveningScore({ record: { ...record, picks: { graded: 80, hits: 46, expected: 46.2 } }, older: null })!, /too few/);
+    // New rules start a new record, and the old one is still told.
+    assert.equal(eveningScore({ record, older: some }), "The desk got stricter about what counts as good, so this starts over. Before that, 8 of 12 hit, and their chances said about 7.");
   });
 });
 
@@ -521,7 +647,7 @@ describe("plain words: the slip", () => {
     return evaluateEntry(new Array(e.picks).fill(p), pays == null ? e : { ...e, payouts: [{ hits: e.picks, multiplier: pays }] });
   };
   const call = (over: Partial<SlipFacts>) =>
-    slipCall({ picks: 2, stage: "before", fix: null, oneTeam: false, entry: entry("power-2", 0.5), shown: null, odd: 0, alts: false, minEv: 0.02, ...over });
+    slipCall({ picks: 2, stage: "before", fix: null, oneTeam: false, entry: entry("power-2", 0.5), shown: null, odd: 0, alts: false, changed: 0, minEv: 0.02, ...over });
 
   it("says play, break even or don't at the normal payout", () => {
     assert.equal(call({ entry: entry("power-2", 0.6) }).verdict, "play"); // +8%
@@ -549,6 +675,18 @@ describe("plain words: the slip", () => {
     const no = call({ entry: entry("power-2", 0.62, 2.3), shown: 2.3, odd: 2 });
     assert.equal(no.title, "Skip it: 2.3× isn't enough");
     assert.match(no.why, /pay 2\.7× or more/);
+  });
+
+  it("only holds if the numbers do, once PrizePicks has probably changed one", () => {
+    const play = call({ entry: entry("power-2", 0.6), changed: 1 });
+    assert.deepEqual([play.verdict, play.title], ["play", "Worth playing, if the numbers still match"]);
+    assert.match(play.why, /But PrizePicks has probably changed one of these numbers since the desk last saw it, so look at each in the app first\.$/);
+    const pays = call({ entry: entry("power-2", 0.62), odd: 1, changed: 2 });
+    assert.deepEqual([pays.verdict, pays.title], ["check", "Check the numbers and the payout first"]);
+    assert.match(pays.why, /^PrizePicks has probably changed 2 of these numbers since the desk last saw them\./);
+    assert.equal(call({ entry: entry("power-2", 0.62, 3), shown: 3, odd: 2, changed: 1 }).title, "Worth playing at 3×, if the numbers still match");
+    // One that loses anyway isn't saved by its numbers.
+    assert.equal(call({ entry: entry("power-2", 0.52), changed: 1 }).title, "Don't play this one");
   });
 
   it("puts what has to be fixed before whether it pays", () => {

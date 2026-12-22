@@ -4,6 +4,7 @@ import {
   BookA,
   Calculator,
   ChevronDown,
+  CircleCheck,
   Cloud,
   CloudOff,
   Compass,
@@ -51,6 +52,7 @@ interface Menu {
   more: NavItem[];
 }
 
+const GOOD: NavItem = { href: "/good-picks", label: "Good picks", Icon: CircleCheck };
 const PLAYERS: NavItem = { href: "/players", label: "Players", Icon: UserSearch };
 const ALTS: NavItem = { href: "/alts", label: "Goblins & demons", Icon: Ghost };
 const SETTINGS: NavItem = { href: "/settings", label: "Settings", Icon: Settings };
@@ -59,6 +61,7 @@ const MENUS: Record<View, Menu> = {
   simple: {
     main: [
       { href: "/", label: "Picks", Icon: ListChecks },
+      GOOD,
       { href: "/slip", label: "My slip", Icon: Ticket },
       { href: "/games", label: "Games", Icon: Swords },
       { href: "/ledger", label: "Results", Icon: Trophy },
@@ -74,6 +77,7 @@ const MENUS: Record<View, Menu> = {
   analysis: {
     main: [
       { href: "/", label: "Board", Icon: LayoutList },
+      GOOD,
       { href: "/games", label: "Game lines", short: "Games", Icon: Swords },
       { href: "/slip", label: "Slip", Icon: Ticket },
       { href: "/ledger", label: "Ledger", Icon: NotebookText },
@@ -192,8 +196,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       href={item.href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "h-9 items-center whitespace-nowrap rounded-lg px-2.5 text-[14px] transition-colors",
-                        i < main.length ? "inline-flex" : "hidden lg:inline-flex",
+                        "h-9 items-center whitespace-nowrap rounded-lg px-2 text-[14px] transition-colors lg:px-2.5",
+                        i < main.length ? "inline-flex" : "hidden min-[1180px]:inline-flex",
                         active ? "bg-[var(--panel-3)] text-[var(--fg)]" : "text-[var(--fg-muted)] hover:text-[var(--fg)]",
                       )}
                     >
@@ -208,7 +212,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     onClick={toggleMore}
                     aria-expanded={moreOpen}
                     className={cn(
-                      "inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-[14px] transition-colors hover:text-[var(--fg)]",
+                      "inline-flex h-9 items-center gap-1 rounded-lg px-2 text-[14px] transition-colors hover:text-[var(--fg)] lg:px-2.5",
                       moreOpen || more.some((m) => isActive(m.href, pathname)) ? "text-[var(--fg)]" : "text-[var(--fg-muted)]",
                     )}
                   >
@@ -216,7 +220,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   </button>
                   {moreOpen ? (
                     <div className="absolute right-0 top-11 hidden w-60 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-1.5 shadow-2xl md:block">
-                      <div className="lg:hidden">
+                      <div className="min-[1180px]:hidden">
                         <MoreList items={wide} pathname={pathname} />
                       </div>
                       <MoreList items={more} pathname={pathname} />
@@ -272,7 +276,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
               className="fixed inset-x-0 bottom-0 z-50 border-t border-[var(--border)] bg-[var(--bg)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
               aria-label="Tabs"
             >
-              <div className="grid grid-cols-5">
+              {/* Widths follow the words, so six fit on the narrowest phone. */}
+              <div className="flex px-1">
                 {main.map(({ href, label, short, Icon }) => {
                   const active = isActive(href, pathname);
                   return (
@@ -280,7 +285,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       key={href}
                       href={href}
                       aria-current={active ? "page" : undefined}
-                      className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[12px]", active ? "text-[var(--fg)]" : "text-[var(--fg-dim)]")}
+                      className={cn("relative flex h-16 flex-auto flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-[12px]", active ? "text-[var(--fg)]" : "text-[var(--fg-dim)]")}
                     >
                       <Icon size={22} aria-hidden className={active ? "text-[var(--accent)]" : undefined} />
                       {short ?? label}
@@ -293,7 +298,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   onClick={toggleMore}
                   aria-expanded={moreOpen}
                   className={cn(
-                    "flex h-16 flex-col items-center justify-center gap-1 text-[12px]",
+                    "flex h-16 flex-auto flex-col items-center justify-center gap-1 px-1 text-[12px]",
                     moreOpen || rest.some((m) => isActive(m.href, pathname)) ? "text-[var(--fg)]" : "text-[var(--fg-dim)]",
                   )}
                 >

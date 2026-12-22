@@ -18,7 +18,7 @@ import { describeRho, type LegPair, type Relation } from "@/lib/correlation";
 import { PRIORS_INFO } from "@/lib/correlation-priors";
 import { pct, signedPct, startTime } from "@/lib/format";
 import { byPairValue, findPairs, priceIdea, usesAdjusted, type PairIdea } from "@/lib/pairs";
-import { countedOf, usableCandidates, type ScoredPick } from "@/lib/pick";
+import { countedOf, matchup, usableCandidates, type ScoredPick } from "@/lib/pick";
 import { RESEARCH_LEAGUES } from "@/lib/research";
 
 /** The best pairs get their own box scores (free, from ESPN); the rest use the league-wide values. */
@@ -279,7 +279,7 @@ function PairsTable({ rows, stack, loading, onAdd }: { rows: Row[]; stack: boole
                   </div>
                 ) : null}
                 <div className="text-[12px] text-[var(--fg-dim)]">
-                  {idea.a.league} · {idea.a.team ?? "?"} vs {idea.a.opponent ?? "?"} · {startTime(idea.a.startsAt)}
+                  {idea.a.league} · {matchup(idea.a)} · {startTime(idea.a.startsAt)}
                 </div>
               </td>
               <td className="min-w-[200px]">

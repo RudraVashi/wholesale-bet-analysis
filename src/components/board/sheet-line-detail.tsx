@@ -7,6 +7,7 @@ import { UNUSED_WHY } from "@/lib/cheat-sheet";
 import { ago, ageSeconds, clock, pct } from "@/lib/format";
 import { noisePoints } from "@/lib/pricing/trust";
 import { bookLabel } from "@/lib/types";
+import { onlyOnBoard } from "@/lib/full-board";
 
 /** One line from the free cheat sheet: what sportsbooks price it at, or only the sheet, for lines the paid sources haven't loaded. */
 export function SheetLineDetail({ line, now, canLoad }: { line: BoardLine; now: number; canLoad: boolean }) {
@@ -35,7 +36,11 @@ export function SheetLineDetail({ line, now, canLoad }: { line: BoardLine; now: 
       />
       <div className="space-y-1.5 rounded-lg bg-[var(--panel-2)] p-3 text-[13px]">
         <div className="text-[13px] text-[var(--fg-muted)]">
-          {books ? "Line from the free cheat sheet, priced by sportsbooks (no credits)" : "From the free cheat sheet (no credits)"}
+          {onlyOnBoard(r)
+            ? "Line from PrizePicks' whole board, priced by sportsbooks (no credits)"
+            : books
+              ? "Line from the free cheat sheet, priced by sportsbooks (no credits)"
+              : "From the free cheat sheet (no credits)"}
         </div>
         {r.fair != null ? (
           <div className="num text-[16px]">

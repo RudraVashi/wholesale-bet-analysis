@@ -28,16 +28,29 @@ export function Heading({ children, note, className }: { children: React.ReactNo
   );
 }
 
+/** Until saved lines, prices and the injury report are in. */
+export function Checking({ className }: { className?: string }) {
+  return (
+    <Panel className={cn("px-4 py-5 sm:px-6", className)} role="status">
+      <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">Checking today&apos;s picks…</h1>
+      <p className="mt-1.5 text-[15px] text-[var(--fg-muted)]">Reading prices, lines and injury reports. This takes a few seconds.</p>
+      <div className="mt-5 h-2.5 w-full animate-pulse rounded-full bg-[var(--panel-3)]" />
+    </Panel>
+  );
+}
+
 /** When the prices are from, said as old when they are, and the free way to get newer ones. */
-export function PricesAsOf({ desk, className }: { desk: Pick<ReturnType<typeof useDeskLines>, "pricesAsOf" | "now" | "checking" | "checkAgain" | "readingBooks" | "ready">; className?: string }) {
+export function PricesAsOf({ desk, className }: { desk: Pick<ReturnType<typeof useDeskLines>, "pricesAsOf" | "now" | "checking" | "checkAgain" | "readingBooks" | "ready" | "cheat">; className?: string }) {
   const { pricesAsOf, now } = desk;
+  const board = desk.cheat.data?.pregame?.board;
   const age = now && pricesAsOf ? ageSeconds(pricesAsOf, now) : null;
   const old = age != null && lineFreshness(age) === "stale";
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--fg-dim)]", className)}>
       <span>
         {pricesAsOf ? `Prices from ${timeOfDay(pricesAsOf)}${old ? `, ${ago(age)}: check again before you play anything` : ""}` : desk.ready ? "The desk can't reach its prices right now" : "Getting the latest prices…"}
-        {desk.readingBooks ? ". Reading more sportsbooks now; this page updates by itself" : ""}
+        {board ? `. All ${board.lines.toLocaleString()} normal PrizePicks lines from ${timeOfDay(board.at)}` : ""}
+        {desk.readingBooks ? ". Reading newer ones now; this page updates by itself" : ""}
       </span>
       <Button variant="ghost" size="sm" className="-ml-2 h-9 px-2 text-[13px]" disabled={desk.checking || !desk.ready} onClick={() => void desk.checkAgain()}>
         <RefreshCw size={14} className={desk.checking ? "animate-spin" : undefined} aria-hidden /> Check again (free)

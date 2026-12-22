@@ -5,7 +5,8 @@ import { recentGames } from "@/lib/server/espn";
 const Ask = z.object({
   league: z.string().max(20),
   player: z.string().trim().min(1).max(80),
-  team: z.string().max(10).nullable(),
+  // In tennis it's the player.
+  team: z.string().max(80).nullable(),
   stat: z.string().min(1).max(60),
   startsAt: z.string().max(40).nullable(),
 });

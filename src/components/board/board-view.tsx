@@ -65,13 +65,14 @@ import {
   until,
   utcDate,
 } from "@/lib/format";
-import { cheatIndex, propKey } from "@/lib/pick";
+import { cheatIndex, matchup, propKey } from "@/lib/pick";
 import { sizeStake } from "@/lib/pricing/ev";
 import { entryKey, entryLabel } from "@/lib/pricing/pickem";
 import { priceRow, uniqueOpportunities, type Opportunity, type PricedRow } from "@/lib/pricing/price-row";
 import type { BoardPayload, Side } from "@/lib/types";
 import { bookLabel, tradesProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { onlyOnBoard } from "@/lib/full-board";
 
 const LEAGUE_KEY = "desk.league.v1";
 const GROUP_KEY = "desk.board.grouped.v1";
@@ -100,6 +101,9 @@ const newer = (at: string | null | undefined, have: string | null | undefined) =
 /** Unique per line across sources (a moved goblin line can share its projection id). */
 const lineId = (p: BoardLine) => `${p.source}:${p.row.id}:${p.row.line}`;
 
+/** Lines drawn before the rest are asked for, in each game and in one long list. The whole board is several hundred, and a phone feels every one. */
+const FIRST = { game: 8, list: 60 };
+
 const PAGE_TITLE =
   "The paid board page: 100 rows the API picks (in practice one game at a time, mostly goblins and demons) with live prices from FanDuel, BetRivers, Novig, Kalshi and Polymarket. It's the only source of straight bets.";
 
@@ -124,6 +128,8 @@ export function BoardView() {
   const [showUnpriced, setShowUnpriced] = useState(false);
   const [game, setGame] = useState("all");
   const [expanded, setExpanded] = useState<string | null>(null);
+  /** The games, and the long list, asked for in full. */
+  const [inFull, setInFull] = useState<ReadonlySet<string>>(new Set());
   const [lastPaid, setLastPaid] = useState<PaidAction | null>(null);
   const now = useNow(15_000);
 
@@ -189,7 +195,7 @@ export function BoardView() {
     [payload, settings, payouts, now],
   );
 
-  // Three sources, one line per prop: the paid page, lines loaded by game time or before games, the free sheet.
+  // Three sources, one line per prop: the paid page, lines loaded by game time or before games, the free sheet with PrizePicks' whole board.
   const allLines = useMemo(() => {
     const page: BoardLine[] = priced.map((p) => ({ ...p, source: "compare" }));
     const loaded: BoardLine[] = [...(payload?.slots ?? []), ...(payload?.pages ?? [])]
@@ -249,12 +255,24 @@ export function BoardView() {
   );
   const chipViews = views.filter((v) => !(hideStarted && v.game.started) || v.game.key === game);
   const selectedView = game === "all" ? null : (views.find((v) => v.game.key === game) ?? null);
-  const sections: { view: GameView | null; rows: BoardLine[] }[] =
+  const sections = (
     game === "all" && grouped
-      ? views
-          .map((v) => ({ view: v, rows: pickemRows.filter((p) => gameOf.get(lineId(p)) === v.game.key) }))
-          .filter((s) => s.rows.length > 0)
-      : [{ view: null, rows: pickemRows }];
+      ? views.map((v) => ({ key: v.game.key, view: v as GameView | null, rows: pickemRows.filter((p) => gameOf.get(lineId(p)) === v.game.key) })).filter((s) => s.rows.length > 0)
+      : [{ key: `list|${game}`, view: null, rows: pickemRows }]
+  ).map((s) => {
+    const first = s.view && !query.trim() ? FIRST.game : FIRST.list;
+    // Not for the sake of two or three.
+    const more = inFull.has(s.key) || s.rows.length <= first + 3 ? 0 : s.rows.length - first;
+    return { ...s, rows: more ? s.rows.slice(0, first) : s.rows, more };
+  });
+  // A game's heading gives its start, so its rows needn't: without the column the table fits a laptop.
+  const showStart = game === "all" && !grouped;
+  const columns = showStart ? 12 : 11;
+  const showRest = (s: (typeof sections)[number]) => (
+    <Button variant="ghost" size="sm" className="h-10 md:h-8" onClick={() => setInFull((x) => new Set(x).add(s.key))}>
+      Show {s.more} more{s.view ? ` in ${s.view.game.label}` : ""}
+    </Button>
+  );
 
   const hiddenInGame = selectedView ? selectedView.game.lines.length - pickemRows.length : 0;
   const noRows =
@@ -336,6 +354,7 @@ export function BoardView() {
     .sort()
     .pop();
   const sheetAge = now ? ageSeconds(sheetBuilt, now) : null;
+  const wholeBoard = cheat.data?.pregame?.board ?? null;
 
   const leagues = useMemo(() => {
     const fromCoverage = (status?.coverage ?? [])
@@ -417,6 +436,7 @@ export function BoardView() {
         : reloadCost;
 
   const sheetOnly = (p: BoardLine) => p.sheet != null && p.sheet.row.basis !== "books";
+  const fromBoard = (p: BoardLine) => p.sheet != null && onlyOnBoard(p.sheet.row);
 
   /** Where a line's price came from, for the Basis column. */
   function basis(p: BoardLine): string {
@@ -431,7 +451,9 @@ export function BoardView() {
     if (!p.fair) return undefined;
     const from =
       p.source === "sheet"
-        ? "The line is from the free cheat sheet (top props only, no credits)."
+        ? fromBoard(p)
+          ? "The line is from PrizePicks' whole board, which the desk reads without credits as games get close."
+          : "The line is from the free cheat sheet (top props only, no credits)."
         : p.source === "slot"
           ? "The line was loaded from PrizePicks and is priced by the extra books."
           : "The line is from the paid page.";
@@ -487,7 +509,7 @@ export function BoardView() {
                 {p.moved ? <span className="ml-1.5 text-[12px] text-[var(--fg-dim)]">was {p.moved.from}</span> : null}
               </span>
               <span className="block text-[12px] text-[var(--fg-dim)]">
-                {p.row.team ?? "?"} vs {p.row.opponent ?? "?"} · {p.started ? "Started" : startTime(p.row.startsAt)}
+                {matchup(p.row)} · {p.started ? "Started" : startTime(p.row.startsAt)}
               </span>
             </span>
             <span className="shrink-0 text-right">
@@ -511,7 +533,7 @@ export function BoardView() {
             {p.row.tier !== "standard" ? <Badge tone="default">{p.row.tier}</Badge> : null}
             {isAdjusted(p) ? <span className="text-[13px] text-[var(--fg-dim)]">Adj. payout</span> : null}
             {p.source !== "compare" ? (
-              <Badge tone="outline">{p.source === "slot" ? "loaded" : sheetOnly(p) && p.fair ? "sheet price only" : "free sheet"}</Badge>
+              <Badge tone="outline">{p.source === "slot" ? "loaded" : sheetOnly(p) && p.fair ? "sheet price only" : fromBoard(p) ? "whole board" : "free sheet"}</Badge>
             ) : null}
             <StatusPill state={lineFreshness(seen)} label={`Line ${seen != null ? ago(seen) : "age unknown"}`} title={clock(p.row.observedAt)} />
           </div>
@@ -562,16 +584,18 @@ export function BoardView() {
       <Fragment key={id}>
         <tr className="cursor-pointer" onClick={() => setExpanded(open ? null : id)}>
           <td className="w-6 text-[var(--fg-dim)]">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
-          <td className="whitespace-nowrap text-[var(--fg-muted)]">
-            {p.started ? <Badge tone="outline">Started</Badge> : startTime(p.row.startsAt)}
-          </td>
+          {showStart ? (
+            <td className="whitespace-nowrap text-[var(--fg-muted)]">
+              {p.started ? <Badge tone="outline">Started</Badge> : startTime(p.row.startsAt)}
+            </td>
+          ) : null}
           <td className="whitespace-nowrap">
             <div>
               {p.row.player}
               {sitPill(p, "ml-1.5")}
             </div>
             <div className="text-[12px] text-[var(--fg-dim)]">
-              {p.row.team ?? "?"} vs {p.row.opponent ?? "?"}
+              {matchup(p.row)}
             </div>
           </td>
           <td className="whitespace-nowrap">{p.row.stat}</td>
@@ -643,7 +667,7 @@ export function BoardView() {
         </tr>
         {open ? (
           <tr>
-            <td colSpan={12} className="p-0">
+            <td colSpan={columns} className="p-0">
               {detail(p)}
             </td>
           </tr>
@@ -709,6 +733,13 @@ export function BoardView() {
             state={lineFreshness(sheetAge)}
             label={`Free sheet ${ago(sheetAge)}`}
             title={`The free cheat sheet was built ${clock(sheetBuilt)}. It refreshes about every 10 minutes and lists top props only.`}
+          />
+        ) : null}
+        {wholeBoard ? (
+          <StatusPill
+            state={lineFreshness(ageSeconds(wholeBoard.at, now))}
+            label={`Whole board ${ago(ageSeconds(wholeBoard.at, now))}`}
+            title={`${wholeBoard.lines.toLocaleString()} normal PrizePicks lines, read ${clock(wholeBoard.at)} without credits. It leaves out whole numbers, goblins and demons.`}
           />
         ) : null}
         {health?.nextUpdateAt ? (
@@ -989,9 +1020,10 @@ export function BoardView() {
           {/* Phone: one card per line */}
           <ul className="divide-y divide-[var(--grid)] md:hidden">
             {sections.map((s) => (
-              <Fragment key={s.view?.game.key ?? "all"}>
+              <Fragment key={s.key}>
                 {s.view ? <li className="bg-[var(--panel-2)]">{gameHeader(s.view)}</li> : null}
                 {s.rows.map(card)}
+                {s.more ? <li className="px-1 py-1">{showRest(s)}</li> : null}
               </Fragment>
             ))}
             {pickemRows.length === 0 ? <li className="p-6 text-[14px] text-[var(--fg-dim)]">{noRows}</li> : null}
@@ -1000,7 +1032,7 @@ export function BoardView() {
             <thead>
               <tr>
                 <th aria-label="Expand" />
-                <th>Start</th>
+                {showStart ? <th>Start</th> : null}
                 <th>Player</th>
                 <th>Stat</th>
                 <th className="r">Line</th>
@@ -1027,20 +1059,27 @@ export function BoardView() {
             </thead>
             <tbody>
               {sections.map((s) => (
-                <Fragment key={s.view?.game.key ?? "all"}>
+                <Fragment key={s.key}>
                   {s.view ? (
                     <tr>
-                      <td colSpan={12} className="bg-[var(--panel-2)] p-0">
+                      <td colSpan={columns} className="bg-[var(--panel-2)] p-0">
                         {gameHeader(s.view)}
                       </td>
                     </tr>
                   ) : null}
                   {s.rows.map(tableRow)}
+                  {s.more ? (
+                    <tr>
+                      <td colSpan={columns} className="px-1 py-1">
+                        {showRest(s)}
+                      </td>
+                    </tr>
+                  ) : null}
                 </Fragment>
               ))}
               {pickemRows.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="p-6 text-[var(--fg-dim)]">
+                  <td colSpan={columns} className="p-6 text-[var(--fg-dim)]">
                     {noRows}
                   </td>
                 </tr>

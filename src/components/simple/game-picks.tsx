@@ -2,6 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { PickRow } from "@/components/simple/pick-row";
+import { Details } from "@/components/ui/details";
 import type { useSlip } from "@/lib/client/desk";
 import { startTime } from "@/lib/format";
 import { countedOf } from "@/lib/pick";
@@ -31,44 +32,55 @@ export function GamePicks({
   const unsure = game.picks.filter((j) => j.verdict === "unsure");
   const stands = (j: Judged) => isGood(j.verdict) || inEntry.has(j.c.key);
   const good = judged.filter(stands).length;
-  const top = judged.filter((j, i) => stands(j) || (i < SHOWN && j.verdict === "skip"));
+  const look = judged.filter((j) => j.verdict === "number" && !stands(j)).length;
+  const top = judged.filter((j, i) => stands(j) || j.verdict === "number" || (i < SHOWN && j.verdict === "skip"));
   const rest = judged.filter((j) => !top.includes(j));
   const played = judged.filter((j) => inEntry.has(j.c.key)).length;
   const closest = judged.find((j) => j.verdict === "skip");
   const said = [
     played ? `${played} in today's entry` : null,
     good - played > 0 ? `${good - played} ${played ? "more " : ""}good` : null,
-    good === 0 && closest ? `closest ${inHundred(countedOf(closest.c), bars.trio)} in 100` : null,
-    judged.length === 0 ? "Too early to judge" : good === 0 && !closest ? "Nothing to play" : null,
+    look ? `${look} to check in the app` : null,
+    good + look === 0 && closest ? `closest ${inHundred(countedOf(closest.c), bars.trio)} in 100` : null,
+    judged.length === 0 ? "Too early to judge" : good + look === 0 && !closest ? "Nothing to play" : null,
   ].filter(Boolean);
   const row = (j: Judged) => <PickRow key={j.c.propKey} judged={j} bars={bars} slip={slip} inEntry={inEntry.get(j.c.key)} />;
   return (
-    <details className="group/game rounded-xl bg-[var(--panel)]" open={open ?? good > 0}>
-      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3.5 hover:bg-[var(--panel-2)] [&::-webkit-details-marker]:hidden">
-        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <span className="text-[16px] font-medium text-[var(--fg)]">{game.title}</span>
-          <span className="text-[13px] text-[var(--fg-dim)]">
-            {sportName(game.league)}, {startTime(game.startsAt)}
+    <Details
+      className="group/game rounded-xl bg-[var(--panel)]"
+      open={open ?? good > 0}
+      summary={
+        <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3.5 hover:bg-[var(--panel-2)] [&::-webkit-details-marker]:hidden">
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <span className="text-[16px] font-medium text-[var(--fg)]">{game.title}</span>
+            <span className="text-[13px] text-[var(--fg-dim)]">
+              {sportName(game.league)}, {startTime(game.startsAt)}
+            </span>
           </span>
-        </span>
-        <span className={cn("text-right text-[14px]", good ? "font-medium text-[var(--fg)]" : "text-[var(--fg-muted)]")}>{said.join(", ")}</span>
-        <ChevronDown size={18} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/game:rotate-180" aria-hidden />
-      </summary>
+          <span className={cn("text-right text-[14px]", good ? "font-medium text-[var(--fg)]" : "text-[var(--fg-muted)]")}>{said.join(", ")}</span>
+          <ChevronDown size={18} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/game:rotate-180" aria-hidden />
+        </summary>
+      }
+    >
       {top.map(row)}
       {rest.length ? (
-        <details className="group/rest border-t border-[var(--grid)]">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 px-4 text-[14px] text-[var(--fg-muted)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)] [&::-webkit-details-marker]:hidden">
-            {rest.length} more to leave alone
-            <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/rest:rotate-180" aria-hidden />
-          </summary>
+        <Details
+          className="group/rest border-t border-[var(--grid)]"
+          summary={
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 px-4 text-[14px] text-[var(--fg-muted)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)] [&::-webkit-details-marker]:hidden">
+              {rest.length} more to leave alone
+              <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/rest:rotate-180" aria-hidden />
+            </summary>
+          }
+        >
           {rest.map(row)}
-        </details>
+        </Details>
       ) : null}
       {unsure.length ? (
         <div className="border-t border-[var(--grid)] px-4 py-3.5">
           <p className="text-[14px] text-[var(--fg-muted)]">
-            {judged.length ? `${unsure.length} more the desk can't judge yet` : `${unsure.length} pick${unsure.length === 1 ? "" : "s"} the desk can't judge yet`}: not enough sportsbooks have a
-            fresh price on {unsure.length === 1 ? "it" : "them"}. Don&apos;t guess; look again closer to the game.
+            {judged.length ? `${unsure.length} more the desk can't judge yet` : `${unsure.length} pick${unsure.length === 1 ? "" : "s"} the desk can't judge yet`}: only one
+            sportsbook has {unsure.length === 1 ? "it" : "them"}, or what the desk last saw is too old. Don&apos;t guess; look again closer to the game.
           </p>
           <ul className="mt-2 grid gap-x-6 gap-y-1 text-[14px] sm:grid-cols-2">
             {unsure.map(({ c }) => (
@@ -79,6 +91,6 @@ export function GamePicks({
           </ul>
         </div>
       ) : null}
-    </details>
+    </Details>
   );
 }
