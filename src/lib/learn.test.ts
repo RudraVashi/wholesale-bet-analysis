@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ExtraPrice, FinishedProp } from "@/lib/extra-books";
-import { closeAt, FIT_THROUGH, learnedSummary, lessonsOf, plainAhead, plainLesson, PLAIN_NEEDS, saneCloses, tuningOf, type Learned, type LearnedDay } from "@/lib/learn";
+import { closeAt, FIT_THROUGH, gamesIn, learnedSummary, lessonsOf, plainAhead, plainLesson, PLAIN_NEEDS, saneCloses, tuningOf, type Learned, type LearnedDay } from "@/lib/learn";
 import { moveChance, overAt, spreadFor } from "@/lib/pricing/move";
 import { fadeAt, fadeShipped, kept, leaning, SHEET_LEAN } from "@/lib/pricing/trust";
 import type { TrackLine, TrackObs } from "@/lib/track";
@@ -89,6 +89,11 @@ function scored(wide: number, count: number): FinishedProp[] {
 }
 
 describe("learning from a day's games", () => {
+  it("counts a game once, whichever team is named first and however many starts it's listed with", () => {
+    const line = (team: string | null, opponent: string | null, startsAt = START) => ({ team, opponent, startsAt });
+    assert.equal(gamesIn([line("CLE", "NYK"), line("NYK", "CLE", "2026-12-17T00:10:00.000Z"), line("CLE", "NYK", "2026-12-17T00:10:00.000Z"), line("BKN", "POR")]), 2);
+  });
+
   it("widens a stat's spread when scores land further out than it said, and narrows it when closer", () => {
     const wide = tuningOf(learnedFrom(lessonsOf("NBA", DAY, 40, scored(1.5, 400), [], START))).spreads["NBA|points"]!;
     const narrow = tuningOf(learnedFrom(lessonsOf("NBA", DAY, 40, scored(0.65, 400), [], START))).spreads["NBA|points"]!;

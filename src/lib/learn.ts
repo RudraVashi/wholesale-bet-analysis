@@ -21,6 +21,9 @@ export const FIT_THROUGH = "2026-12-14";
 /** Leagues learned from: the ones with fitted spreads. */
 export const LEARN_LEAGUES = ["NBA", "NFL", "NHL"] as const;
 
+/** How many games a league's lines of one day are from. A game can be listed with two starts, minutes apart, so it goes by its teams, who meet once a day. */
+export const gamesIn = (lines: { team: string | null; opponent: string | null }[]): number => new Set(lines.map((l) => [l.team, l.opponent].sort().join("@"))).size;
+
 /** The standard 2-pick break-even: what counts as a line worth playing here. */
 const BAR = 1 / Math.sqrt(3);
 
