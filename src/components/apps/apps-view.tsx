@@ -102,7 +102,7 @@ export function SimpleApps() {
           <h2 className="text-[15px] font-medium text-[var(--fg)]">Why look at other apps?</h2>
           <p className="mt-1 text-[14px] leading-relaxed text-[var(--fg-muted)]">
             Each app sets its own numbers and pays its own way. On Underdog 2 picks pay 3.5 times your money, where PrizePicks pays 3, so a normal pick there has to hit
-            about {normal} times in 100, {needInHundred(desk.bars.play) - normal} fewer than in a PrizePicks 2-pick. On Sleeper every pick shows its own multiplier. The
+            about {normal} times in 100, {needInHundred(desk.bars.need) - normal} fewer than in a PrizePicks 2-pick. On Sleeper every pick shows its own multiplier. The
             desk holds them all against the same sportsbook prices.
           </p>
           <p className="mt-2 text-[14px] leading-relaxed text-[var(--fg-muted)]">
