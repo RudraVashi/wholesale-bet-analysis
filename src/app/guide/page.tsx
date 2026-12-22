@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChanceMeter, VerdictChip } from "@/components/simple/verdict";
-import { needInHundred, VERDICT_MEANS, type Verdict } from "@/lib/plain";
+import { barsFrom, needInHundred, VERDICT_MEANS, type Verdict } from "@/lib/plain";
+import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
+import { DEFAULT_SETTINGS } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "How it works" };
 
 /** What one pick of a standard 2-pick Power needs to break even, and of a 3-pick to come out a little ahead. */
-const NEED = 1 / Math.sqrt(3);
-const TRIO = Math.cbrt(1.02 / 6);
+const { need: NEED, trio: TRIO } = barsFrom(FALLBACK_PAYOUTS, DEFAULT_SETTINGS.minEdge, DEFAULT_SETTINGS.minEv);
 
 /** A page or button by the name it has in the view you're in. */
 function Say({ simple, analysis }: { simple: React.ReactNode; analysis: React.ReactNode }) {
@@ -50,15 +51,16 @@ const STEPS: [string, React.ReactNode][] = [
       <Say
         simple={
           <>
-            Open <To href="/">Picks</To>. The answer is at the top. From an hour and a half before the games the desk checks by itself every 10 minutes, since
-            that&apos;s when good picks mostly turn up. If it still says nothing&apos;s worth betting by then, you&apos;re done for the night.
+            Open <To href="/">Picks</To>. The answer is at the top, and <To href="/good-picks">Good picks</To> lists every good one of the day. From an hour and
+            a half before the games the desk checks by itself every 10 minutes, and goes through nearly everything PrizePicks has up. If it still says
+            nothing&apos;s worth betting by then, you&apos;re done for the night.
           </>
         }
         analysis={
           <>
-            Open the <To href="/">Board</To>. Pick of the Day is at the top, and it says so when nothing is good enough. From an hour and a half before the
-            games the desk checks by itself every 10 minutes and loads more lines where prices have moved; if there&apos;s still nothing, you&apos;re done for the
-            night.
+            Open the <To href="/">Board</To>. Pick of the Day is at the top, and it says so when nothing is good enough. <To href="/good-picks">Good picks</To> has
+            every line that clears a 3-pick&apos;s bar, in every sport. From an hour and a half before the games the desk checks by itself every 10 minutes and
+            reads PrizePicks&apos; whole board; if there&apos;s still nothing, you&apos;re done for the night.
           </>
         }
       />
@@ -70,15 +72,15 @@ const STEPS: [string, React.ReactNode][] = [
       <To href="/slip">
         <Say simple="My slip" analysis="Slip" />
       </To>{" "}
-      tells you whether the whole entry is worth playing, how to enter it and how much to put on it. It also looks for hurt players and for numbers PrizePicks has
-      changed.
+      tells you whether the whole entry is worth playing, how to enter it and how much to put on it. It also looks for hurt players, for numbers PrizePicks has
+      changed, and for money you already have on the same games.
     </>,
   ],
   [
     "Enter them in the PrizePicks app yourself",
     <>
-      The desk can&apos;t place anything. Before you pay, check what the app says the entry pays. If it&apos;s less than your slip expects, type it in there and
-      the desk tells you if it&apos;s still enough.
+      The desk can&apos;t place anything. Before you pay, check each number: if the app has another one, that pick is off. Then check what the app says the entry
+      pays. If it&apos;s less than your slip expects, type it in there and the desk tells you if it&apos;s still enough.
     </>,
   ],
   [
@@ -96,7 +98,7 @@ const STEPS: [string, React.ReactNode][] = [
           </>
         }
       />{" "}
-      Scoring is free and covers the NBA, NFL and NHL.
+      Scoring is free and covers the NBA, NFL and NHL, and games won in tennis.
     </>,
   ],
 ];
@@ -109,20 +111,22 @@ const TRAPS: [string, string][] = [
   ],
   ["Goblins, because they look safe", "They hit more often, but they pay less. They're only worth it if the payout is high enough, and the desk tells you how high."],
   ["Playing because a game is on", "There's another one tomorrow, and waiting costs nothing."],
+  ["Several entries on the same games", "They win and lose together, so it's really one bigger bet. The desk counts them as one when it says how much to put on."],
   ["Betting more to win it back", "The next pick doesn't know what you lost. Decide the amount before you start, and stop there."],
 ];
 
 const PAGES: [string, string, string][] = [
   ["/", "Board", "Today's lines for one sport, priced by the books, with Pick of the Day and the best entry."],
+  ["/good-picks", "Good picks", "Every line that's good enough right now, in every sport, and how the earlier ones did."],
   ["/games", "Game lines", "Winners, spreads and totals from Kalshi and Polymarket, and a combo checker."],
   ["/slip", "Slip", "Price an entry, check it right before you play it, and see how it did."],
   ["/ledger", "Ledger", "Every bet you save: profit, expected profit, and whether you beat the closing price."],
   ["/alts", "Goblins & demons", "PrizePicks' easier and harder numbers, with how often each should hit."],
-  ["/track", "Track record", "Every line the desk priced, graded after the game: do its chances come true?"],
+  ["/track", "Track record", "Every line the desk priced, graded after the game: do its chances come true, and what has it tested?"],
   ["/players", "Players", "Anyone with a line up: every prop, both sides, and two seasons of history."],
   ["/pairs", "Same-game pairs", "Picks from one game that tend to hit together, and the payout that makes them worth it."],
   ["/esports", "Esports", "How CS2, Valorant and other esports lines move. No sportsbook prices these."],
-  ["/calc", "Calculators", "Odds, break-even and entry math."],
+  ["/calc", "Calculators", "Odds, break-even and entry math, and how far a budget can swing."],
   ["/glossary", "What the words mean", "Every betting word the desk uses, in plain words."],
   ["/settings", "Settings", "Budget, limits, pricing options, credits and backups."],
 ];
@@ -224,19 +228,29 @@ export default function GuidePage() {
       <Part title="How far to trust it">
         <p>
           A pick that hits 60 times in 100 still misses 40. Even a good 2-pick entry loses more nights than it wins: it comes out ahead because it pays 3 times your
-          money when it hits. So one night proves nothing. Judge it over months.
+          money when it hits. A 3-pick can miss ten times in a row with nothing wrong. So one night proves nothing. Judge it over months.
+        </p>
+        <p>
+          You don&apos;t have to take the desk&apos;s word for it. <B>Is the desk any good?</B> in{" "}
+          <Say simple={<To href="/ledger">Results</To>} analysis={<To href="/track">Track record</To>} /> says what its picks have proven so far and what they
+          haven&apos;t, and the desk asks for a little more than break-even, because its chances can be off by a point.
         </p>
         <p>
           Prices run 5 to 10 minutes behind, and injury news can break right up to the start, so check again just before you play. The desk knows NBA, NFL and NHL
           injuries. For other sports, look up the news yourself.
         </p>
         <p>
+          PrizePicks changes its numbers too, and the good ones go first: half are gone within 20 minutes. So before the desk shows you an entry it makes sure
+          they&apos;re still up, and a pick whose number it hasn&apos;t seen for 15 minutes is marked <B>Check the number</B>. It can still be a few minutes
+          behind: the number in the app is the one that counts.
+        </p>
+        <p>
           The last games it shows for a player are counted from the real box scores, in the NBA, NFL and NHL. They often point the other way from the
           sportsbooks&apos; price. Go by the price: it knows those games too, and who&apos;s hurt, who&apos;s playing less and who they&apos;re up against.
         </p>
         <p className="only-simple">
-          The check before games may use up to 3 of your 100 monthly PrizePicks credits a day to see more picks. Nothing else spends any unless you press a button
-          that says so. <To href="/settings#evening">Change it in Settings</To>.
+          The check before games may use up to 3 of your 100 monthly PrizePicks credits a day, for the picks and numbers it can&apos;t see for free. Nothing else
+          spends any unless you press a button that says so. <To href="/settings#evening">Change it in Settings</To>.
         </p>
         <p>
           This is research, not advice. If it stops being fun, take a break in <To href="/settings#limits">Settings</To>, or call or text <span className="whitespace-nowrap">1-800-GAMBLER</span> (free, 24/7).
@@ -262,6 +276,11 @@ export default function GuidePage() {
           line only the free cheat sheet prices keeps about a quarter of its lean, because its chances run high.
         </p>
         <p>
+          Early prices are rougher, so hours before a game a lean from one book counts for about a third less, and one that several share for a few percent less.
+          A pick takes <B>four books</B> to be called good (two in tennis): in 424 NBA games, the good-looking lines only one or two books priced hit 51 in 100.
+          And an entry has to clear break-even by a point for each pick, since that&apos;s how far off the chances can be.
+        </p>
+        <p>
           A player can have several numbers for one stat: a goblin, the normal line and a demon. The easier number is never rated less likely than the harder one:
           when two prices disagree about that, the desk keeps the one with more behind it. Polymarket&apos;s player props don&apos;t count at all, because almost
           nobody trades them.
@@ -271,8 +290,10 @@ export default function GuidePage() {
           and the line&apos;s details mark it too old.
         </p>
         <p>
-          Overnight the desk reads how the games finished and adjusts how it prices. <To href="/track">Track record</To> shows what it has learned and whether its
-          chances come true. The <To href="/ledger">Ledger</To> tracks whether prices moved your way before the game, which shows a good eye long before profit does.
+          Overnight the desk reads how the games finished, scores every line it priced and adjusts how it prices. <To href="/track">Track record</To> shows what it
+          has learned, whether its chances come true and every idea it has tested, the failed ones too. The <To href="/ledger">Ledger</To> tracks whether prices
+          moved your way before the game, which shows a good eye long before profit does. <To href="/calc">Calculators</To> shows how far a budget can swing even
+          when every chance is right.
         </p>
       </Part>
 
@@ -283,9 +304,10 @@ export default function GuidePage() {
           and game lines. No button on the Simple pages spends any.
         </p>
         <p>
-          One thing spends by itself: <To href="/settings#evening">the check before games</To>, up to 3 credits a day, or fewer if you say so in Settings.
-          Each loads 100 more lines of the stat where the sportsbooks&apos; prices have moved the most since they opened, because that&apos;s where PrizePicks&apos;
-          numbers get left behind.
+          One thing spends by itself: <To href="/settings#evening">the check before games</To>, up to 3 credits a day, or fewer if you say so in Settings. It
+          reads PrizePicks&apos; whole board without any, through the free OddsPapi key, but that leaves out whole numbers and a few stats. So one credit is kept
+          to read an entry&apos;s whole numbers again before it&apos;s shown, and costs nothing when PrizePicks has taken one down. The others each load 100 lines
+          the board didn&apos;t have, of the stat where the sportsbooks&apos; prices have moved the most.
         </p>
         <p>
           Credits buy rows, not games. The Board already lists every game on the free cheat sheet. To see more of one, pick it there and use{" "}
@@ -293,7 +315,8 @@ export default function GuidePage() {
           sends them in its own order, so one read can be nearly all one game&apos;s; <B>Next 100 · 1 cr</B> reads further.
         </p>
         <p>
-          Two optional free keys add six US sportsbooks and Pinnacle, the sharpest. They have monthly allowances of their own, which the desk paces for you.{" "}
+          Two optional free keys add six US sportsbooks, and Pinnacle (the sharpest) with PrizePicks&apos; own board. They have monthly allowances of their own,
+          which the desk paces for you.{" "}
           <B>+7 books</B> next to the prices shows when they were read, and <To href="/settings">Settings</To> what&apos;s left. Books copy each other, so seven that
           agree aren&apos;t seven opinions.
         </p>

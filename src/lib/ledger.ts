@@ -1,4 +1,5 @@
 import { entryWith, evaluateEntry, findEntry } from "@/lib/pricing/pickem";
+import { normName } from "@/lib/names";
 import { comboResult, gradeLeg, type GameLeague, type GameMarket, type GameResult, type LegOutcome, type LegPick } from "@/lib/gamelines";
 import type { PayoutTable, Side } from "@/lib/types";
 
@@ -69,7 +70,7 @@ export interface LedgerBet {
   /** Total returned, stake included. Overrides the computed payout when set. */
   payoutOverride?: number | null;
   notes?: string;
-  /** Slip leg ids this entry was logged from, so the slip knows it's already in the ledger. */
+  /** The slip legs' ids, on entries saved from the slip. */
   fromSlip?: string[];
 }
 
@@ -183,6 +184,22 @@ export function clv(bet: LedgerBet): { value: number; unit: "ev" | "pts" } | nul
   if (legs.length === 0) return null;
   const mean = legs.reduce((s, l) => s + (l.closingFair! - l.fair), 0) / legs.length;
   return { value: mean, unit: "pts" };
+}
+
+const pickOf = (p: PropRef) => [p.league.toUpperCase(), normName(p.player), normName(p.stat), p.line, p.side, p.startsAt?.slice(0, 10) ?? "?"].join("|");
+
+/** Whether these picks, all of them and no others, are an entry that's saved already. Sharing a pick with one doesn't make it the same entry. */
+export function isSaved(bets: LedgerBet[], picks: PropRef[]): boolean {
+  const same = (ps: (PropRef | undefined)[]) => ps.map((p) => (p ? pickOf(p) : "?")).sort().join("\n");
+  const mine = same(picks);
+  return picks.length > 0 && bets.some((b) => b.fromSlip != null && same((b.legs ?? []).map((l) => l.prop)) === mine);
+}
+
+/** Money on bets still open that share a game with these picks: they win and lose together, so they count as one bet. */
+export function ridingOn(bets: LedgerBet[], games: ReadonlySet<string>, payouts: PayoutTable, gameOf: (p: PropRef) => string): number {
+  return bets
+    .filter((b) => settledResult(b, payouts) === "open" && (b.legs ?? []).some((l) => l.prop && l.result === "open" && games.has(gameOf(l.prop))))
+    .reduce((s, b) => s + b.stake, 0);
 }
 
 export interface LedgerSummary {

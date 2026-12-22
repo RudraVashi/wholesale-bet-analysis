@@ -22,6 +22,7 @@ import {
   entryTitle,
   inEntryWords,
   judge,
+  marginFor,
   overTime,
   payWords,
   skipIf,
@@ -29,10 +30,10 @@ import {
   sportName,
   times,
   topPayout,
-  whyVerdict,
   wholeDollars,
-  worthAt,
+  whyVerdict,
   winWords,
+  worthAt,
   type Bars,
   type SlipVerdict,
 } from "@/lib/plain";
@@ -69,7 +70,8 @@ function answerOf({ legs, stage, settings, check, shown, atShown, selected, rank
     shown: asShown ? shown : null,
     odd,
     alts,
-    minEv: settings.minEv,
+    changed: check.flagged.filter((c) => c.findings.some((f) => f.kind === "old_line" && f.level === "look")).length,
+    minEv: marginFor(legs.length, settings.minEv),
   });
   return { call, entry, asShown, odd, alts };
 }
@@ -237,7 +239,7 @@ function Answer({
           {odd === 0 ? (
             <Row term="Pays">
               {payWords(entry.entry)}
-              {call.verdict === "play" ? ` ${skipIf(entry.entry, entry.pAll, settings.minEv)}` : ""}
+              {call.verdict === "play" ? ` ${skipIf(entry.entry, entry.pAll, marginFor(legs.length, settings.minEv))}` : ""}
             </Row>
           ) : null}
           <Row term="Chances">
@@ -248,7 +250,7 @@ function Answer({
             <Row term="Worth it?">{overTime(entry.expectedReturn)}</Row>
           ) : call.verdict === "check" ? (
             <Row term="Worth it?">
-              Only if the app shows {atLeast(worthAt(entry.pAll, settings.minEv))} or more for {legs.length === 2 ? "both" : `all ${legs.length}`} hitting
+              Only if the app shows {atLeast(worthAt(entry.pAll, marginFor(legs.length, settings.minEv)))} or more for {legs.length === 2 ? "both" : `all ${legs.length}`} hitting
               {alts ? "" : ` (normal is ${times(topPayout(entry.entry))})`}.
             </Row>
           ) : (
@@ -256,9 +258,11 @@ function Answer({
           )}
           {call.verdict === "play" ? (
             <Row term="How much">
-              {stake < 1
-                ? `Less than $1 on a ${money(settings.bankroll, 0)} budget, so it's hardly worth the trouble.`
-                : `${money(stake, 0)} or less, going by the ${money(settings.bankroll, 0)} budget in Settings.`}
+              {desk.riding > 0 && stake < 1
+                ? `You already have ${money(desk.riding, 0)} on these games, and that's enough on them.`
+                : stake < 1
+                  ? `Less than $1 on a ${money(settings.bankroll, 0)} budget, so it's hardly worth the trouble.`
+                  : `${money(stake, 0)} or less, going by the ${money(settings.bankroll, 0)} budget in Settings${desk.riding > 0 ? ` and the ${money(desk.riding, 0)} you already have on these games` : ""}.`}
             </Row>
           ) : null}
         </dl>

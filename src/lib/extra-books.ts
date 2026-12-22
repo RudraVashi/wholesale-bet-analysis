@@ -8,7 +8,7 @@ import { believable, fairAtLine, fairPoints, type FairEstimate } from "@/lib/pri
 import { usableFor } from "@/lib/pricing/fresh";
 import { spreadFor, type Spread, type SpreadTuning } from "@/lib/pricing/move";
 import { americanToDecimal, decimalToAmerican } from "@/lib/pricing/odds";
-import { countedOver, SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
+import { countedOver, kept, leaning, SHEET_SD, sheetAlt, sheetCounted, type Fades } from "@/lib/pricing/trust";
 import { normName } from "@/lib/pick";
 import { canonStatKey } from "@/lib/research";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
@@ -43,6 +43,9 @@ export interface ExtraProp {
   startsAt: string | null;
   /** The source's own id for the game, when it gives one. */
   game?: string | null;
+  /** The player's side and the other one, in the short codes PrizePicks uses, when the source says. */
+  team?: string | null;
+  opponent?: string | null;
   prices: ExtraPrice[];
 }
 
@@ -79,15 +82,15 @@ export const ODDSPAPI_TOURNAMENTS = [
   { league: "CFB", id: 27625, sport: "football" },
 ] as const satisfies readonly { league: string; id: number; sport: Sport }[];
 
-/** Leagues at least one extra book prices player props for. */
-export const EXTRA_LEAGUES: ReadonlySet<string> = new Set(
-  [...SGO_LEAGUES, ...ODDSPAPI_TOURNAMENTS].map((l) => l.league),
-);
+/** Leagues at least one extra book prices player props for. Tennis has its own reads (see lib/tennis). */
+export const EXTRA_LEAGUES: ReadonlySet<string> = new Set([...[...SGO_LEAGUES, ...ODDSPAPI_TOURNAMENTS].map((l) => l.league), "TENNIS"]);
 
 /** Books read from SportsGameOdds. Others it lists aren't US-legal or duplicate these. */
 export const SGO_BOOKS = ["draftkings", "fanduel", "caesars", "betmgm", "espnbet", "bovada"] as const;
 /** The book read from OddsPapi: one request per book, so the sharpest one. */
 export const ODDSPAPI_BOOK = "pinnacle";
+/** OddsPapi lists PrizePicks as a book too: one request reads its whole board (see lib/full-board). */
+export const ODDSPAPI_BOARD = "prizepicks";
 
 /** SportsGameOdds stat ids to PrizePicks stat names. */
 const SGO_STATS: Record<Sport, Record<string, string>> = {
@@ -206,6 +209,15 @@ const ODDSPAPI_PERIODS = new Set(["result", "fulltime+overtime"]);
 
 const SPORT_IDS: Record<number, Sport> = { 11: "basketball", 14: "football", 15: "hockey" };
 
+/** PrizePicks' name for the stat a listed market is about, in a league that plays that sport. */
+export const oddsPapiStat = (sport: Sport, market: { type: string; sport: number }): string | null =>
+  SPORT_IDS[market.sport] === sport ? (ODDSPAPI_STATS[sport][market.type] ?? null) : null;
+/** Every stat OddsPapi's markets are mapped to in a league, as canonical keys. */
+export const oddsPapiStats = (league: string): Set<string> => {
+  const sport = ODDSPAPI_TOURNAMENTS.find((t) => t.league === league.toUpperCase())?.sport;
+  return new Set(sport ? Object.values(ODDSPAPI_STATS[sport]).map(canonStatKey) : []);
+};
+
 const LEAGUE_SPORT = new Map<string, Sport>(SGO_LEAGUES.map((l) => [l.league, l.sport]));
 const STAT_NAMES = Object.fromEntries(
   Object.entries(SGO_STATS).map(([sport, names]) => [sport, new Map(Object.values(names).map((n) => [canonStatKey(n), n]))]),
@@ -276,10 +288,15 @@ interface SgoOdd {
   score?: number;
   byBookmaker?: Record<string, SgoBookOdds>;
 }
+interface SgoTeam {
+  teamID?: string;
+  names?: { short?: string };
+}
 interface SgoEvent {
   eventID?: string;
   status?: { startsAt?: string; started?: boolean; cancelled?: boolean; ended?: boolean };
-  players?: Record<string, { name?: string; firstName?: string; lastName?: string }>;
+  teams?: { home?: SgoTeam; away?: SgoTeam };
+  players?: Record<string, { name?: string; firstName?: string; lastName?: string; teamID?: string }>;
   results?: { game?: Record<string, { minutesPlayed?: number }> };
   odds?: Record<string, SgoOdd>;
 }
@@ -322,6 +339,18 @@ const priceAtOpen = (o: SgoBookOdds, u: SgoBookOdds, yesNo: boolean) =>
 const priceAtClose = (o: SgoBookOdds, u: SgoBookOdds, yesNo: boolean) =>
   twoWay({ odds: o.closeOdds, number: o.closeOverUnder }, { odds: u.closeOdds, number: u.closeOverUnder }, yesNo);
 
+/** Where SportsGameOdds' short code for a team isn't PrizePicks'. */
+const TEAM_CODES: Record<string, string> = { JAX: "JAC" };
+
+/** A player's side and the other one. Nothing when the event doesn't say. */
+function sidesIn(ev: SgoEvent, teamID: string | undefined): Pick<ExtraProp, "team" | "opponent"> {
+  const { home, away } = ev.teams ?? {};
+  const mine = teamID && home?.teamID === teamID ? home : teamID && away?.teamID === teamID ? away : null;
+  const code = (t: SgoTeam | undefined) => (t?.names?.short ? (TEAM_CODES[t.names.short] ?? t.names.short) : null);
+  const [team, opponent] = [code(mine ?? undefined), code(mine === home ? away : home)];
+  return mine && team && opponent ? { team, opponent } : {};
+}
+
 /** Every full-game player prop the desk maps in one event, with each book's price as `read` takes it, and where it opened. */
 function pairedProps(
   ev: SgoEvent,
@@ -358,6 +387,7 @@ function pairedProps(
         stat,
         startsAt: ev.status?.startsAt ?? null,
         game: ev.eventID ?? null,
+        ...sidesIn(ev, p?.teamID),
         prices: [],
         playerID: odd.playerID,
         score,
@@ -376,12 +406,13 @@ function pairedProps(
 export function sgoEventProps(raw: unknown, league: string, sport: Sport): ExtraProp[] {
   const ev = raw as SgoEvent;
   if (!ev || typeof ev !== "object" || ev.status?.cancelled || ev.status?.started || ev.status?.ended) return [];
-  return pairedProps(ev, league, sport, priceNow).map(({ league: l, player, stat, startsAt, game, prices }) => ({
+  return pairedProps(ev, league, sport, priceNow).map(({ league: l, player, stat, startsAt, game, team, opponent, prices }) => ({
     league: l,
     player,
     stat,
     startsAt,
     ...(game ? { game } : {}),
+    ...(team && opponent ? { team, opponent } : {}),
     prices,
   }));
 }
@@ -486,7 +517,7 @@ export function oddsPapiProps(raw: unknown, catalogue: OddsPapiCatalogue, book: 
         if (Number(marketId) > catalogue.maxId) newMarkets += 1;
         continue;
       }
-      const stat = SPORT_IDS[c.sport] === t.sport ? ODDSPAPI_STATS[t.sport][c.type] : undefined;
+      const stat = oddsPapiStat(t.sport, c);
       if (!stat || m.marketActive === false) continue;
       const sides = new Map<string, { name: string; over?: OpPlayerPrice; under?: OpPlayerPrice }>();
       for (const [outcomeId, o] of Object.entries(m.outcomes ?? {})) {
@@ -620,9 +651,10 @@ export interface PriceOptions {
   method?: DevigMethod;
   /** Use prices at other numbers (your Settings switch; on unless it's off). */
   allowInterpolation?: boolean;
-  /** Learned changes to the stats' spreads, and to how much of a sheet-only chance counts (see lib/learn). */
+  /** Learned changes to the stats' spreads, and to how much of a sheet-only chance and of an early one counts (see lib/learn). */
   spreads?: SpreadTuning | null;
   sheetLean?: number | null;
+  fades?: Fades | null;
 }
 
 /** No-vig chance of More at `line` from these prices: at that number, or moved to it. */
@@ -673,10 +705,12 @@ export function priceSheetRow(row: CheatRow, prices: SourcedPrice[], opts: Price
   const est = read && standard && !believable(read) ? null : read;
   if (!est) {
     if (row.fair == null) return row;
+    const fair = standard ? row.fair : sheetAlt(row.fair);
     return {
       ...row,
+      fair,
       basis: "sheet",
-      counted: standard ? sheetCounted(row.fair, opts.sheetLean ?? undefined) : row.fair,
+      counted: standard ? sheetCounted(fair, opts.sheetLean ?? undefined) : fair,
       se: SHEET_SD,
     };
   }
@@ -688,13 +722,15 @@ export function priceSheetRow(row: CheatRow, prices: SourcedPrice[], opts: Price
   const side: Side = standard ? (est.over >= 0.5 ? "over" : "under") : row.side;
   const flipped = side !== row.side;
   const fair = side === "over" ? est.over : est.under;
+  const share = standard ? kept({ league: row.league, startsAt: row.startsAt, at: asOf, books: est.books.length }, opts.fades) : 1;
   return {
     ...row,
     side,
     fair,
     books: est.books,
     basis: "books",
-    counted: standard ? countedOver(fair, est.se) : fair,
+    counted: standard ? leaning(countedOver(fair, est.se), share) : fair,
+    ...(share < 1 ? { kept: share } : {}),
     se: est.se,
     sheetFair: row.fair == null ? null : flipped ? 1 - row.fair : row.fair,
     extra: {

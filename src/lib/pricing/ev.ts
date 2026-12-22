@@ -50,6 +50,9 @@ export function netDecimal(q: Quote, fees: FeeSettings): number | null {
   return q.decimal != null && q.decimal > 1 ? q.decimal : null;
 }
 
+/** All the money on one game, across entries, stays under this many times the cap for a single one. */
+export const GAME_CAP = 2;
+
 /** Stake in currency: fractional Kelly, then capped. */
 export function sizeStake(
   fullKelly: number,

@@ -6,8 +6,9 @@ import { playerContexts, type ContextRequest } from "@/lib/server/context";
 const Player = z.object({
   league: z.string().max(20),
   player: z.string().min(1).max(80),
-  team: z.string().max(10).nullable(),
-  opponent: z.string().max(10).nullable(),
+  // In tennis these are the two players.
+  team: z.string().max(80).nullable(),
+  opponent: z.string().max(80).nullable(),
   startsAt: z.string().max(40).nullable(),
 });
 const Body = z.object({ players: z.array(Player).max(40) });

@@ -15,6 +15,7 @@ import {
   likelierSides,
   marketMove,
   marketSummary,
+  matchup,
   withClose,
   mergeCandidates,
   otherSide,
@@ -47,7 +48,7 @@ function cand(over: Partial<PickCandidate> & { player: string }): PickCandidate 
     startsAt: SOON,
     gameKey: "",
     fair: 0.6,
-    books: ["fanduel", "novig"],
+    books: ["fanduel", "novig", "draftkings", "caesars"],
     pricesAsOf: FRESH,
     source: "cheatsheet",
     rowId: null,
@@ -66,6 +67,12 @@ describe("pick of the day", () => {
   it("normalizes names so both sources match", () => {
     assert.equal(propKey("Nikola Jokić", "Pts+Rebs", 40.5), propKey("nikola jokic", "pts rebs", 40.5));
     assert.equal(gameKey("SAS", "BOS", SOON, "a"), gameKey("BOS", "SAS", SOON, "b"));
+    // A player whose team nobody names, in a game whose teams are known, or aren't.
+    assert.equal(gameKey(null, null, SOON, "c", { id: "g1", teams: ["BOS", "SAS"] }), gameKey("BOS", "SAS", SOON, "b"));
+    assert.equal(gameKey(null, null, SOON, "c", { id: "g1", teams: null }), gameKey(null, null, SOON, "d", { id: "g1", teams: null }));
+    assert.notEqual(gameKey(null, null, SOON, "c"), gameKey(null, null, SOON, "d"));
+    assert.equal(matchup({ team: null, opponent: null, game: { id: "g1", teams: ["BOS", "SAS"] } }), "BOS vs SAS");
+    assert.equal(matchup({ team: "BOS", opponent: null }), "BOS vs ?");
   });
 
   it("doesn't take an untraded exchange's 50/50 for a price", () => {
@@ -275,7 +282,7 @@ describe("pick of the day", () => {
           counted: 0.594,
           se: 0.05,
           pricesAsOf: "2026-12-11T03:30:00Z",
-          extra: { fair: 0.6, books: ["fanduel", "draftkings", "pinnacle"], asOf: "2026-12-11T03:30:00Z", number: 22.5, moved: true, opened },
+          extra: { fair: 0.6, books: ["fanduel", "draftkings", "pinnacle", "caesars"], asOf: "2026-12-11T03:30:00Z", number: 22.5, moved: true, opened },
         }),
       ],
     };
@@ -317,8 +324,35 @@ describe("pick of the day", () => {
     assert.equal(at({ number: 18.5, lineAsOf: old }).nearMissReason, "old_line");
     assert.equal(at({ number: 18.5, lineAsOf: null }).nearMissReason, "old_line");
     assert.equal(at({ number: 18.5, lineAsOf: FRESH }).pick?.player, "P");
-    // At the books' own number there's nothing to have moved to.
-    assert.equal(at({ number: 20.5, lineAsOf: old }).pick?.player, "P");
+    // Not even at the books' own number: a pick that looks this good is the one PrizePicks moves.
+    assert.equal(at({ number: 20.5, lineAsOf: old }).nearMissReason, "old_line");
+    assert.equal(at({ fair: 0.56, number: 20.5, lineAsOf: old, was: 0.56 }).nearMissReason, "old_line");
+    // A coin flip has nothing to lose: it's just short of the bar.
+    assert.equal(at({ fair: 0.52, number: 20.5, lineAsOf: old }).nearMissReason, "below_threshold");
+    // Only a source that never says when leaves nothing to go by.
+    assert.equal(at({ number: 20.5 }).pick?.player, "P");
+  });
+
+  it("counts a pick that turned good since its number was read only once the number's been seen again", () => {
+    const at = (minutes: number, was?: number | null, fair = 0.6) =>
+      choosePick([cand({ player: "P", fair, lineAsOf: new Date(NOW - minutes * 60_000).toISOString(), was })], OPTS);
+    // Good already when PrizePicks was read: left behind, not moved since.
+    assert.equal(at(45, 0.58).pick?.player, "P");
+    assert.equal(at(45, 0.6).pick?.player, "P");
+    // A coin flip then.
+    assert.equal(at(45, 0.5).nearMissReason, "old_line");
+    assert.equal(at(5, 0.5).nearMissReason, "old_line");
+    // Barely moved: the same pick to PrizePicks.
+    assert.equal(at(45, 0.535, 0.549).nearMissReason, "below_threshold");
+    assert.equal(choosePick([cand({ player: "P", fair: 0.556, lineAsOf: new Date(NOW - 45 * 60_000).toISOString(), was: 0.545 })], { ...OPTS, threshold: 0.55 }).pick?.player, "P");
+    // No telling what it was worth then: half an hour, the free list's own pace.
+    assert.equal(at(25, null).pick?.player, "P");
+    assert.equal(at(35, null).nearMissReason, "old_line");
+    assert.equal(at(35).nearMissReason, "old_line");
+    // Its other side reads the same way round.
+    const less = cand({ player: "P", side: "over", fair: 0.4, was: 0.42, lineAsOf: new Date(NOW - 45 * 60_000).toISOString() });
+    assert.equal(otherSide(less).was, 1 - 0.42);
+    assert.equal(choosePick([less], OPTS).pick?.side, "under");
   });
 
   it("offers a lean when nothing clears the bar: two books and fresh prices, never a one-book line", () => {
@@ -368,6 +402,25 @@ describe("pick of the day", () => {
     }
   });
 
+  it("takes the free list seeing a number as seen, for both sides, whatever it was worth before", () => {
+    const read = "2026-12-11T03:00:00Z"; // an hour ago
+    const sides = (was: number) => [
+      cand({ player: "A", side: "over", fair: 0.42, was: 1 - was, source: "board", rowId: "pp_1", lineAsOf: read }),
+      cand({ player: "A", side: "under", fair: 0.58, was, source: "board", rowId: "pp_1", lineAsOf: read }),
+    ];
+    const sheet = cand({ player: "A", side: "over", fair: 0.45, basis: "sheet", lineAsOf: FRESH });
+    const merged = mergeCandidates([sides(0.5), [sheet]]);
+    assert.deepEqual(merged.map((c) => [c.side, c.lineAsOf, c.was, c.rowId]), [["over", FRESH, null, "pp_1"], ["under", FRESH, null, "pp_1"]]);
+    assert.equal(choosePick(merged, OPTS).pick?.side, "under");
+    assert.equal(choosePick(mergeCandidates([sides(0.5)]), OPTS).nearMissReason, "old_line");
+    // Good then is still worth knowing once the list stops showing it.
+    assert.deepEqual(mergeCandidates([sides(0.57), [sheet]]).map((c) => c.was), [1 - 0.57, 0.57]);
+    // The list's own word on what it was worth when it saw the number comes first.
+    const turned = mergeCandidates([sides(0.57), [{ ...sheet, was: 0.49 }]]);
+    assert.deepEqual(turned.map((c) => c.was), [0.49, 0.51]);
+    assert.equal(choosePick(turned, OPTS).nearMissReason, "old_line");
+  });
+
   it("drops the number PrizePicks has moved off", () => {
     const before = cand({ player: "A", line: 20.5, side: "over", fair: 0.64, source: "board", lineAsOf: "2026-12-10T20:00:00Z" });
     const now = cand({ player: "A", line: 22.5, side: "over", fair: 0.51, lineAsOf: FRESH });
@@ -376,13 +429,14 @@ describe("pick of the day", () => {
   });
 
   it("rates confidence from books agreeing, cushion and price age", () => {
-    assert.equal(confidenceOf(3, 0.04, 0.2), "high");
-    assert.equal(confidenceOf(3, 0.04, 0.8), "medium");
-    assert.equal(confidenceOf(3, 0.04, null), "medium");
-    assert.equal(confidenceOf(2, 0.04, 0.2), "medium");
-    assert.equal(confidenceOf(2, 0.01, 0.2), "low");
+    assert.equal(confidenceOf(5, 0.04, 0.2), "high");
+    assert.equal(confidenceOf(5, 0.04, 0.8), "medium");
+    assert.equal(confidenceOf(5, 0.04, null), "medium");
+    assert.equal(confidenceOf(4, 0.04, 0.2), "medium");
+    assert.equal(confidenceOf(4, 0.01, 0.2), "low");
+    assert.equal(confidenceOf(3, 0.04, 0.2), "low");
     // However many books the sheet lists, a chance only it gives is low.
-    const alone = choosePick([cand({ player: "A", fair: 0.64, basis: "sheet", books: ["fanduel", "novig", "draftkings"] })], OPTS);
+    const alone = choosePick([cand({ player: "A", fair: 0.64, basis: "sheet", books: ["fanduel", "novig", "draftkings", "caesars"] })], OPTS);
     assert.equal(alone.pick?.confidence, "low");
   });
 
@@ -463,7 +517,7 @@ describe("partners, the day's market and beating the close", () => {
     side: "under",
     startsAt: SOON,
     fair: 0.6,
-    books: ["fanduel", "novig"],
+    books: ["fanduel", "novig", "draftkings", "caesars"],
     adjusted: false,
     rowId: null,
     id: "2026-12-11|a",

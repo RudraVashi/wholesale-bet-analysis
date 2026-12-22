@@ -6,6 +6,7 @@
  * in lib/server/track.ts.
  */
 import { leansOnUntraded } from "@/lib/cheat-sheet";
+import { averageOf, scoresOf, type Average, type Scores } from "@/lib/evidence";
 import type { Check, CloseAt, LearnedSummary } from "@/lib/learn";
 import { gameDay } from "@/lib/format";
 import { normName } from "@/lib/pick";
@@ -36,6 +37,8 @@ export interface TrackObs {
   basis?: "books" | "sheet";
   /** The chance the desk counted for `side`. Missing on readings before Dec 15 2026 (see countedOf). */
   counted?: number;
+  /** Share of the lean that counts, for how early the price was (see pricing/trust). Missing when that was all of it. */
+  kept?: number;
   /** Set when extra books (SportsGameOdds, OddsPapi) priced it: the cheat sheet's own chance of `side`, null when it hadn't. */
   sheet?: number | null;
   /** Set when extra books priced it: their own chance of `side`. */
@@ -148,6 +151,7 @@ export function mergeRows(days: Record<string, TrackDay>, rows: CheatRow[], at: 
       books: r.books.length,
       ...(r.basis ? { basis: r.basis } : {}),
       ...(r.counted != null ? { counted: r.counted } : {}),
+      ...(r.kept != null ? { kept: r.kept } : {}),
       ...(r.extra ? { sheet: r.sheetFair ?? null, extra: r.extra.fair, extraBooks: r.extra.books.length } : {}),
     };
     const prev = d.lines[key];
@@ -238,6 +242,21 @@ export interface Bucket extends Rate {
 
 export interface Group extends Rate {
   label: string;
+  /**
+   * How many errors its hits are from what the desk said, counting one game's lines as one. With many
+   * groups side by side it takes more than the usual 2 to mean anything (see barFor in lib/evidence).
+   */
+  t?: number;
+}
+
+/** How wrong a set of chances was, next to the books' closing price and to saying 50% every time. */
+export interface ScoreCard {
+  n: number;
+  desk: Scores;
+  close: Scores;
+  coin: Scores;
+  /** Hits less what the desk said, over the same lines. */
+  off: Average;
 }
 
 /** Wilson 95% interval for `hits` out of `n`. */
@@ -304,6 +323,8 @@ export interface TrackReport {
   books: BooksCheck | null;
   /** The desk's chances against where the books closed. */
   close: CloseRow[];
+  /** Standard lines with a result and a close, scored three ways. */
+  scores: ScoreCard | null;
 }
 
 /** Chances for the desk's side on one kind of line: what it said and counted, and where the books closed. */
@@ -453,6 +474,21 @@ export interface TrackPayload {
   learned: LearnedSummary | null;
 }
 
+/** The game a line belongs to: its lines win and lose together, so they count as one test. */
+const gameOf = (l: TrackLine) => `${l.league}|${[l.team, l.opponent].sort().join("|")}|${l.startsAt.slice(0, 13)}`;
+const offOf = (items: Scored[]) => averageOf(items.map((i) => ({ x: (i.hit ? 1 : 0) - i.p, group: gameOf(i.line) })));
+
+function scoreCard(fav: Scored[]): ScoreCard | null {
+  const rows = fav.flatMap((s) => {
+    const { close, tier } = s.line;
+    return close && tier === "standard" ? [{ ...s, closed: favouredSide(s.line) === "over" ? close.over : 1 - close.over }] : [];
+  });
+  const off = offOf(rows);
+  if (!off) return null;
+  const by = (p: (r: (typeof rows)[number]) => number) => scoresOf(rows.map((r) => ({ p: p(r), hit: r.hit })))!;
+  return { n: rows.length, desk: by((r) => r.p), close: by((r) => r.closed), coin: by(() => 0.5), off };
+}
+
 function groups(items: Scored[], labelOf: (l: TrackLine) => string, top = 12): Group[] {
   const by = new Map<string, Scored[]>();
   for (const i of items) {
@@ -460,7 +496,7 @@ function groups(items: Scored[], labelOf: (l: TrackLine) => string, top = 12): G
     by.set(k, [...(by.get(k) ?? []), i]);
   }
   const all = [...by.entries()]
-    .map(([label, list]) => ({ label, ...rateOf(list)! }))
+    .map(([label, list]) => ({ label, ...rateOf(list)!, t: offOf(list)!.t }))
     .sort((a, b) => b.n - a.n);
   if (all.length <= top) return all;
   const rest = all.slice(top - 1);
@@ -523,5 +559,6 @@ export function analyze(lines: TrackLine[], threshold = TWO_PICK_BREAK_EVEN): Tr
     history: historyCheck(fav),
     books: booksCheck(fav),
     close: closeRows(closing, threshold),
+    scores: scoreCard(fav),
   };
 }

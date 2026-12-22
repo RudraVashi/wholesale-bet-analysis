@@ -65,10 +65,10 @@ function sheetConfidence(r: CheatRow): Confidence {
 /**
  * A free cheat-sheet line as a Board line, as the server priced it (see priceSheetRow). Only
  * its favoured side is offered. Its row id is the one a Pick of the Day leg from the sheet
- * gets, so the slip treats both as the same pick.
+ * gets (PrizePicks' own once the whole board has shown it), so the slip treats both as the same pick.
  */
 export function sheetLine(r: CheatRow, sheet: CheatSheet, breakEven: number | null, now: number): BoardLine {
-  const id = `sheet:${propKey(r.player, r.stat, r.line)}|${r.side}`;
+  const id = r.id ?? `sheet:${propKey(r.player, r.stat, r.line)}|${r.side}`;
   const standard = r.tier === "standard";
   const be = standard ? breakEven : null;
   let fair: FairEstimate | null = null;
@@ -96,15 +96,16 @@ export function sheetLine(r: CheatRow, sheet: CheatSheet, breakEven: number | nu
     player: r.player,
     team: r.team,
     opponent: r.opponent,
+    ...(r.game ? { game: r.game } : {}),
     stat: r.stat,
     period: "Full game",
     line: r.line,
     tier: r.tier,
-    // What this desk offers from the sheet (the side it prices), not what PrizePicks allows.
+    // What this desk offers from the sheet (the side it prices), which is what PrizePicks allows only when the board says so.
     canMore: r.side === "over",
     canLess: r.side === "under",
     startsAt: r.startsAt,
-    observedAt: sheet.generatedAt ?? sheet.fetchedAt,
+    observedAt: r.seenAt ?? sheet.generatedAt ?? sheet.fetchedAt,
     fixtureId: null,
     playerId: null,
     matched: r.fair != null,
@@ -209,7 +210,7 @@ export interface Game {
   /** Stable for the day: league, both sides and the start hour. */
   key: string;
   league: string;
-  /** Both sides, alphabetical; one when the opponent isn't known. */
+  /** Both sides, alphabetical; one when the opponent isn't known, and a player when no team is. */
   sides: string[];
   label: string;
   /** Earliest start among its lines. */
@@ -219,7 +220,7 @@ export interface Game {
 }
 
 function sidesOf(r: PropRow): string[] {
-  const named = [r.team, r.opponent].map((x) => x?.trim()).filter((x): x is string => Boolean(x));
+  const named = (r.team || r.opponent ? [r.team, r.opponent] : (r.game?.teams ?? [])).map((x) => x?.trim()).filter((x): x is string => Boolean(x));
   if (named.length === 0) return [r.player];
   const unique = new Map(named.map((x) => [normName(x), x]));
   return [...unique.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, x]) => x);
@@ -229,11 +230,15 @@ function makeGame(league: string, sides: string[], lines: BoardLine[], now: numb
   const starts = lines.map((l) => ms(l.row.startsAt)).filter((t): t is number => t != null);
   const first = starts.length ? Math.min(...starts) : null;
   const startsAt = first != null ? new Date(first).toISOString() : null;
+  const players = [...new Set(lines.map((l) => l.row.player))].sort((a, b) => a.localeCompare(b));
+  // Teams nobody names: known by whoever is in it.
+  const nameless = sides.length === 1 && players.includes(sides[0]!) && players.length > 1;
+  if (nameless) sides = [players[0]!];
   return {
     key: `${league}|${sides.map(normName).join("|")}|${startsAt?.slice(0, 13) ?? "?"}`,
     league,
     sides,
-    label: sides.join(" vs "),
+    label: nameless ? `${sides[0]}'s game` : sides.join(" vs "),
     startsAt,
     started: first != null && first <= now,
     lines,
@@ -246,7 +251,8 @@ export function groupGames(lines: BoardLine[], now: number): Game[] {
   for (const l of lines) {
     const sides = sidesOf(l.row);
     const league = l.row.league.toUpperCase();
-    const k = `${league}|${sides.map(normName).join("|")}`;
+    const { team, opponent, game } = l.row;
+    const k = game && !game.teams && !team && !opponent ? `${league}|game|${game.id}` : `${league}|${sides.map(normName).join("|")}`;
     const p = pairs.get(k);
     if (p) p.lines.push(l);
     else pairs.set(k, { league, sides, lines: [l] });

@@ -43,8 +43,10 @@ export function usePickCandidates({
   const availability = useAvailability();
 
   // The check before games may have loaded lines since the list of saved boards was read.
-  const bought = cheat?.pregame?.today?.pages ?? [];
-  const boughtAt = bought.at(-1)?.at;
+  const today = cheat?.pregame?.today;
+  const bought = today?.pages ?? [];
+  // Each look can leave newer numbers on them.
+  const lookedAt = today?.lookedAt;
   const leaguesKey = cachedLeagues ? [...new Set([...cachedLeagues, ...bought.map((p) => p.league)])].sort().join(",") : null;
   useEffect(() => {
     if (leaguesKey == null) return;
@@ -56,7 +58,7 @@ export function usePickCandidates({
     return () => {
       cancelled = true;
     };
-  }, [leaguesKey, boardVersion, boughtAt]);
+  }, [leaguesKey, boardVersion, lookedAt]);
   const boardsReady = saved != null && saved.leagues === leaguesKey;
 
   const gathered = useMemo(

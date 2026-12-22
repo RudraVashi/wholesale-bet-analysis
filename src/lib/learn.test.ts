@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import type { ExtraPrice, FinishedProp } from "@/lib/extra-books";
 import { closeAt, FIT_THROUGH, learnedSummary, lessonsOf, saneCloses, tuningOf, type Learned, type LearnedDay } from "@/lib/learn";
 import { moveChance, overAt, spreadFor } from "@/lib/pricing/move";
-import { SHEET_LEAN } from "@/lib/pricing/trust";
+import { fadeAt, fadeShipped, kept, leaning, SHEET_LEAN } from "@/lib/pricing/trust";
+import type { TrackLine, TrackObs } from "@/lib/track";
 
 const close = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} not within ${tol} of ${b}`);
 const START = "2026-12-17T00:00:00.000Z";
@@ -28,6 +29,32 @@ const prop = (prices: ExtraPrice[], score: number, over: Partial<FinishedProp> =
   score,
   ...over,
 });
+
+/** A tracked line with the readings given, and where the books closed on it. */
+let lines = 0;
+const tracked = (closeOver: number, last: Partial<TrackObs>, first?: Partial<TrackObs>): TrackLine => {
+  const obs = (o: Partial<TrackObs>): TrackObs => ({ at: "2026-12-16T23:30:00.000Z", fair: 0.5, side: "over", books: 1, ...o });
+  lines += 1;
+  return {
+    key: `k${lines}`,
+    league: "NBA",
+    player: `Player ${lines}`,
+    team: "AAA",
+    opponent: "BBB",
+    startsAt: START,
+    stat: "Points",
+    line: 20.5,
+    tier: "standard",
+    adjusted: null,
+    books: [],
+    first: obs(first ?? last),
+    last: obs(last),
+    seen: first ? 2 : 1,
+    close: { over: closeOver, number: 20.5, books: 5 },
+  };
+};
+/** One only the cheat sheet priced. */
+const fromSheet = (sheet: number, closeOver: number) => tracked(closeOver, { fair: sheet, basis: "sheet" });
 
 const learnedFrom = (...days: LearnedDay[]): Learned => ({ days: Object.fromEntries(days.map((d) => [`${d.league}|${d.day}`, d])) });
 
@@ -77,8 +104,8 @@ describe("learning from a day's games", () => {
   });
 
   it("leaves the games behind the shipped values out, and stats with no tested spread alone", () => {
-    const early = lessonsOf("NBA", FIT_THROUGH, 40, scored(1.5, 200), [{ sheet: 0.6, close: 0.6 }], START);
-    assert.deepEqual(tuningOf(learnedFrom(early)), { spreads: {}, sheetLean: SHEET_LEAN });
+    const early = lessonsOf("NBA", FIT_THROUGH, 40, scored(1.5, 200), [fromSheet(0.6, 0.6)], START);
+    assert.deepEqual(tuningOf(learnedFrom(early)), { spreads: {}, sheetLean: SHEET_LEAN, fades: {} });
     const other = lessonsOf("NBA", DAY, 1, [prop([at("draftkings", 4.5)], 6, { stat: "dunks" })], [], START);
     assert.deepEqual(other.spreads, {});
     assert.equal(other.props, 1);
@@ -86,12 +113,63 @@ describe("learning from a day's games", () => {
 
   it("trusts the cheat sheet more when the books' close bears it out, less when it doesn't", () => {
     const day = (close: (sheet: number) => number) =>
-      lessonsOf("NBA", DAY, 10, [], [0.62, 0.58, 0.4, 0.36, 0.65, 0.6, 0.35, 0.61].flatMap((s) => Array(40).fill({ sheet: s, close: close(s) })), START);
+      lessonsOf("NBA", DAY, 10, [], [0.62, 0.58, 0.4, 0.36, 0.65, 0.6, 0.35, 0.61].flatMap((s) => Array.from({ length: 40 }, () => fromSheet(s, close(s)))), START);
     const borne = tuningOf(learnedFrom(day((s) => s))).sheetLean;
     const not = tuningOf(learnedFrom(day(() => 0.5))).sheetLean;
     assert.ok(borne > 0.8 && borne <= 1, `${borne}`);
     assert.ok(not < 0.1 && not >= 0, `${not}`);
     assert.equal(tuningOf({ days: {} }).sheetLean, SHEET_LEAN);
+  });
+
+  it("learns how much of an early price is gone by the start, from what it said and where the books closed", () => {
+    // Read eight hours ahead at 60%, then a quarter hour before the start.
+    const EARLY = "2026-12-16T16:00:00.000Z";
+    const five = { basis: "books" as const, books: 5, extraBooks: 5 };
+    const share = kept({ league: "NBA", startsAt: START, at: EARLY, books: 5 });
+    const night = (held: number) =>
+      lessonsOf(
+        "NBA",
+        DAY,
+        10,
+        [],
+        Array.from({ length: 300 }, (_, i) => {
+          const p = i % 2 ? 0.6 : 0.4;
+          const now = leaning(p, held);
+          // What it counted was already cut for being early: the lesson goes by what the prices said.
+          return tracked(now, { at: "2026-12-16T23:45:00.000Z", fair: now, counted: now, ...five, extra: now }, { at: EARLY, fair: p, counted: leaning(p, share), kept: share, ...five, extra: p });
+        }),
+        START,
+      );
+    const far = (d: LearnedDay) => tuningOf(learnedFrom(d)).fades.NBA!;
+    const asShipped = night(share);
+    assert.equal(asShipped.fade!.n, 600);
+    close(far(asShipped), fadeShipped, 1e-9);
+    assert.ok(far(night(1)) < fadeShipped - 0.03, "all of it held");
+    assert.ok(far(night(0.5)) > fadeShipped + 0.03, "half of it went");
+    const early = learnedSummary(learnedFrom(asShipped)).early[0]!;
+    assert.deepEqual([early.league, early.lines], ["NBA", 600]);
+    close(early.lost, fadeShipped * fadeAt(6), 1e-9);
+    // Chances only the cheat sheet gave say nothing about it, nor does one book's: that's known to be rough.
+    const one = tracked(0.5, { fair: 0.6, counted: 0.6, basis: "books", books: 1, extraBooks: 1, extra: 0.6 });
+    assert.equal(lessonsOf("NBA", DAY, 2, [], [fromSheet(0.6, 0.5), one], START).fade!.n, 0);
+  });
+
+  it("counts one book's early price for much less, and several books' nearly in full", () => {
+    const share = (hours: number, books: number, fades?: Record<string, number>) => kept({ league: "NBA", startsAt: START, at: Date.parse(START) - hours * 3600_000, books }, fades);
+    assert.equal(share(0.25, 1), 1);
+    // What 303 games of PrizePicks' real lines showed.
+    close(share(1, 1), 0.89, 0.03);
+    close(share(6, 1), 0.67, 0.03);
+    close(share(6, 2), 0.94, 0.02);
+    close(share(1, 5), 0.98, 0.01);
+    // Later nights only move what several books' prices keep.
+    assert.ok(share(6, 5, { NBA: 0.3 }) < 0.85);
+    assert.equal(share(6, 1, { NBA: 0 }), share(6, 1));
+    assert.equal(kept({ league: "NBA", startsAt: null, at: START, books: 5 }), 1);
+    assert.equal(kept({ league: "NBA", startsAt: START, at: null, books: 5 }), 1);
+    close(leaning(0.6, 1), 0.6);
+    assert.ok(leaning(0.6, 0.8) < 0.6 && leaning(0.4, 0.8) > 0.4);
+    close(leaning(leaning(0.6, 0.8), 1 / 0.8), 0.6, 1e-9);
   });
 
   it("checks what a line left at the opening number was worth, and how lopsided markets came in", () => {

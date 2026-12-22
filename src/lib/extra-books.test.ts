@@ -26,7 +26,7 @@ import { devig } from "@/lib/pricing/devig";
 import { moveChance, spreadFor } from "@/lib/pricing/move";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { priceRow } from "@/lib/pricing/price-row";
-import { sheetCounted } from "@/lib/pricing/trust";
+import { kept, leaning, sheetAlt, sheetCounted } from "@/lib/pricing/trust";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
 import type { CheatRow, PropRow } from "@/lib/types";
 
@@ -398,10 +398,21 @@ describe("pricing a cheat-sheet line", () => {
     assert.equal(r.basis, "books");
     assert.deepEqual(r.books.sort(), ["draftkings", "pinnacle"]);
     assert.equal(r.sheetFair, 0.7);
-    assert.ok(r.counted! < r.fair! && r.counted! > r.fair! - 0.01, `counted ${r.counted}`);
+    assert.ok(r.counted! < r.fair! && r.counted! > r.fair! - 0.02, `counted ${r.counted}`);
     assert.deepEqual([r.extra!.number, r.extra!.moved], [24.5, false]);
     // As old as the older read behind it.
     assert.equal(r.pricesAsOf, "2026-12-14T17:20:00.000Z");
+  });
+
+  it("counts less of a price read long before the game", () => {
+    const priced = (at: string) => priceSheetRow(row(), [price("draftkings", 24.5, 1.6, 2.4, at), price("fanduel", 24.5, 1.6, 2.4, at)]);
+    const day = priced("2026-12-14T16:00:00.000Z");
+    const late = priced("2026-12-14T23:45:00.000Z");
+    assert.equal(late.kept, undefined);
+    assert.equal(day.kept, kept({ league: "NBA", startsAt: START, at: "2026-12-14T16:00:00.000Z", books: 2 }));
+    assert.ok(Math.abs(day.counted! - leaning(late.counted!, day.kept!)) < 1e-9);
+    // The market's own chance is what it is.
+    assert.equal(day.fair, late.fair);
   });
 
   it("counts about a quarter of a chance only the sheet gives", () => {
@@ -413,8 +424,12 @@ describe("pricing a cheat-sheet line", () => {
     assert.equal(r.extra, undefined);
     // What it has learned since replaces the shipped share.
     assert.ok(Math.abs(priceSheetRow(row({ fair: 0.6 }), [], { sheetLean: 0 }).counted! - 0.5) < 1e-12);
-    // The sheet's goblin and demon chances do hold up, so they count in full.
-    assert.equal(priceSheetRow(row({ tier: "goblin", line: 19.5, fair: 0.78 }), []).counted, 0.78);
+    // The sheet's goblin and demon chances hold up, a little further from 50% than it says: it splits a book's margin evenly.
+    const goblin = priceSheetRow(row({ tier: "goblin", line: 19.5, fair: 0.78 }), []);
+    assert.equal(goblin.counted, goblin.fair);
+    assert.equal(goblin.fair, sheetAlt(0.78));
+    assert.ok(goblin.fair! > 0.79 && goblin.fair! < 0.81, `${goblin.fair}`);
+    assert.ok(sheetAlt(0.2) < 0.2);
     assert.equal(priceSheetRow(row({ fair: null, books: [] }), []).basis, undefined);
   });
 

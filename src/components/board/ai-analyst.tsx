@@ -18,7 +18,7 @@ import {
 import { candidateSlipLeg } from "@/lib/client/candidates";
 import type { SlipLeg } from "@/lib/client/desk";
 import { ago, ageSeconds, dayLabel, pct, stamp, startTime } from "@/lib/format";
-import { countedOf, usableCandidates, type PickCandidate, type TrackRecord } from "@/lib/pick";
+import { countedOf, matchup, usableCandidates, type PickCandidate, type TrackRecord } from "@/lib/pick";
 import { findEntry } from "@/lib/pricing/pickem";
 import type { PayoutTable } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -233,7 +233,7 @@ export function AiAnalyst({
         ) : null}
         {error ? <div className="text-[var(--neg)]">{error}</div> : null}
         {status?.enabled && lines.length === 0 && !running ? (
-          <div className="text-[var(--fg-dim)]">No lines with two or more books and recent prices yet.</div>
+          <div className="text-[var(--fg-dim)]">No lines with enough books and recent prices yet.</div>
         ) : null}
         {status?.track ? <AiTrackRecord track={status.track} /> : null}
 
@@ -260,7 +260,7 @@ export function AiAnalyst({
                           <div className="min-w-0 flex-1">
                             <LineName c={p.candidate} />
                             <div className="text-[12px] text-[var(--fg-dim)]">
-                              {p.candidate.league} · {p.candidate.team ?? "?"} vs {p.candidate.opponent ?? "?"} · {startTime(p.candidate.startsAt)} ·
+                              {p.candidate.league} · {matchup(p.candidate)} · {startTime(p.candidate.startsAt)} ·
                               market <span className="num text-[var(--fg-muted)]">{pct(p.candidate.fair, 0)}</span> · counted{" "}
                               <span className="num text-[var(--fg-muted)]">{pct(countedOf(p.candidate), 0)}</span> ({p.candidate.books.length} books)
                               {p.candidate.adjusted ? " · odds-adjusted" : ""}

@@ -15,7 +15,7 @@ import { MAX_LEGS, useSettings } from "@/lib/client/desk";
 import { startTime, timeOfDay } from "@/lib/format";
 import { parsePayout } from "@/lib/gamelines";
 import { normName } from "@/lib/pick";
-import { allHit, often, plainStat, sportName } from "@/lib/plain";
+import { allHit, marginFor, often, plainStat, sportName } from "@/lib/plain";
 import { cn } from "@/lib/utils";
 
 /** How many to show before "Show more". */
@@ -168,7 +168,7 @@ export function SimpleAlts() {
                   <PayoutCheck
                     n={picks.length}
                     pAll={pAll}
-                    minEv={settings.minEv}
+                    minEv={marginFor(picks.length, settings.minEv)}
                     raw={raw}
                     onRaw={setRaw}
                     payout={parsePayout(raw)}

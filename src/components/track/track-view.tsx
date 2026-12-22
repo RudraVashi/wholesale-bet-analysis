@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronRight, CircleHelp, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CalibrationChart } from "@/components/charts/calibration-chart";
+import { EvidenceCard, Standouts } from "@/components/track/score-card";
 import { Button } from "@/components/ui/button";
 import { chip } from "@/components/ui/chip";
 import { Fold } from "@/components/ui/fold";
@@ -159,6 +160,7 @@ function GroupsCard({ r }: { r: TrackReport }) {
         </div>
       </div>
       <GroupTable title={label} rows={rows} />
+      <Standouts r={r} />
     </div>
   );
 }
@@ -373,9 +375,9 @@ function LearnedCard({ l }: { l: LearnedSummary }) {
       says={l.days > 0 ? `${l.games} games read since December's tests` : "No new lessons yet: it still uses December's tests"}
     >
       <p className="max-w-[80ch] px-4 text-[13px] leading-relaxed text-[var(--fg-muted)]">
-        From 5 AM Eastern, while the desk is open, it reads the closing prices and final stats of the last game day (one of SportsGameOdds&apos; 2,500 free
-        monthly reads per game) and adjusts how it prices. It starts from 182 games tested in December 2026, so one odd night moves little. A night it misses
-        is read later, up to a week back.
+        From 5 AM Eastern, by itself, it reads the closing prices and final stats of the last game day (one of SportsGameOdds&apos; 2,500 free monthly reads per
+        game) and adjusts how it prices. It starts from 182 games tested in December 2026, and 303 more for early prices, so one odd night moves little. A night
+        it misses is read later, up to a week back.
       </p>
       <ul className="space-y-1.5 px-4 py-3 text-[13px] leading-relaxed text-[var(--fg-muted)]">
         <li>
@@ -422,6 +424,24 @@ function LearnedCard({ l }: { l: LearnedSummary }) {
             </>
           ) : null}
           .
+        </li>
+        <li>
+          <span className="text-[var(--fg)]">Prices read early in the day:</span>{" "}
+          {l.early.length ? (
+            <>
+              what several books lean to six hours before a game loses{" "}
+              {l.early.map((e, i) => (
+                <span key={e.league}>
+                  {i > 0 ? ", " : ""}
+                  <span className="num text-[var(--fg)]">{pct(e.lost, 0)}</span> by the start in the {e.league}
+                </span>
+              ))}
+              , after <span className="num">{l.early.reduce((n, e) => n + e.lines, 0).toLocaleString()}</span> more prices checked against the close. The desk takes that
+              off beforehand.
+            </>
+          ) : (
+            "still at the starting values: 7% of what several books lean to is gone between six hours ahead and the start, and a third of what one book does."
+          )}
         </li>
       </ul>
       <GroupTable title="Checks on those games" rows={checks} />
@@ -599,8 +619,8 @@ export function TrackView() {
   return (
     <div className="space-y-4">
       <PageHead title="Track record">
-        Do the desk&apos;s chances come true? Every priced line on the free cheat sheet is saved while the desk is open, then scored from ESPN box scores once
-        the game is over (NBA, NFL and NHL).
+        Do the desk&apos;s chances come true? Every priced line on the free cheat sheet is saved, then scored by itself the next morning, page open or not:
+        what the player did, and where the sportsbooks closed (NBA, NFL and NHL).
       </PageHead>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
@@ -626,8 +646,8 @@ export function TrackView() {
         </Select>
         <Select value={String(minBooks)} onChange={(e) => setMinBooks(Number(e.target.value))} className="h-9 w-auto md:h-8 text-[13px]" aria-label="Books">
           <option value="1">Any number of books</option>
-          <option value="2">2 or more books (what Pick of the Day uses)</option>
-          <option value="3">3 or more books</option>
+          <option value="2">2 or more books</option>
+          <option value="4">4 or more books (what picks need)</option>
         </Select>
         <label className="flex items-center gap-1.5 text-[var(--fg-muted)]" title="Leave out lines PrizePicks marks odds-adjusted">
           <input type="checkbox" checked={stdOnly} onChange={(e) => setStdOnly(e.target.checked)} />
@@ -664,14 +684,16 @@ export function TrackView() {
             <>
               <div className="rounded-xl bg-[var(--panel)] px-4 py-4 text-[14px] leading-relaxed text-[var(--fg-muted)]">
                 {data.firstDay
-                  ? "No results yet. Lines are graded after their games end, so the first results show up once today's games are final. Keep the desk open now and then (the Board reads the cheat sheet every 10 minutes) so more lines are saved."
-                  : "The desk saves the cheat sheet's prices each time it reads them (every 10 minutes while a page is open), so this fills itself in. Open the Board to start."}
+                  ? "No results yet. Lines are graded the morning after their games, so the first results show up then."
+                  : "The desk saves the cheat sheet's prices each time it reads them (every 10 minutes while a page is open or games are close), so this fills itself in. Open the Board to start."}
               </div>
+              <EvidenceCard report={null} />
               {close}
               {checks}
             </>
           ) : (
             <>
+              <EvidenceCard report={r} />
               <div className="grid gap-3 md:grid-cols-3">
                 <Tile title="The side the desk favoured" rate={r.overall} said="Desk said">
                   <Verdict
@@ -724,7 +746,7 @@ export function TrackView() {
           <p className="max-w-[80ch] text-[13px] leading-relaxed text-[var(--fg-dim)]">
             Lines are scored on the counted chance, the number Pick of the Day and Best entry judge by: the sportsbooks&apos; price less its noise, or
             about a quarter of the lean when only the cheat sheet prices a line. When PrizePicks moves a number during the day, only the last one
-            counts. Results come from ESPN box scores. Lines are saved only while the desk is open, so a quiet day saves fewer.
+            counts. Results come from the finished games the desk reads each morning, or from ESPN box scores.
             A hit rate needs a few hundred lines before it means much; the 95% range says how sure it is. See also the{" "}
             <Link className="link" href="/ledger">
               Ledger

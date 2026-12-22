@@ -6,6 +6,7 @@
 
 import type { PregameStatus } from "@/lib/pregame";
 import type { Spread } from "@/lib/pricing/move";
+import type { Fades } from "@/lib/pricing/trust";
 
 export type Side = "over" | "under";
 export type Tier = "standard" | "goblin" | "demon" | "unknown";
@@ -99,12 +100,21 @@ export interface OpenedPrice {
 }
 
 /** A PrizePicks projection with every matched venue price. */
+/** Which game a line is in, where PrizePicks' board says so but nobody says which of its teams the player is on. */
+export interface GameHint {
+  id: string;
+  /** Both teams, when other players in the game are placed. */
+  teams: [string, string] | null;
+}
+
 export interface PropRow {
   id: string;
   league: string;
   player: string;
   team: string | null;
   opponent: string | null;
+  /** Its game, when the player's team isn't known. */
+  game?: GameHint;
   stat: string;
   period: string;
   line: number;
@@ -114,6 +124,8 @@ export interface PropRow {
   startsAt: string | null;
   /** When the PrizePicks line was last confirmed on the board. */
   observedAt: string | null;
+  /** The chance the desk counted for More then (see lib/readings). Added by the server. */
+  was?: number | null;
   fixtureId: string | null;
   playerId: string | null;
   matched: boolean;
@@ -123,6 +135,8 @@ export interface PropRow {
   spread?: Spread | null;
   /** Where the extra books opened, when they say. Added by the server. */
   opened?: OpenedPrice | null;
+  /** What the desk has learned about early prices, by league (see pricing/trust). Added by the server. */
+  fades?: Fades | null;
   /** The API's own derived fair values, kept for cross-checking ours. */
   api: {
     noVig: { over: number; under: number; books: number | null } | null;
@@ -238,7 +252,16 @@ export interface PayoutTable {
  * no key, no credits, refreshed every 10 minutes, top props per sport only.
  */
 export interface CheatRow {
+  /** Where the list files it. "board": it isn't on the list, but on PrizePicks' whole board (see lib/full-board). */
   section: string;
+  /** PrizePicks' own id for the line, once the whole board has shown it: "pp_123". Added by the server, as are the next two. */
+  id?: string;
+  /** When PrizePicks was last seen with this number, when that's later than the list. */
+  seenAt?: string;
+  /** The sides PrizePicks offers, when known: the free list doesn't say. */
+  sides?: Side[];
+  /** Its game, when the player's team isn't known. Added by the server. */
+  game?: GameHint;
   /** PrizePicks flags the line odds-adjusted: it pays differently from the standard table. Null when not stated. */
   adjustedPayout: boolean | null;
   league: string;
@@ -268,12 +291,16 @@ export interface CheatRow {
   /** The chance the desk counts for `side` (see pricing/trust), and the noise in `fair` (log-odds). */
   counted?: number;
   se?: number;
+  /** Share of the lean `counted` counts, for how early the prices are. Absent when that's all of it. */
+  kept?: number;
   /**
    * The first price the desk saved for this line (Track record), as the chance of `side`, and the
    * price now on the same footing (`to`): both from the cheat sheet's own books, so extra books
    * joining or dropping out never shows as a market move.
    */
   open?: { fair: number; at: string; to?: number };
+  /** The chance counted for More when the list last saw PrizePicks' number, as far as the desk knows (see lib/readings). Added by the server. */
+  was?: number;
   /** The sheet's own chance of `side`, kept for comparison; null when the sheet left it unpriced. Absent when no extra book priced it. */
   sheetFair?: number | null;
   /** The extra books' price: the chance of `side`, when the oldest of them was read, and where it came from. */

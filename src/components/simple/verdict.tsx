@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3, UserX, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3, Eye, UserX, type LucideIcon } from "lucide-react";
 import { inHundred, needInHundred, VERDICT_WORD, type Verdict } from "@/lib/plain";
 import { cn } from "@/lib/utils";
 
@@ -7,6 +7,7 @@ const LOOK: Record<Verdict, { Icon: LucideIcon; icon: string; text: string; bg: 
   play: { Icon: CircleCheck, icon: "var(--good)", text: "var(--good-text)", bg: "color-mix(in srgb, var(--good) 16%, transparent)" },
   check: { Icon: CircleAlert, icon: "var(--warn)", text: "var(--fg)", bg: "color-mix(in srgb, var(--warn) 14%, transparent)" },
   trio: { Icon: CircleCheck, icon: "var(--accent)", text: "var(--fg)", bg: "color-mix(in srgb, var(--accent) 14%, transparent)" },
+  number: { Icon: Eye, icon: "var(--warn)", text: "var(--fg)", bg: "color-mix(in srgb, var(--warn) 14%, transparent)" },
   skip: { Icon: CircleMinus, icon: "var(--fg-dim)", text: "var(--fg-muted)", bg: "var(--panel-2)" },
   sit: { Icon: UserX, icon: "var(--warn)", text: "var(--fg)", bg: "color-mix(in srgb, var(--warn) 14%, transparent)" },
   unsure: { Icon: CircleHelp, icon: "var(--fg-dim)", text: "var(--fg-muted)", bg: "var(--panel-2)" },

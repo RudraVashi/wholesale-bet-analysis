@@ -21,6 +21,11 @@ export const HomePage = byView(
   dynamic(() => import("@/components/board/board-view").then((m) => m.BoardView), { ssr: false, loading }),
 );
 
+export const GoodPicksPage = byView(
+  dynamic(() => import("@/components/simple/good-view").then((m) => m.SimpleGood), { ssr: false, loading }),
+  dynamic(() => import("@/components/good/good-view").then((m) => m.GoodView), { ssr: false, loading }),
+);
+
 export const SlipPage = byView(
   dynamic(() => import("@/components/simple/slip-view").then((m) => m.SimpleSlip), { ssr: false, loading }),
   dynamic(() => import("@/components/slip/slip-view").then((m) => m.SlipView), { ssr: false, loading }),

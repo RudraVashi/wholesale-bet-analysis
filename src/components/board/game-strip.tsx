@@ -62,7 +62,7 @@ export function GameChips({
   );
 }
 
-const SOURCE_NAME = { compare: "paid page", slot: "loaded", sheet: "free sheet" } as const;
+const SOURCE_NAME = { compare: "paid page", slot: "loaded", sheet: "free" } as const;
 
 /**
  * A game's heading: its time, where its lines came from, and the load button for its start
@@ -101,7 +101,7 @@ export function GameHeader({
         </div>
       </div>
       <div className="text-[12px] text-[var(--fg-muted)]">
-        {shown.length} shown
+        {shown.length} line{shown.length === 1 ? "" : "s"}
         {(Object.keys(counts) as (keyof typeof counts)[])
           .filter((k) => counts[k] > 0)
           .map((k) => ` · ${counts[k]} ${SOURCE_NAME[k]}`)

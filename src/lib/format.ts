@@ -65,6 +65,9 @@ export function timeOfDay(iso: string | null | undefined): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }).format(d);
 }
 
+/** A time that keeps its AM or PM on the same line. */
+export const unbroken = (time: string): string => time.replace(/\s(?=[AP]M\b)/g, "\u00a0");
+
 export function clock(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -119,6 +122,9 @@ export function gameDay(iso: string): string {
 
 /** Game days from one start time to a later one: 1 is the next day, whatever the hours between. */
 export const gameDaysBetween = (from: string, to: string): number => Math.round((Date.parse(gameDay(to)) - Date.parse(gameDay(from))) / 86_400_000);
+
+/** The hour a time falls in, in the desk's time zone: 0 to 23. */
+export const hourOf = (iso: string): number => Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(new Date(iso)));
 
 /** "Dec 13": the game day of a past game, by the desk time zone. */
 export function monthDay(iso: string | null | undefined): string {

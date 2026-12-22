@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SwingsCard } from "@/components/calc/swings-card";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EdgeBar } from "@/components/ui/edge-bar";
 import { Input } from "@/components/ui/input";
@@ -216,6 +217,8 @@ export function CalcView() {
             )}
           </CardBody>
         </Card>
+
+        <SwingsCard />
       </div>
     </div>
   );

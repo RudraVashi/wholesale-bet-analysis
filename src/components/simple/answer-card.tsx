@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, CircleCheck, Clock3, Hand, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, Clock3, ExternalLink, Eye, Hand, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Did, PickWords } from "@/components/simple/pick-row";
 import { Panel, PricesAsOf } from "@/components/simple/parts";
@@ -9,15 +9,17 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { candidateSlipLeg } from "@/lib/client/candidates";
 import type { useSlip } from "@/lib/client/desk";
 import type { useDeskLines } from "@/lib/client/desk-lines";
-import { money, startTime } from "@/lib/format";
+import { money, timeOfDay } from "@/lib/format";
 import { countedOf, type ScoredPick } from "@/lib/pick";
-import { atLeast, callWords, entryTitle, eveningWords, lookAgain, lookAgainWords, overTime, payWords, skipIf, stillEarly, times, togetherWords, wholeDollars, winWords, type Call, type CallKind } from "@/lib/plain";
+import { atLeast, callWords, entryTitle, eveningWords, gameWords, lookAgain, lookAgainWords, marginFor, overTime, payWords, skipIf, stillEarly, times, togetherWords, wholeDollars, winWords, type Call, type CallKind } from "@/lib/plain";
 import { sizeStake } from "@/lib/pricing/ev";
+import { lineupLink } from "@/lib/readings";
 import { cn } from "@/lib/utils";
 
 const LOOK: Record<CallKind, { Icon: LucideIcon; color: string }> = {
   play: { Icon: CircleCheck, color: "var(--good)" },
   check: { Icon: CircleAlert, color: "var(--warn)" },
+  hold: { Icon: Eye, color: "var(--accent)" },
   short: { Icon: Hand, color: "var(--accent)" },
   nothing: { Icon: Hand, color: "var(--fg-muted)" },
   wait: { Icon: Clock3, color: "var(--fg-muted)" },
@@ -26,8 +28,6 @@ const LOOK: Record<CallKind, { Icon: LucideIcon; color: string }> = {
 
 /** How many of the likeliest picks the card shows when there's no entry to play. */
 const CLOSEST = 3;
-
-const game = (c: ScoredPick) => [c.team && c.opponent ? `${c.team} vs ${c.opponent}` : c.league, startTime(c.startsAt)].join(", ");
 
 /** The page in one card: what to play right now, or that nothing is worth it and why. */
 export function AnswerCard({
@@ -45,16 +45,17 @@ export function AnswerCard({
   const { bars, settings } = desk;
   const { Icon, color } = LOOK[call.kind];
   const evening = desk.cheat.data?.pregame;
-  const { title, why } = callWords(call, bars, stillEarly(evening, desk.now));
+  const { title, why } = callWords(call, bars, { early: stillEarly(evening, desk.now), nextLookAt: evening?.nextLookAt });
   const found = call.kind === "play" || call.kind === "check";
   const again = found ? null : lookAgain(desk.candidates, desk.now);
-  const next = (evening && eveningWords(evening, desk.now, found)) ?? (again && lookAgainWords(again));
+  const next = (evening && eveningWords(evening, desk.now, found || call.kind === "hold")) ?? (again && lookAgainWords(again));
   const entry = call.entry;
   const together = entry && togetherWords(entry, bars);
   const picks = entry?.legs.map((l) => l.c) ?? [];
   const closest = call.kind === "nothing" || call.kind === "short" ? call.closest.slice(0, CLOSEST) : [];
   const ids = picks.map((c) => candidateSlipLeg(c).id);
   const onSlip = picks.length > 0 && slip.legs.length === picks.length && ids.every((id) => slip.has(id));
+  const link = lineupLink(picks);
 
   return (
     <Panel aria-labelledby="answer" className="px-4 py-5 sm:px-6">
@@ -77,8 +78,13 @@ export function AnswerCard({
               A <span className="font-medium text-[var(--fg)]">{entryTitle(entry.entry)}</span>.{" "}
               {call.kind === "check"
                 ? `Only play it if the app shows ${atLeast(call.needs!)} or more for ${picks.length === 2 ? "both" : `all ${picks.length}`} hitting (normal is ${times(call.normal!)}).`
-                : `${payWords(entry.entry)} ${skipIf(entry.entry, entry.result.pAll, settings.minEv)}`}
+                : `${payWords(entry.entry)} ${skipIf(entry.entry, entry.result.pAll, marginFor(picks.length, settings.minEv))}`}
             </Row>
+            {call.old || !call.numbersAt ? null : (
+              <Row term="Numbers">
+                PrizePicks had them like this at {timeOfDay(call.numbersAt)}. If one is different in the app, skip the entry.
+              </Row>
+            )}
             <Row term="Chances">{winWords(entry.result)}</Row>
             {call.kind === "play" ? (
               <>
@@ -102,6 +108,17 @@ export function AnswerCard({
             )}
             {slip.legs.length > 0 && !onSlip ? <span className="text-[13px] text-[var(--fg-dim)]">This replaces the {slip.legs.length} on it now.</span> : null}
           </div>
+          {link ? (
+            <div className="mt-3">
+              <a href={link.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary", className: "h-10" })}>
+                <ExternalLink size={16} aria-hidden /> Open in PrizePicks
+              </a>
+              <p className="mt-1.5 max-w-[62ch] text-[13px] leading-relaxed text-[var(--fg-dim)]">
+                Opens PrizePicks with {link.missing.length ? "some of these" : "these"} filled in. Nothing is entered until you do it there.
+                {link.missing.length ? ` Add ${link.missing.map((c) => c.player).join(" and ")} by hand.` : ""}
+              </p>
+            </div>
+          ) : null}
         </>
       ) : closest.length ? (
         <div className="mt-5">
@@ -128,7 +145,7 @@ function PickList({ picks, need, className }: { picks: ScoredPick[]; need?: numb
           <div className="min-w-0">
             <div className="text-[16px] font-medium text-[var(--fg)]">{c.player}</div>
             <PickWords pick={c} className="text-[16px] text-[var(--fg-muted)]" />
-            <div className="text-[13px] text-[var(--fg-dim)]">{game(c)}</div>
+            <div className="text-[13px] text-[var(--fg-dim)]">{gameWords(c)}</div>
             <Did pick={c} />
           </div>
           <ChanceMeter p={countedOf(c)} need={need} />

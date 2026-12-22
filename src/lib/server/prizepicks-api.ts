@@ -20,12 +20,15 @@ export const TASK = {
   esports: "Personal live player-props dashboard: track where esports lines opened, how they move and how often they are picked",
   slot: "Personal live player-props dashboard: read the standard PrizePicks lines for one game time to price them against sportsbook odds",
   pregame: "Personal live player-props dashboard: before tonight's games, read the standard PrizePicks lines for one stat to price them against sportsbook odds",
+  reread: "Personal live player-props dashboard: check that a few PrizePicks lines still have the same number before suggesting them together",
 } as const;
 
 export class PrizePicksApiError extends Error {
   constructor(
     public info: ApiErrorInfo,
     public status: number,
+    /** The picks a lineup link was refused for, and why. */
+    public problems: { leg: string; reason: string }[] = [],
   ) {
     super(info.message);
   }
@@ -93,6 +96,7 @@ type ErrorBody = {
     user_message?: string;
     upgrade_url?: string;
     next_plan?: { upgrade_url?: string };
+    problems?: { leg?: unknown; reason?: unknown }[];
   };
   message?: string;
   upgrade_url?: string;
@@ -107,9 +111,11 @@ function toError(status: number, h: Headers, body: ErrorBody | null): PrizePicks
   let code = e?.code?.toLowerCase() ?? `http_${status}`;
   if (status === 401) code = "invalid_key";
   if (status === 429 && !e?.code) code = "rate_limited";
+  const problems = Array.isArray(e?.problems) ? e.problems : [];
   return new PrizePicksApiError(
     { code, message, upgradeUrl, retryAfterSeconds: retry },
     status,
+    problems.flatMap((p) => (typeof p?.leg === "string" ? [{ leg: p.leg, reason: String(p.reason ?? "") }] : [])),
   );
 }
 

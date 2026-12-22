@@ -238,6 +238,21 @@ describe("board: games", () => {
     assert.equal(groupGames(lines, NOW).length, 2);
   });
 
+  it("keeps a game together when only some of its players' teams are known, or none", () => {
+    const lost = (id: string, player: string, game: PropRow["game"]) => line("compare", { id, player, team: null, opponent: null, game });
+    const games = groupGames(
+      [
+        line("compare", { id: "a", team: "PHI", opponent: "ORL" }),
+        lost("b", "Paolo Banchero", { id: "g1", teams: ["ORL", "PHI"] }),
+        lost("c", "Dee", { id: "g2", teams: null }),
+        lost("d", "Cat", { id: "g2", teams: null }),
+        lost("e", "Eve", { id: "g3", teams: null }),
+      ],
+      NOW,
+    );
+    assert.deepEqual(games.map((g) => [g.label, g.lines.length]), [["Cat's game", 2], ["Eve", 1], ["ORL vs PHI", 2]]);
+  });
+
   it("pairs tennis players by name", () => {
     const a = line("compare", { id: "a", league: "TENNIS", player: "Mia Ristic", team: "Mia Ristic", opponent: "Polina Iatcenko" });
     const b = line("compare", { id: "b", league: "TENNIS", player: "Polina Iatcenko", team: "Polina Iatcenko", opponent: "Mia Ristic" });

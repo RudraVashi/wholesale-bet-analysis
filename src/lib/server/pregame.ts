@@ -1,46 +1,73 @@
 import "server-only";
-import { availabilityFinder, withAvailability } from "@/lib/availability";
-import { gatherLines } from "@/lib/gather";
 import { readyToGrade } from "@/lib/grade";
 import { countedOf, type PickCandidate } from "@/lib/pick";
-import { barsFrom, isGood, judgeAll, tonightCall, worthAt } from "@/lib/plain";
+import { isGood, marginFor, tonightCall, worthAt } from "@/lib/plain";
+import { playerKey } from "@/lib/extra-books";
+import { closeAt } from "@/lib/learn";
 import {
   bestPage,
   BUY_GAP_MS,
+  byRules,
+  canReread,
   gameStarts,
+  HOLD_MS,
   IDLE_EVERY_MS,
   LOOK_EVERY_MS,
-  MAX_PAGES,
+  LOST_MS,
+  MAX_CREDITS,
   pagesLeft,
   pregameRecord,
+  RULES,
   shareBegun,
   statScores,
   whenToLook,
+  type Allowance,
   type Night,
   type NightPage,
   type PregameStatus,
 } from "@/lib/pregame";
 import { entryKey } from "@/lib/pricing/pickem";
+import { settledBy } from "@/lib/readings";
+import { rereadPlan } from "@/lib/reread";
+import { extraKey } from "@/lib/extra-books";
+import { boardForPage, boardReadings } from "@/lib/full-board";
 import { readJson, withLock, writeJson } from "@/lib/server/cache";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
-import { getAvailability } from "@/lib/server/context";
-import { extraBooksConfigured, extraBooksDue, extraIndex, refreshExtraBooks, wantedLeagues } from "@/lib/server/extra-books";
+import {
+  boardAllowance,
+  extraBooksConfigured,
+  extraBooksDue,
+  extraIndex,
+  finishedProps,
+  fullBoardDue,
+  readFullBoard,
+  refreshExtraBooks,
+  refreshFullBoard,
+  refreshTennis,
+  tennisDue,
+  wantedLeagues,
+} from "@/lib/server/extra-books";
 import { gradePicks } from "@/lib/server/grade";
-import { priceOptions } from "@/lib/server/learn";
+import { judgeSaved, type Judgement } from "@/lib/server/judge";
+import { learnFromFinished, priceOptions } from "@/lib/server/learn";
 import { buyPage } from "@/lib/server/pages";
 import { apiConfigured, PrizePicksApiError, readUsage } from "@/lib/server/prizepicks-api";
-import { getCoverage, getPayouts } from "@/lib/server/reference";
-import { savedBoard, savedLeagues, withBooks } from "@/lib/server/saved-board";
+import { noteReadings, readAgain } from "@/lib/server/readings";
+import { getCoverage } from "@/lib/server/reference";
+import { savedRows } from "@/lib/server/saved-board";
 import { syncedSettings } from "@/lib/server/sync-store";
+import { canonStatKey } from "@/lib/research";
+import { TENNIS } from "@/lib/tennis";
 import { gameDay } from "@/lib/track";
 import type { ApiUsage, StatPage } from "@/lib/types";
 
 /**
  * The check before games, with no page open (see lib/pregame for when it looks and what it buys).
- * Each look reads the free list, reads the sportsbooks when their last prices are running out, buys a
- * page when one is worth its credit, judges every saved line the way the pages do, and notes the good
- * picks so their results can be checked the next day. Two desks sharing a folder (DESK_SHARED_DIR)
- * take turns: whichever gets there first looks, and both show what it found.
+ * Each look reads the free list, reads the sportsbooks when their last prices are running out and
+ * PrizePicks' whole board when a game is close, buys a page when one is worth its credit, judges every
+ * saved line the way the pages do, reads an entry's numbers again before it counts, and notes the good
+ * picks so their results can be checked the next day. Two desks sharing a folder (DESK_SHARED_DIR) take turns: whichever gets there first looks, and
+ * both show what it found.
  */
 
 const MIN = 60_000;
@@ -49,6 +76,8 @@ const SETTING = "pregame-setting";
 const LOCK = "pregame-run";
 /** A look is a few reads, some waiting a minute for their turn: a lock older than this is a crashed run's. */
 const STALE_MS = 10 * MIN;
+/** A page is bought only once the whole board has been read this recently: it's for what the board leaves out. */
+const BOARD_FIRST_MS = 60 * MIN;
 const KEEP_NIGHTS = 60;
 const KEEP_PICKS = 40;
 const SCORE_BACK_MS = 7 * 86_400_000;
@@ -61,11 +90,11 @@ const readNights = async (): Promise<Night[]> => (await readJson<Night[]>(NIGHTS
 /** Credits a day it may use: set on the Settings page, for every desk sharing the folder. */
 async function readCap(): Promise<number> {
   const cap = (await readJson<{ cap?: number }>(SETTING))?.cap;
-  return typeof cap === "number" ? Math.min(MAX_PAGES, Math.max(0, Math.round(cap))) : MAX_PAGES;
+  return typeof cap === "number" ? Math.min(MAX_CREDITS, Math.max(0, Math.round(cap))) : MAX_CREDITS;
 }
 
 export async function setPregameCap(cap: number): Promise<void> {
-  await writeJson(SETTING, { cap: Math.min(MAX_PAGES, Math.max(0, Math.round(cap))) });
+  await writeJson(SETTING, { cap: Math.min(MAX_CREDITS, Math.max(0, Math.round(cap))) });
 }
 
 /** Today's night, started when there isn't one yet. */
@@ -73,7 +102,7 @@ function tonight(nights: Night[], now: number): Night {
   const day = gameDay(iso(now));
   const last = nights.at(-1);
   if (last?.day === day) return last;
-  const night: Night = { day, looks: 0, lookedAt: iso(0), checked: 0, spent: 0, pages: [], picks: [], entry: null };
+  const night: Night = { day, rules: RULES, looks: 0, lookedAt: iso(0), checked: 0, spent: 0, pages: [], picks: [], entry: null };
   nights.push(night);
   return night;
 }
@@ -81,7 +110,44 @@ function tonight(nights: Night[], now: number): Night {
 const save = (nights: Night[]) => writeJson(NIGHTS, nights.slice(-KEEP_NIGHTS));
 
 // ---------------------------------------------------------------------------
-// Buying a page
+// PrizePicks' whole board, which costs no credits
+
+/** The board covers the US leagues. Tennis lines come from their own read (see refreshTennis), so tennis starts don't call for it. */
+const covered = (league: string) => league.toUpperCase() !== TENNIS;
+
+/** Starts of the games the board covers, from the sportsbooks' prices. */
+const coveredStarts = (index: ReadonlyMap<string, { game?: string | null; startsAt: string | null }[]>): number[] => [
+  ...new Map([...index].filter(([key]) => covered(key.split("|")[0]!)).flatMap(([, all]) => all.map((e) => [e.game ?? e.startsAt, Date.parse(e.startsAt ?? "")] as const))).values(),
+];
+
+/** Reads the board, and lays what it shows over the lines bought before. */
+async function readBoard(): Promise<boolean> {
+  if (!(await refreshFullBoard())) return false;
+  const now = Date.now();
+  await noteReadings(boardReadings(await savedRows(), await readFullBoard(now), now), now);
+  return true;
+}
+
+/** Whether someone opening a page now should get a newer board. `starts`: the games the desk can judge. */
+export async function pageWantsBoard(lines: { league: string; startsAt: string | null }[], now = Date.now()): Promise<boolean> {
+  if (!extraBooksConfigured()) return false;
+  const { left, last } = await boardAllowance(now);
+  return boardForPage({ starts: gameStarts(lines.filter((l) => covered(l.league))), last, left, now });
+}
+
+/** Reads the board for a page, and notes what each line was worth with it. */
+export async function readBoardForPage(): Promise<void> {
+  if (await readBoard()) await judgeSaved(Date.now());
+}
+
+/** Whether the board can say if PrizePicks still has this pick's number: it leaves out whole ones. */
+const onBoard = (c: PickCandidate) => covered(c.league) && !Number.isInteger(c.line);
+
+/** Whether an entry's numbers can still be checked before it's shown: by the board, or with a credit. */
+const canCheck = async (a: Allowance): Promise<boolean> => canReread(a) || (await boardAllowance(a.now)).left > 0;
+
+// ---------------------------------------------------------------------------
+// Spending credits
 
 /** The saved count of what's left this month, unknown when it's from last month. */
 async function savedCredits(now: number): Promise<ApiUsage> {
@@ -97,63 +163,116 @@ async function creditsLeft(now: number): Promise<ApiUsage> {
   return savedCredits(now);
 }
 
-/** Buys the page most likely to hold good picks, when the day's allowance and the prices say one is worth it. */
-async function maybeBuy(nights: Night[], now: number): Promise<{ page: StatPage; note: NightPage } | null> {
-  const night = tonight(nights, now);
-  const last = night.pages.at(-1);
-  if (!apiConfigured() || (last && now - Date.parse(last.at) < BUY_GAP_MS)) return null;
-  const [cap, settings, usage, index, opts] = await Promise.all([readCap(), syncedSettings(), creditsLeft(now), extraIndex(now), priceOptions()]);
-  const games = new Map([...index.values()].flat().map((e) => [e.game ?? e.startsAt, Date.parse(e.startsAt ?? "")]));
-  const left = pagesLeft({
+async function allowance(night: Pick<Night, "spent">, now: number, usage: ApiUsage): Promise<Allowance> {
+  const [cap, settings] = await Promise.all([readCap(), syncedSettings()]);
+  return {
     now,
-    cap,
+    cap: apiConfigured() ? cap : 0,
     spent: night.spent,
     remaining: usage.creditsRemaining,
     reserve: settings.creditReserve,
     resetsAt: usage.resetAt ? Date.parse(usage.resetAt) : null,
-    begun: shareBegun(games.values(), now),
-  });
-  if (left < 1) return null;
-  const plan = bestPage({ index, now, opts, bought: nights.slice(-2).flatMap((n) => n.pages), scores: statScores(nights) });
-  if (!plan) return null;
+  };
+}
 
-  // Counted before it's asked for, so a crash or a lost answer can't lead to one page too many.
+/**
+ * Makes a request that costs a credit. It's counted before it's asked for, so a crash or a lost answer
+ * can't lead to one too many, and taken back when it turns out free. Null when it fails.
+ */
+async function spend<T>(nights: Night[], night: Night, ask: () => Promise<T>): Promise<T | null> {
+  const before = (await readUsage()).creditsRemaining;
   night.spent += 1;
   await save(nights);
   try {
-    const page = await buyPage(plan);
+    const got = await ask();
     const after = (await readUsage()).creditsRemaining;
     // An unchanged count means it came free.
-    if (after != null && after === usage.creditsRemaining) night.spent -= 1;
-    const { league, stat, from, to, expected } = plan;
-    const note: NightPage = { league, stat, from, to, at: page.fetchedAt, lines: page.rows.length, expected, found: 0 };
-    night.pages.push(note);
-    await save(nights);
-    return { page, note };
+    if (after != null && after === before) night.spent -= 1;
+    return got;
   } catch (err) {
     // PrizePicks doesn't charge for an answer that's an error. With no answer at all there's no telling.
     if (err instanceof PrizePicksApiError && err.status > 0) night.spent -= 1;
-    await save(nights);
     return null;
   }
 }
 
+/**
+ * Buys the page most likely to hold good picks, when the day's allowance and the prices say one is worth
+ * it. `done`: none will be bought with what's left of today's games.
+ */
+async function maybeBuy(nights: Night[], now: number): Promise<{ bought: { page: StatPage; note: NightPage } | null; done: boolean }> {
+  const night = tonight(nights, now);
+  const [a, index, opts, board] = await Promise.all([allowance(night, now, await creditsLeft(now)), extraIndex(now), priceOptions(), readFullBoard(now)]);
+  const starts = coveredStarts(index);
+  const begun = shareBegun(starts, now);
+  // Close to the last games there's no time left to come back to an entry: the credit held for that buys a page too.
+  const hold = !night.rereads?.length && starts.some((t) => t > now + HOLD_MS);
+  if (pagesLeft({ ...a, begun, hold }) < 1) return { bought: null, done: begun >= 1 };
+  const last = night.pages.at(-1);
+  if (last && now - Date.parse(last.at) < BUY_GAP_MS) return { bought: null, done: false };
+  const read = Object.entries(board).some(([league, b]) => covered(league) && now - Date.parse(b.at) < BOARD_FIRST_MS);
+  if (!read && (await boardAllowance(now)).left > 0) return { bought: null, done: false };
+  const seen = new Set(Object.values(board).flatMap((b) => b.offers.map((o) => extraKey(o.league, o.player, o.stat))));
+  const plan = bestPage({ index, now, opts, bought: nights.slice(-2).flatMap((n) => n.pages), scores: statScores(nights), seen });
+  if (!plan) return { bought: null, done: begun >= 1 };
+
+  const page = await spend(nights, night, () => buyPage(plan));
+  const { league, stat, from, to, expected } = plan;
+  const note: NightPage | null = page && { league, stat, from, to, at: page.fetchedAt, lines: page.rows.length, expected, found: 0 };
+  if (note) night.pages.push(note);
+  await save(nights);
+  return { bought: page && note && { page, note }, done: false };
+}
+
+/** Tries a look may take at an entry's numbers: each pick found off the board leaves another entry to ask about, at no cost. */
+const TRIES = 3;
+
+/**
+ * Reads PrizePicks' numbers again when an entry hangs on older ones, and judges everything anew: from the
+ * whole board when that can tell, or for a credit. `late`: there's no better use for the credit, so a long
+ * shot will do (see lib/reread).
+ */
+async function settle(nights: Night[], was: Judgement, late: boolean): Promise<Judgement> {
+  let seen = was;
+  for (let i = 0; i < TRIES; i += 1) {
+    const now = Date.now();
+    const night = tonight(nights, now);
+    const plan = rereadPlan(seen.candidates, { ...seen.opts, now, sure: night.sure ?? [], late });
+    if (plan.length === 0) return seen;
+    const note = (stood: (c: PickCandidate) => boolean) => {
+      night.rereads = [
+        ...(night.rereads ?? []),
+        { at: iso(now), picks: plan.map((c) => ({ id: c.key, read: c.lineAsOf ?? null, was: c.was ?? null, chance: countedOf(c), stood: stood(c) })) },
+      ];
+      night.sure = [...new Set([...(night.sure ?? []), ...plan.filter(stood).map((c) => c.propKey)])];
+    };
+    if (plan.every(onBoard) && (await boardAllowance(now)).left > 0 && (await readBoard())) {
+      seen = await judgeSaved(Date.now());
+      const up = new Set(seen.candidates.filter((c) => Date.parse(c.lineAsOf ?? "") >= now - MIN).map((c) => c.key));
+      note((c) => up.has(c.key));
+      await save(nights);
+      continue;
+    }
+    if (!canReread(await allowance(night, now, await creditsLeft(now)))) return seen;
+    const got = await spend(nights, night, () => readAgain(plan));
+    night.unread = got ? undefined : true;
+    if (got?.read) {
+      note((c) => {
+        const r = got.readings[c.rowId!];
+        return r != null && !r.gone && r.line === c.line && (c.side === "over" ? r.more : r.less);
+      });
+    }
+    await save(nights);
+    if (!got) return seen;
+    await noteReadings(got.readings, now);
+    seen = await judgeSaved(Date.now());
+    if (got.read) return seen;
+  }
+  return seen;
+}
+
 // ---------------------------------------------------------------------------
 // Looking
-
-/** Every line the desk has saved, judged as the pages judge it. */
-async function judgeSaved(now: number) {
-  const [cheat, leagues, settings, payouts, health] = await Promise.all([getCheatSheets(), savedLeagues(), syncedSettings(), getPayouts(), getAvailability(false)]);
-  const boards = await Promise.all(leagues.map(async (l) => withBooks(await savedBoard(l.league))));
-  const gathered = gatherLines({ sheets: cheat.sheets, boards, settings, payouts, now });
-  const candidates = withAvailability(gathered.candidates, availabilityFinder(health.reports));
-  const { minEdge, minEv } = settings;
-  return {
-    call: tonightCall(candidates, { now, payouts, minEdge, minEv }),
-    good: judgeAll(candidates, barsFrom(payouts, minEdge, minEv), now).filter((j) => isGood(j.verdict)),
-    minEv,
-  };
-}
 
 async function look(): Promise<void> {
   const nights = await readNights();
@@ -161,16 +280,28 @@ async function look(): Promise<void> {
   // Another desk may have looked while this one waited.
   if (Date.now() - Date.parse(night.lookedAt) < LOOK_EVERY_MS - MIN) return;
 
-  const wanted = wantedLeagues((await getCheatSheets()).sheets.flatMap((s) => s.rows));
+  const listed = (await getCheatSheets()).sheets.flatMap((s) => s.rows);
+  const wanted = wantedLeagues(listed);
   if (await extraBooksDue(wanted)) await refreshExtraBooks(wanted);
-  const bought = await maybeBuy(nights, Date.now());
+  if (await tennisDue(listed)) await refreshTennis(listed);
+  if (await fullBoardDue(coveredStarts(await extraIndex()).filter(Number.isFinite))) await readBoard();
+
+  night.unread = undefined;
+  let found = await settle(nights, await judgeSaved(Date.now()), false);
+  const { bought, done } = await maybeBuy(nights, Date.now());
+  if (bought) {
+    found = await judgeSaved(Date.now());
+    const ids = new Set(bought.page.rows.map((r) => r.id));
+    bought.note.found = found.judged.filter((j) => isGood(j.verdict) && j.c.rowId != null && ids.has(j.c.rowId)).length;
+    found = await settle(nights, found, false);
+  }
+  if (done) found = await settle(nights, found, true);
 
   const now = Date.now();
-  const { call, good, minEv } = await judgeSaved(now);
-  if (bought) {
-    const ids = new Set(bought.page.rows.map((r) => r.id));
-    bought.note.found = good.filter((j) => j.c.rowId != null && ids.has(j.c.rowId)).length;
-  }
+  const { candidates, opts, judged } = found;
+  // As the pages see it: what can't be checked anymore counts as it was last seen.
+  const settled = settledBy(night.sure ?? [], now, !night.unread && (await canCheck(await allowance(night, now, await savedCredits(now)))));
+  const call = tonightCall(candidates, { ...opts, now, settled });
   const seen = new Set(night.picks.map((p) => p.id));
   const note = (c: PickCandidate) => {
     if (seen.has(c.key)) return;
@@ -178,12 +309,16 @@ async function look(): Promise<void> {
     const { league, player, team, opponent, stat, line, side, startsAt } = c;
     night.picks.push({ id: c.key, league, player, team, opponent, stat, line, side, startsAt, chance: countedOf(c), at: iso(now) });
   };
-  for (const { c } of good) if (night.picks.length < KEEP_PICKS) note(c);
-  if (!night.entry && call.entry?.result) {
+  for (const { c, verdict } of judged) if (isGood(verdict) && settled(c) && night.picks.length < KEEP_PICKS) note(c);
+  // One that leans on a number seen a while ago doesn't count: PrizePicks may have another by now.
+  if (call.entry?.result && !call.recheck && !call.old) {
     const { entry, legs, result } = call.entry;
-    // Strong picks can carry one that's just short of good by itself: noted too, so the entry can be scored.
-    for (const l of legs) note(l.c);
-    night.entry = { at: iso(now), entry: entryKey(entry), picks: legs.map((l) => l.c.key), pAll: result.pAll, needs: worthAt(result.pAll, minEv) };
+    night.sure = [...new Set([...(night.sure ?? []), ...legs.map((l) => l.c.propKey)])];
+    if (!night.entry) {
+      // Strong picks can carry one that's just short of good by itself: noted too, so the entry can be scored.
+      for (const l of legs) note(l.c);
+      night.entry = { at: iso(now), entry: entryKey(entry), picks: legs.map((l) => l.c.key), pAll: result.pAll, needs: worthAt(result.pAll, marginFor(entry.picks, opts.minEv)) };
+    }
   }
   night.looks += 1;
   night.lookedAt = iso(now);
@@ -191,17 +326,38 @@ async function look(): Promise<void> {
   await save(nights);
 }
 
-/** Scores the last week's picks whose games are over, from ESPN's box scores (free). */
+/** Notes where the sportsbooks closed on the last week's picks, from the finished games the nightly lesson read. */
+async function noteCloses(nights: Night[]): Promise<boolean> {
+  const wanted = nights.flatMap((n) => n.picks.filter((p) => p.close === undefined && p.startsAt));
+  const read = new Map<string, Awaited<ReturnType<typeof finishedProps>>>();
+  const opts = wanted.length ? await priceOptions() : {};
+  let noted = false;
+  for (const p of wanted) {
+    const key = `${p.league}|${gameDay(p.startsAt!)}`;
+    if (!read.has(key)) read.set(key, await finishedProps(p.league, gameDay(p.startsAt!)));
+    const props = read.get(key);
+    if (!props) continue;
+    const stat = canonStatKey(p.stat);
+    const f = props.find((x) => x.stat === stat && playerKey(x.player) === playerKey(p.player));
+    const close = f ? closeAt(f, p.line, opts) : null;
+    p.close = close ? (p.side === "over" ? close.over : 1 - close.over) : null;
+    noted = true;
+  }
+  return noted;
+}
+
+/** Scores the last week's picks whose games are over, from ESPN's box scores (free), and notes where the sportsbooks closed on them. */
 async function scoreNights(now: number): Promise<void> {
   const nights = await readNights();
   const since = gameDay(iso(now - SCORE_BACK_MS));
   const recent = nights.filter((n) => n.day >= since);
+  if (await noteCloses(recent)) await save(nights);
   const waiting = recent.flatMap((n) => n.picks.filter((p) => !p.result && !p.skip && readyToGrade(p, now)).map((p) => ({ p, req: { ...p, id: `${n.day}|${p.id}` } })));
   if (waiting.length === 0) return;
   const got = new Map((await gradePicks(waiting.map((w) => w.req), now)).map((o) => [o.id, o]));
   for (const { p, req } of waiting) {
     const o = got.get(req.id);
-    if (o?.result) p.result = o.result;
+    if (o?.result) Object.assign(p, { result: o.result, actual: o.actual });
     else if (o && !o.retry) p.skip = true;
   }
   await save(nights);
@@ -224,6 +380,8 @@ async function tick(): Promise<void> {
       starts = gameStarts((await getCheatSheets()).sheets.flatMap((s) => s.rows));
       // With nothing listed (no connection, or between seasons) it asks again sooner.
       listedAt = starts.length ? now : now - IDLE_EVERY_MS + LOOK_EVERY_MS;
+      // Last night's games first: the picks' closing prices come out of the same read.
+      await learnFromFinished(now);
       await withLock(LOCK, STALE_MS, () => scoreNights(now));
     }
     if (!whenToLook(starts, now).active) return;
@@ -262,29 +420,40 @@ export function startPregame(): void {
 
 /** How the check stands, given when the games the desk has lines for start. Spends nothing. */
 export async function pregameStatus(lines: { league: string; startsAt: string | null }[], now = Date.now()): Promise<PregameStatus> {
-  const [cap, nights, usage] = await Promise.all([readCap(), readNights(), savedCredits(now)]);
+  const [nights, usage, board] = await Promise.all([readNights(), savedCredits(now), readFullBoard(now)]);
   const off = switchedOff() ? "switched_off" : extraBooksConfigured() ? null : "no_books";
   const w = whenToLook(gameStarts(lines), now);
   const night = nights.at(-1);
   const today = night && night.day === gameDay(iso(now)) && night.looks > 0 ? night : null;
   const active = !off && w.active;
   const next = active ? Math.max(now, Date.parse(today?.lookedAt ?? "") + LOOK_EVERY_MS || now) : off ? null : w.opens;
+  const credits = await allowance({ spent: today?.spent ?? 0 }, now, usage);
+  const reread = today?.rereads?.at(-1);
+  const before = nights.findLast((n) => n !== today && n.picks.length > 0);
+  const going = active && now - Math.max(Date.parse(today?.lookedAt ?? "") || 0, w.opens ?? 0) < LOST_MS;
   return {
     off,
-    cap: apiConfigured() ? cap : 0,
+    cap: credits.cap,
     left: usage.creditsRemaining,
     active,
     opensAt: w.opens == null ? null : iso(w.opens),
     firstGame: w.first == null ? null : iso(w.first),
     nextLookAt: next == null ? null : iso(next),
+    confirms: !going ? null : !today?.unread && (await canCheck(credits)) ? "any" : "listed",
+    board: Object.entries(board).reduce<PregameStatus["board"]>((b, [league, r]) => (covered(league) ? { at: r.at, lines: (b?.lines ?? 0) + r.offers.length } : b), null),
     today: today && {
       looks: today.looks,
       lookedAt: today.lookedAt,
       checked: today.checked,
       spent: today.spent,
       pages: today.pages,
+      picks: today.picks,
+      sure: today.sure ?? [],
       entry: today.entry && { at: today.entry.at, entry: today.entry.entry },
+      reread: reread ? { at: reread.at, asked: reread.picks.length, stood: reread.picks.filter((p) => p.stood).length } : null,
     },
-    record: pregameRecord(nights),
+    before: before ? { day: before.day, picks: before.picks } : null,
+    record: pregameRecord(byRules(nights).now),
+    older: byRules(nights).before.length ? pregameRecord(byRules(nights).before) : null,
   };
 }

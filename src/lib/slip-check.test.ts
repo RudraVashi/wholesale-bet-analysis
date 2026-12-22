@@ -51,7 +51,7 @@ function cand(over: Partial<PickCandidate> & { player: string }): PickCandidate 
     startsAt: START,
     gameKey: "",
     fair: 0.56,
-    books: ["fanduel", "draftkings"],
+    books: ["fanduel", "draftkings", "caesars", "betmgm"],
     pricesAsOf: FRESH,
     lineAsOf: FRESH,
     source: "cheatsheet",
@@ -194,6 +194,20 @@ describe("checking a pick before you play", () => {
     const c = check(camara, price({ asOf: old, seen: old }));
     assert.deepEqual([kinds(c), c.level], [["old_prices", "old_line"], "unknown"]);
     assert.match(c.findings[1]!.text, /check the app still shows 4\.5/);
+  });
+
+  it("looks again at a pick that turned good after PrizePicks was last seen with its number", () => {
+    const seen = (was: number | null, lineAsOf = FRESH, counted = 0.6) =>
+      check(camara, lineNow(camara, lineIndex([cand({ player: "Toumani Camara", fair: counted, counted, was, lineAsOf })]), undefined));
+    const turned = seen(0.5);
+    assert.deepEqual([kinds(turned), turned.level], [["old_line"], "look"]);
+    assert.match(turned.findings[0]!.text, /^The sportsbooks' prices moved after the desk last saw PrizePicks with 4\.5 \(at 6:50 PM\), so it has probably changed\. Keep this pick only if the app still shows 4\.5\.$/);
+    // As good then as now, or not good now either: nothing to say.
+    assert.deepEqual(kinds(seen(0.6)), []);
+    assert.deepEqual(kinds(seen(0.5, FRESH, 0.545)), []);
+    // Seen 45 minutes ago, and no telling what it was worth then: the desk doesn't know.
+    const old = seen(null, "2026-12-16T00:15:00Z");
+    assert.deepEqual([kinds(old), old.level], [["old_line"], "unknown"]);
   });
 
   it("only watches who plays once the entry is in", () => {

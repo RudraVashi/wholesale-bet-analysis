@@ -3,6 +3,7 @@ import { GAME_OVER_AFTER, gradeFromLogs, readyToGrade, type GradeOutcome, type G
 import { normName } from "@/lib/pick";
 import { researchLeague, type GameLogEntry } from "@/lib/research";
 import { playerLogs } from "@/lib/server/espn";
+import { gradeTennis, TENNIS, tennisMatches, type TennisMatch } from "@/lib/tennis";
 
 /**
  * Grades Pick of the Day records from ESPN box scores (free, keyless). A
@@ -53,7 +54,32 @@ export function gradeWith(r: GradeRequest, got: LogsOrError | undefined, now: nu
   return gradeFromLogs(r, got ?? [], now);
 }
 
+const isTennis = (r: Pick<GradeRequest, "league">) => r.league.toUpperCase() === TENNIS;
+
+const scoreboards = new Map<string, { at: number; matches: Promise<TennisMatch[]> }>();
+const SCORES_FOR_MS = 10 * 60_000;
+
+/** One tour's singles matches around a day, from ESPN's scoreboard (free): an answer covers the whole tournament. */
+function tennisDay(tour: "atp" | "wta", day: string, now: number): Promise<TennisMatch[]> {
+  const key = `${tour}|${day}`;
+  const had = scoreboards.get(key);
+  if (had && now - had.at < SCORES_FOR_MS) return had.matches;
+  const matches = fetch(`https://site.api.espn.com/apis/site/v2/sports/tennis/${tour}/scoreboard?dates=${day}`, { cache: "no-store", signal: AbortSignal.timeout(20_000) })
+    .then(async (r) => (r.ok ? tennisMatches(await r.json()) : []))
+    .catch(() => []);
+  if (scoreboards.size > 20) scoreboards.clear();
+  scoreboards.set(key, { at: now, matches });
+  return matches;
+}
+
+/** Grades tennis picks from ESPN's set scores. */
+async function gradeMatches(reqs: GradeRequest[], now: number): Promise<Map<string, GradeOutcome>> {
+  const days = new Set(reqs.filter((r) => readyToGrade(r, now)).map((r) => new Date(r.startsAt!).toISOString().slice(0, 10).replaceAll("-", "")));
+  const matches = (await Promise.all([...days].flatMap((d) => (["atp", "wta"] as const).map((tour) => tennisDay(tour, d, now))))).flat();
+  return new Map(reqs.map((r) => [r.id, readyToGrade(r, now) ? gradeTennis(r, matches, now) : { id: r.id, result: null, actual: null, note: "The match isn't over yet.", retry: true }]));
+}
+
 export async function gradePicks(reqs: GradeRequest[], now = Date.now()): Promise<GradeOutcome[]> {
-  const logs = await logsFor(reqs, now);
-  return reqs.map((r) => gradeWith(r, logs.get(logsKey(r)), now));
+  const [logs, tennis] = await Promise.all([logsFor(reqs.filter((r) => !isTennis(r)), now), gradeMatches(reqs.filter(isTennis), now)]);
+  return reqs.map((r) => tennis.get(r.id) ?? gradeWith(r, logs.get(logsKey(r)), now));
 }

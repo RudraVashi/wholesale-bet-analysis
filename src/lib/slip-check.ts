@@ -3,7 +3,7 @@ import { pricedAt, type BoardLine } from "@/lib/board-games";
 import { injuryLabel } from "@/lib/context";
 import { nextBest, oneTeam, type Bent, type BuildOptions } from "@/lib/entry-builder";
 import { ageSeconds, ago, dayLabel, pct, stamp, timeOfDay } from "@/lib/format";
-import { countedOf, gameKey, normName, otherSide, type PickCandidate } from "@/lib/pick";
+import { countedOf, gameKey, normName, numberHolds, otherSide, turnedGood, type PickCandidate } from "@/lib/pick";
 import { isCurrent } from "@/lib/pricing/fresh";
 import { entryLabel, entryWith } from "@/lib/pricing/pickem";
 import type { Side, Tier } from "@/lib/types";
@@ -54,6 +54,8 @@ export interface PriceNow {
   /** When PrizePicks was last seen with this number. */
   seen: string | null;
   adjusted: boolean | null;
+  /** The desk's line it came from, which says whether the number can still be counted on. None for goblins and demons. */
+  pick?: PickCandidate;
 }
 
 export interface LineNow {
@@ -121,6 +123,7 @@ export function lineNow(leg: CheckLeg, index: LineIndex, row: BoardLine | undefi
       asOf: same.pricesAsOf,
       seen: same.lineAsOf ?? null,
       adjusted: same.adjusted,
+      pick: same,
     };
     return { price, listed: true, moved: null };
   }
@@ -255,7 +258,12 @@ function numberAndPrice(leg: CheckLeg, line: LineNow, now: number, add: Add) {
   }
   const at = { now, startsAt: leg.startsAt };
   if (!isCurrent(price.asOf, at)) add("old_prices", "unknown", `Its prices are from ${ago(ageSeconds(price.asOf, now))}, too old this close to the start.`);
-  if (!isCurrent(price.seen, at)) add("old_line", "unknown", `PrizePicks' number was last seen ${ago(ageSeconds(price.seen, now))}: check the app still shows ${leg.line}.`);
+  if (price.pick && turnedGood(price.pick)) {
+    const seen = price.seen ? ` (at ${timeOfDay(price.seen)})` : "";
+    add("old_line", "look", `The sportsbooks' prices moved after the desk last saw PrizePicks with ${leg.line}${seen}, so it has probably changed. Keep this pick only if the app still shows ${leg.line}.`);
+  } else if (!isCurrent(price.seen, at) || (price.pick && !numberHolds(price.pick, now))) {
+    add("old_line", "unknown", `PrizePicks' number was last seen ${ago(ageSeconds(price.seen, now))}: check the app still shows ${leg.line}.`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -310,7 +318,7 @@ function headlineOf(flagged: LegCheck[], unsure: number, stage: Stage): string {
   if (stop) return `Fix ${plural(stop, "pick")} before you play${look ? `, and look at ${look} more` : ""}`;
   if (look) return `${plural(look, "pick")} to look at before you play`;
   if (unsure) return `Nothing found, but ${plural(unsure, "pick")} couldn't be fully checked`;
-  return "Nothing to fix: everyone is expected to play, PrizePicks still has these numbers, and no chance has dropped";
+  return "Nothing to fix: everyone is expected to play, PrizePicks had the same numbers at the last look, and no chance has dropped";
 }
 
 /** One line per thing the desk couldn't check; a missing or old injury report is said once for the sport. */
