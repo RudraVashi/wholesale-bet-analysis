@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { AltChance } from "@/lib/alt-lines";
 import { useAltLines } from "@/lib/client/alt-rows";
+import { DiscountCheck } from "@/components/research/discount-check";
 import { Heading, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts";
 import { PickRow } from "@/components/simple/pick-row";
 import { useSlip } from "@/lib/client/desk";
@@ -29,6 +30,7 @@ export function SimpleLookup() {
   const alts = useAltLines(now);
   const [query, setQuery] = useState(params.get("q") ?? "");
   const selectedId = params.get("p");
+  const discount = params.get("discount") != null;
 
   const index = useMemo(
     () => (now ? buildPlayerIndex(candidates.filter((c) => !(Date.parse(c.startsAt ?? "") <= now)), alts.lines, []) : []),
@@ -46,6 +48,7 @@ export function SimpleLookup() {
     const sp = new URLSearchParams();
     if (next.p) sp.set("p", next.p);
     if (next.q) sp.set("q", next.q);
+    if (discount) sp.set("discount", "1");
     const to = sp.size ? `${pathname}?${sp}` : pathname;
     if (replace) router.replace(to, { scroll: false });
     else router.push(to);
@@ -104,6 +107,7 @@ export function SimpleLookup() {
                 Each shows the likelier side, or the only one offered. The other side hits the rest of the time: if Less is 52 in 100, More is about 48.
               </p>
             ) : null}
+            <DiscountCheck key={selected.id} player={selected} candidates={candidates} payouts={desk.payouts} settings={desk.settings} now={now} open={discount} loading={!ready} />
             {selected.alts.length ? <AltList alts={selected.alts} chances={alts.chances} /> : null}
           </section>
         ) : selectedId ? (
@@ -141,6 +145,7 @@ export function SimpleLookup() {
             </p>
           )
         ) : null}
+        {selected || selectedId ? null : <DiscountCheck player={null} candidates={candidates} payouts={desk.payouts} settings={desk.settings} now={now} open={discount} loading={!ready} />}
         <PricesAsOf desk={desk} />
       </div>
       <aside className="space-y-4">

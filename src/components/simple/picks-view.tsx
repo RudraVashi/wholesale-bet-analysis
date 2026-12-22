@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { SinceLastVisit } from "@/components/board/since-last-visit";
 import { AnswerCard } from "@/components/simple/answer-card";
 import { GamePicks } from "@/components/simple/game-picks";
+import { DiscountHint } from "@/components/research/discount-check";
 import { Checking, Heading, LabelKey, LookUpBox, Panel } from "@/components/simple/parts";
 import { PickWords } from "@/components/simple/pick-row";
 import { UndoBar, type Undoable } from "@/components/ui/undo-bar";
@@ -15,6 +16,7 @@ import { useDeskLines } from "@/lib/client/desk-lines";
 import { usePickOfDay } from "@/lib/client/pick-of-day";
 import { useStored } from "@/lib/client/store";
 import { useTonight } from "@/lib/client/tonight";
+import { isTacoTuesday } from "@/lib/discount";
 import { countedOf, type ScoredPick } from "@/lib/pick";
 import { byGame, didWords, eveningScore, inHundred, judgeAll, needInHundred, scoreWords, tally, tempting } from "@/lib/plain";
 
@@ -43,6 +45,7 @@ export function PicksView() {
   const games = useMemo(() => byGame(judged), [judged]);
   const hot = useMemo(() => tempting(judged, inEntry).slice(0, 3), [judged, inEntry]);
   const counts = tally(judged);
+  const tacos = isTacoTuesday(now);
   const evening = cheat.data?.pregame && eveningScore(cheat.data.pregame);
   const good = counts.play + counts.check + counts.trio;
   const note = [
@@ -63,6 +66,7 @@ export function PicksView() {
     <div className="mx-auto grid max-w-[1120px] gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="space-y-6">
         {ready ? <AnswerCard call={call} desk={desk} slip={slip} onFill={fill} /> : <Checking />}
+        {tacos ? <DiscountHint now={now} className="px-1 text-[15px]" /> : null}
         <Welcome />
         <SinceLastVisit now={now} plain />
         {ready && games.length ? (
@@ -85,6 +89,7 @@ export function PicksView() {
 
       <aside className="space-y-4" aria-label="More help">
         <LookUpBox />
+        {tacos ? null : <DiscountHint now={now} className="px-4" />}
         {ready && hot.length ? (
           <Panel className="px-4 py-3.5">
             <h2 className="text-[15px] font-medium text-[var(--fg)]">Don&apos;t get talked into these</h2>

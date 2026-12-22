@@ -4,6 +4,7 @@ import { ChevronDown, CircleCheck, Clock3, Eye } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import { PastBadge, TopMark } from "@/components/good/marks";
+import { DiscountHint } from "@/components/research/discount-check";
 import { Checking, Heading, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts";
 import { PickRow, PickWords } from "@/components/simple/pick-row";
 import { Button } from "@/components/ui/button";
@@ -123,6 +124,7 @@ export function SimpleGood() {
         ) : null}
 
         {closest ? <p className="max-w-[62ch] px-1 text-[15px] leading-relaxed text-[var(--fg-muted)]">{closest}</p> : null}
+        <DiscountHint now={desk.now} className="px-1 text-[15px]" />
 
         <Past days={list.past} quiet={good > 0 || words.entry} need={desk.bars.trio} />
       </div>

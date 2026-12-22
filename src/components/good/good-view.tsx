@@ -4,6 +4,7 @@ import { Check, ChevronDown, Plus } from "lucide-react";
 import { useCallback, useState } from "react";
 import { BehindBadge } from "@/components/board/behind-badge";
 import { PastBadge, TopMark } from "@/components/good/marks";
+import { DiscountHint } from "@/components/research/discount-check";
 import { PricesAsOf } from "@/components/simple/parts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -85,6 +86,7 @@ export function GoodView() {
             </Section>
           ) : null}
           {closest ? <p className="max-w-[80ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">{closest}</p> : null}
+          <DiscountHint now={now} className="max-w-[80ch]" />
 
           {list.past.map(({ day, label, picks: gone }, i) => (
             <Card key={day} className="px-4 py-3">

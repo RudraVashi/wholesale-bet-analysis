@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useEsports } from "@/components/esports/esports-view";
+import { DiscountCheck } from "@/components/research/discount-check";
 import { PlayerHistory } from "@/components/research/player-history";
 import type { AltChance } from "@/lib/alt-lines";
 import { useAltLines } from "@/lib/client/alt-rows";
@@ -105,7 +106,7 @@ function AltCell({ c }: { c: AltChance | null | undefined }) {
   );
 }
 
-function PlayerDetail({ e, chances, now, onBack }: { e: PlayerEntry; chances: Map<string, AltChance | null>; now: number; onBack: () => void }) {
+function PlayerDetail({ e, chances, now, onBack, discount }: { e: PlayerEntry; chances: Map<string, AltChance | null>; now: number; onBack: () => void; discount: React.ReactNode }) {
   const slip = useSlip();
   const [chosen, setChosen] = useState<{ prop: number; side: "over" | "under" | null }>({ prop: 0, side: null });
   const prop: PlayerProp | undefined = e.props[chosen.prop];
@@ -202,6 +203,8 @@ function PlayerDetail({ e, chances, now, onBack }: { e: PlayerEntry; chances: Ma
           </CardBody>
         </Card>
       ) : null}
+
+      {discount}
 
       {prop && canResearch ? (
         <div>
@@ -313,6 +316,7 @@ export function PlayersView() {
   const router = useRouter();
   const pathname = usePathname();
   const selectedId = params.get("p");
+  const wantsDiscount = params.get("discount") != null;
   const [query, setQuery] = useState(params.get("q") ?? "");
   const now = useNow(30_000);
   const { settings } = useSettings();
@@ -336,12 +340,15 @@ export function PlayersView() {
     const sp = new URLSearchParams();
     if (next.p) sp.set("p", next.p);
     if (next.q) sp.set("q", next.q);
+    if (wantsDiscount) sp.set("discount", "1");
     const qs = sp.toString();
     router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: true });
   };
 
+  const discount = <DiscountCheck player={selected} candidates={lines.candidates} payouts={payouts} settings={settings} now={now} open={wantsDiscount} loading={!ready} />;
+
   if (selectedId) {
-    if (selected) return <PlayerDetail key={selected.id} e={selected} chances={alts.chances} now={now} onBack={() => go({ q: query || null })} />;
+    if (selected) return <PlayerDetail key={selected.id} e={selected} chances={alts.chances} now={now} onBack={() => go({ q: query || null })} discount={discount} />;
     return (
       <div className="space-y-3 text-[14px]">
         <button type="button" onClick={() => go({ q: query || null })} className="inline-flex items-center gap-1 text-[13px] text-[var(--fg-muted)] hover:text-[var(--fg)]">
@@ -375,7 +382,10 @@ export function PlayersView() {
           value={query}
           onChange={(ev) => {
             setQuery(ev.target.value);
-            router.replace(ev.target.value ? `${pathname}?q=${encodeURIComponent(ev.target.value)}` : pathname, { scroll: false });
+            const sp = new URLSearchParams();
+            if (ev.target.value) sp.set("q", ev.target.value);
+            if (wantsDiscount) sp.set("discount", "1");
+            router.replace(sp.size ? `${pathname}?${sp}` : pathname, { scroll: false });
           }}
           onKeyDown={(ev) => {
             if (ev.key === "Enter" && results[0]) go({ p: results[0].id, q: query });
@@ -429,6 +439,7 @@ export function PlayersView() {
           )}
         </Card>
       )}
+      {discount}
     </div>
   );
 }

@@ -12,6 +12,9 @@ export interface Tested {
 }
 
 export const TESTED: Tested[] = [
+  { idea: "Judge PrizePicks' discounted numbers", found: "Normal numbers of 14.5 or more, lowered by 15, 20 and 25%, said 67, 72 and 78 and hit 66, 71 and 76, where a pick needs 58. The desk counts them 2 lower than they say.", kept: true, on: "Dec 22, 2026: 424 NBA games, 9,318 lines" },
+  { idea: "Look at every line every two minutes", found: "It would have seen 252 good lines where the desk's reads find 34 to 47. Half were gone within 6 minutes, and 106 were still good after 5. The free allowance doesn't stretch to it.", kept: false, on: "Dec 22, 2026: 326 NBA games" },
+  { idea: "Ask for less where an app pays more", found: "Twice as many lines looked good. They said 55.2, and the closing prices of four or more sportsbooks put them at 54.2, so the point more stays.", kept: false, on: "Dec 22, 2026: 78 NBA games" },
   { idea: "Read each game's prices when PrizePicks' board is read", found: "Half of the NBA lines in their last hour and a half had no price that still counted, so they could only be skips. By each game's own clock, on the same free allowance, it finds 45 good lines where it found 36, worth as much by the start.", kept: true, on: "Dec 22, 2026: 326 NBA games" },
   { idea: "Read Pinnacle right after PrizePicks' board", found: "81 in 100 games had a Pinnacle price when the board was read, where 44 did before.", kept: true, on: "Dec 22, 2026: 49 nights" },
   { idea: "Read every game three times in its last 80 minutes", found: "It looked better in the last hour. Over the whole evening it found fewer good lines with a page open, 36 where there had been 44.", kept: false, on: "Dec 22, 2026: 326 NBA games" },

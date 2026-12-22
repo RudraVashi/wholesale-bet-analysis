@@ -35,6 +35,11 @@ export const GLOSSARY = {
     def: "A goblin is an easier number that pays less. A demon is a harder one that pays more. Both are More only.",
     more: "PrizePicks doesn't publish what they pay, so the desk shows how often each hits and what your picks would have to pay together.",
   },
+  discount: {
+    term: "Discount (Flash Sale, Taco)",
+    def: "PrizePicks lowers one player's number for a few hours, so More hits far more often. It says these pay the same as usual, but check: its payout rules say a discount can change that.",
+    more: "A goblin is an easier number too, but it pays less. The desk can't see discounts: look the player up and type in the number your app shows. Each one goes in one entry, usually up to a small amount.",
+  },
   adjusted: {
     term: "Odds-adjusted",
     def: "PrizePicks may pay less than its normal rate on this pick. Check the payout the app shows before you play it.",
@@ -157,7 +162,7 @@ export const GLOSSARY = {
 export type TermId = keyof typeof GLOSSARY;
 
 export const GLOSSARY_SECTIONS: { title: string; ids: TermId[] }[] = [
-  { title: "On PrizePicks", ids: ["pick", "line", "power", "flex", "altLines", "adjusted", "noShow"] },
+  { title: "On PrizePicks", ids: ["pick", "line", "power", "flex", "altLines", "discount", "adjusted", "noShow"] },
   { title: "Is a pick any good?", ids: ["fair", "counted", "breakEven", "edge", "ev", "payout", "confidence", "behind", "moved", "stale", "lean", "hold", "odds", "correlation"] },
   { title: "How much to bet", ids: ["bankroll", "kelly", "exposure"] },
   { title: "Bets on games", ids: ["moneyline", "spread", "total", "combo", "fairPayout"] },

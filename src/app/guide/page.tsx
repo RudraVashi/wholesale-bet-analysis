@@ -197,6 +197,26 @@ export default function GuidePage() {
         </ol>
       </Part>
 
+      <Part title="Discounted numbers" id="discounts">
+        <p>
+          On Tuesdays (&quot;Taco Tuesday&quot;) and in Flash Sales, PrizePicks lowers a player&apos;s number for a few hours. At the usual payout that beats any
+          normal pick. In 424 NBA games, numbers of 14.5 or more would have hit <B>71 times in 100</B> lowered by a fifth, and <B>76</B> lowered by a quarter. A
+          2-pick needs {needInHundred(NEED)} from each.
+        </p>
+        <p>
+          The desk can&apos;t see which numbers are discounted. <To href="/players?discount=1">Look the player up</To> and type in the number your app shows: it says
+          how often that hits, and which pick to put next to it.
+        </p>
+        <p>
+          Check what a 2-pick with it pays before you play. PrizePicks says a discount pays the same, but its payout rules say it can change that. If your app shows
+          something else, type that in too.
+        </p>
+        <p>
+          Each discount goes in one entry, usually up to a small amount ($20 is PrizePicks&apos; example), and not with another promo. It can still miss: a 2-pick
+          with one in it loses more often than it wins.
+        </p>
+      </Part>
+
       <Part title="What usually costs people money">
         <dl className="space-y-3">
           {TRAPS.map(([what, why]) => (
