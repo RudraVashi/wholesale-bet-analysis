@@ -356,7 +356,8 @@ the replay can't know, so check the payout.
 **Two desks on one PC.** `npm run dev` and `npm run phone` from two folders each keep their own saved data. Set
 `DESK_SHARED_DIR` in one to the other's `.cache` folder (`DESK_SHARED_DIR=../.cache`) and they share everything
 that comes out of a monthly allowance: lines, the sportsbooks' prices, the credit count and this check, which then
-runs once for both.
+runs once for both. The slip, bets and settings stay each desk's own. The desk with the setting reads the other's too
+when it does the check, so an alert never goes against a pick on either slip, or to an app left out on either.
 
 ## Discounts
 

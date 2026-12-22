@@ -1,11 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AlertInput } from "@/lib/alerts";
 import type { PickCandidate } from "@/lib/pick";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 
-/** Sends alerts to a pretend ntfy, for alerts.test.ts. Nothing leaves the PC. */
+/** Sends alerts to a pretend ntfy, and reads the slip and settings of a pretend desk whose folder this one shares, for alerts.test.ts. Nothing leaves the PC. */
 
 const NOW = Date.parse("2026-12-22T23:30:00Z");
 const START = "2026-12-23T00:10:00.000Z";
@@ -52,6 +52,17 @@ async function main() {
     out.sameTopic = (await alertStatus(NOW)).topic === topic;
     await renewTopic();
     out.newTopic = (await alertStatus(NOW)).topic !== topic;
+
+    const { syncedPicks } = await import("@/lib/server/shown");
+    const { syncedApps } = await import("@/lib/server/sync-store");
+    const { against } = await import("@/lib/shown");
+    const pick = { league: "NBA", player: "Ann Pretend", stat: "Points", line: 20.5, side: "under" as const, startsAt: START };
+    const save = (key: string, value: unknown) => writeFile(path.join(dir, `sync-${key}.json`), JSON.stringify({ rev: 1, value, updatedAt: START }));
+    const goesAgainst = async () => against({ ...pick, side: "over" }, await syncedPicks());
+    out.beforeSlip = await goesAgainst();
+    await save("desk.slip.v1", [pick]);
+    await save("desk.settings.v1", { apps: ["underdog"] });
+    Object.assign(out, { otherSlip: await goesAgainst(), otherApps: (await syncedApps()).includes("sleeper") });
     console.log(JSON.stringify(out));
   } finally {
     await rm(dir, { recursive: true, force: true });

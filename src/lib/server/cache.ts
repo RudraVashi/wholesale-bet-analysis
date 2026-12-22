@@ -15,10 +15,12 @@ const CACHE_DIR = path.join(process.cwd(), ".cache");
  */
 const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "books-propline", "fullboard", "pregame", "readings", "alerts", "shown"];
 
-function dirFor(key: string): string {
+/** The other desk's folder, when this one uses it. */
+function sharedDir(): string | null {
   const shared = process.env.DESK_SHARED_DIR?.trim();
-  return shared && SHARED.some((p) => key.startsWith(p)) ? path.resolve(/* turbopackIgnore: true */ process.cwd(), shared) : CACHE_DIR;
+  return shared ? path.resolve(/* turbopackIgnore: true */ process.cwd(), shared) : null;
 }
+const dirFor = (key: string): string => (SHARED.some((p) => key.startsWith(p)) ? sharedDir() : null) ?? CACHE_DIR;
 
 const safe = (key: string) => key.replace(/[^a-zA-Z0-9._-]/g, "_");
 
@@ -32,6 +34,20 @@ export async function readJson<T>(key: string): Promise<T | null> {
   } catch {
     return null;
   }
+}
+
+/** What each desk has under a key it keeps for itself: this one, then the other. Only the desk that uses the other's folder can tell. */
+export async function readEach<T>(key: string): Promise<T[]> {
+  const dirs = [...new Set([CACHE_DIR, sharedDir() ?? CACHE_DIR])];
+  const each = await Promise.all(
+    dirs.map((dir) =>
+      fs.readFile(path.join(dir, `${safe(key)}.json`), "utf8").then(
+        (s) => [JSON.parse(s) as T],
+        () => [],
+      ),
+    ),
+  );
+  return each.flat();
 }
 
 const parsed = new Map<string, { at: number; size: number; data: unknown }>();
@@ -118,9 +134,10 @@ export async function removeJson(key: string): Promise<void> {
 /**
  * Not a cache: the synced slip, bets and settings (sync-*), the saved prices behind the Track
  * record (track-*), what the check before games spent and found (pregame), the phone alerts' address and
- * what was sent (alerts), and the extra books' reads (books-*), which come out of an allowance and expire on their own.
+ * what was sent (alerts), the sides you've been shown (shown), and the extra books' reads (books-*), which come out of
+ * an allowance and expire on their own.
  */
-const KEPT = ["sync-", "track-", "books-", "pregame", "alerts"];
+const KEPT = ["sync-", "track-", "books-", "pregame", "alerts", "shown"];
 
 /** Removes cached API answers, shared ones included. Keeps the credit ledger so the budget guard still knows what is left. */
 export async function clearCache(keep: string[] = []): Promise<number> {

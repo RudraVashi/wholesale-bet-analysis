@@ -2,7 +2,7 @@ import "server-only";
 import type { LedgerBet, PropRef } from "@/lib/ledger";
 import type { Judged } from "@/lib/plain";
 import { readJson, writeJson } from "@/lib/server/cache";
-import { readSyncedItem } from "@/lib/server/sync-store";
+import { readEachSynced } from "@/lib/server/sync-store";
 import { noteShown, picksOfYours, type Shown, type Yours } from "@/lib/shown";
 
 /** The side of each line the desk has been showing (see lib/shown), kept for both desks, and the picks you're on. */
@@ -22,10 +22,8 @@ export async function saveShown(judged: Judged[], now: number): Promise<void> {
   if (next) await writeJson(KEY, next);
 }
 
-const list = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
-
-/** What's on your slip and in your open entries, as last synced from your devices. */
+/** What's on your slip and in your open entries, as last synced from your devices, on both desks: an alert mustn't go against either. */
 export async function syncedPicks(): Promise<Yours> {
-  const [slip, ledger] = await Promise.all([readSyncedItem("desk.slip.v1"), readSyncedItem("desk.ledger.v1")]);
-  return picksOfYours(list<PropRef>(slip?.value), list<LedgerBet>(ledger?.value));
+  const all = async <T,>(key: "desk.slip.v1" | "desk.ledger.v1") => (await readEachSynced(key)).flatMap(({ value }) => (Array.isArray(value) ? (value as T[]) : []));
+  return picksOfYours(await all<PropRef>("desk.slip.v1"), await all<LedgerBet>("desk.ledger.v1"));
 }

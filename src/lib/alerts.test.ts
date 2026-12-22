@@ -200,5 +200,7 @@ describe("sending them", () => {
     assert.equal(r.nextDay, 0);
     assert.equal(r.sameTopic, true);
     assert.equal(r.newTopic, true);
+    // The other desk's slip and settings count too.
+    assert.deepEqual([r.beforeSlip, r.otherSlip, r.otherApps], [false, true, false]);
   });
 });

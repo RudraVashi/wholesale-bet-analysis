@@ -13,19 +13,20 @@ import { noteReadings, readReadings, readWorths, saveWorths } from "@/lib/server
 import { getPayouts } from "@/lib/server/reference";
 import { savedBoard, savedLeagues, withBooks } from "@/lib/server/saved-board";
 import { saveShown, syncedPicks } from "@/lib/server/shown";
-import { syncedSettings } from "@/lib/server/sync-store";
+import { syncedApps, syncedSettings } from "@/lib/server/sync-store";
 import { withSides } from "@/lib/shown";
 import type { CheatSheetPayload } from "@/lib/types";
 
 /** Every line the desk has saved, judged as the pages judge it, and which sides that puts in front of you noted. Spends nothing. */
 async function judgeLines(now: number, cheat?: CheatSheetPayload) {
-  const [{ sheets, discounts, apps, shown }, leagues, settings, payouts, health, yours] = await Promise.all([
+  const [{ sheets, discounts, apps, shown }, leagues, settings, payouts, health, yours, used] = await Promise.all([
     cheat ?? getCheatSheets(),
     savedLeagues(),
     syncedSettings(),
     getPayouts(),
     getAvailability(false),
     syncedPicks(),
+    syncedApps(),
   ]);
   const boards = await Promise.all(leagues.map(async (l) => withBooks(await savedBoard(l.league))));
   const all = gatherLines({ sheets, boards, settings, payouts, now }).candidates;
@@ -42,7 +43,7 @@ async function judgeLines(now: number, cheat?: CheatSheetPayload) {
     judged,
     discounts: foundDiscounts(discounts?.list ?? [], judged, { bars, payouts, minEv, now }),
     /** What can be played on the other apps they use. */
-    apps: playable(apps?.picks ?? [], know, now).filter((p) => settings.apps.includes(p.app)),
+    apps: playable(apps?.picks ?? [], know, now).filter((p) => used.includes(p.app)),
   };
 }
 
