@@ -1,9 +1,9 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
-import { extraBooksDue, refreshExtraBooks, refreshTennis, tennisDue, wantedLeagues } from "@/lib/server/extra-books";
+import { extraBooksDue, refreshTennis, tennisDue, wantedLeagues } from "@/lib/server/extra-books";
 import { judgeFresh, pricesDue } from "@/lib/server/judge";
 import { learnFromFinished } from "@/lib/server/learn";
-import { pageWantsBoard, pregameStatus, readBoard, startPregame } from "@/lib/server/pregame";
+import { pageWantsBoard, pregameStatus, readBoard, readPrices, startPregame } from "@/lib/server/pregame";
 import { isSameOrigin } from "@/lib/server/same-origin";
 
 /**
@@ -24,14 +24,14 @@ export async function GET(req: NextRequest) {
   // Only the desk's own pages start a read: another site can't spend the monthly allowance.
   if (isSameOrigin(req) && payload.books) {
     const wanted = wantedLeagues(lines);
-    const [due, board, tennis, again] = await Promise.all([extraBooksDue(wanted), pageWantsBoard(lines), tennisDue(lines), pricesDue(payload)]);
+    const [due, board, tennis, again] = await Promise.all([extraBooksDue(wanted, { watched: true }), pageWantsBoard(lines), tennisDue(lines), pricesDue(payload)]);
     const reads = due || board || tennis || again;
     if (reads) payload.books = { ...payload.books, refreshing: true };
     after(async () => {
       // PrizePicks' numbers first: only prices read after a number went up say how good it is.
       if (board) await readBoard();
       // A new board makes its games' prices due as well.
-      if (due || board) await refreshExtraBooks(wanted);
+      if (due || board) await readPrices(wanted, { watched: true });
       if (tennis) await refreshTennis(lines);
       if (reads) await judgeFresh();
       await learnFromFinished();

@@ -13,12 +13,13 @@ import { countedOver, EARLY_KEEPS, kept, leaning, SHEET_SD, sheetAlt, sheetCount
 import { booksNeeded, normName } from "@/lib/pick";
 import { canonStatKey } from "@/lib/research";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
-import { tradesProps, type CheatRow, type DevigMethod, type ExtraBooksHealth, type ExtraSource, type OpenedPrice, type PropRow, type Quote, type Side } from "@/lib/types";
+import { isExchange, tradesProps, type CheatRow, type DevigMethod, type ExtraBooksHealth, type ExtraSource, type OpenedPrice, type PropRow, type Quote, type Side } from "@/lib/types";
 
 export type { ExtraBooksHealth, ExtraSource, ExtraSourceHealth } from "@/lib/types";
 type Sport = "basketball" | "football" | "hockey";
 
 export const SOURCE_LABEL: Record<ExtraSource, string> = {
+  propline: "PropLine",
   sgo: "SportsGameOdds",
   oddspapi: "OddsPapi",
 };
@@ -31,6 +32,8 @@ export interface ExtraPrice {
   under: number;
   /** When the source last saw this price change. SportsGameOdds' time is its last check instead: a minute or so before the read, whatever the price did. */
   changedAt: string | null;
+  /** When the book was last seen offering it, when the source says for each price (PropLine does): how current it is, in place of the read's own time. */
+  seenAt?: string;
   /** The number and price the same book opened at, when the source says (SportsGameOdds does). */
   open?: { line: number; over: number; under: number } | null;
 }
@@ -51,6 +54,12 @@ export interface ExtraProp {
   /** When its game was read again by itself, after the rest of the league. */
   fetchedAt?: string;
 }
+
+/** A book's own number, when it hangs several: the one priced closest to even. */
+export const mainPrice = <T extends Pick<ExtraPrice, "over" | "under">>(own: T[]): T => {
+  const off = (p: T) => Math.abs(1 / p.over / (1 / p.over + 1 / p.under) - 0.5);
+  return own.reduce((a, b) => (off(b) < off(a) ? b : a));
+};
 
 /** One source's prices for one league, as read. */
 export interface ExtraFeed {
@@ -568,20 +577,23 @@ export { usableFor };
 
 export type ExtraIndex = Map<string, { startsAt: string | null; game?: string | null; prices: SourcedPrice[] }[]>;
 
-/** Prices by player and stat, dropping reads too old to use and games already under way. */
+/** Prices by player and stat, dropping ones too old to use and games already under way. */
 export function indexFeeds(feeds: ExtraFeed[], now: number): ExtraIndex {
   const index: ExtraIndex = new Map();
   for (const f of feeds) {
     for (const p of f.props) {
-      const fetchedAt = p.fetchedAt ?? f.fetchedAt;
-      const read = Date.parse(fetchedAt);
-      if (!Number.isFinite(read) || read > now + 60_000) continue;
       const start = Date.parse(p.startsAt ?? "");
       if (Number.isFinite(start) && start <= now) continue;
-      if (now - read > usableFor(read, Number.isFinite(start) ? start : null)) continue;
+      const prices = p.prices.flatMap((x): SourcedPrice[] => {
+        const fetchedAt = x.seenAt ?? p.fetchedAt ?? f.fetchedAt;
+        const read = Date.parse(fetchedAt);
+        const usable = Number.isFinite(read) && read <= now + 60_000 && now - read <= usableFor(read, Number.isFinite(start) ? start : null);
+        return usable ? [{ ...x, source: f.source, fetchedAt }] : [];
+      });
+      if (prices.length === 0) continue;
       const k = extraKey(p.league, p.player, p.stat);
       const list = index.get(k) ?? [];
-      list.push({ startsAt: p.startsAt, game: p.game ?? null, prices: p.prices.map((x) => ({ ...x, source: f.source, fetchedAt })) });
+      list.push({ startsAt: p.startsAt, game: p.game ?? null, prices });
       index.set(k, list);
     }
   }
@@ -591,7 +603,11 @@ export function indexFeeds(feeds: ExtraFeed[], now: number): ExtraIndex {
 /** Reads within this of a line's start time are the same game. */
 export const SAME_GAME_MS = 4 * 3600_000;
 
-/** Every usable price for one PrizePicks line's player, stat and game: one per book and number, the newest read. */
+/**
+ * Every usable price for one PrizePicks line's player, stat and game: one per book and number. A book two sources
+ * have counts as the one that saw it last does: the other may still have a number it has left. Where it opened,
+ * which only SportsGameOdds says, goes along.
+ */
 export function findPrices(
   index: ExtraIndex,
   line: { league: string; player: string; stat: string; startsAt: string | null },
@@ -610,15 +626,18 @@ export function findPrices(
     const starts = list.map((e) => Date.parse(e.startsAt ?? "")).filter(Number.isFinite);
     if (starts.length !== list.length || Math.max(...starts) - Math.min(...starts) > SAME_GAME_MS) return [];
   }
-  const best = new Map<string, SourcedPrice>();
-  for (const e of hits) {
-    for (const p of e.prices) {
-      const k = `${p.book}|${p.line}`;
-      const prev = best.get(k);
-      if (!prev || p.fetchedAt > prev.fetchedAt) best.set(k, p);
+  return [...Map.groupBy(hits.flatMap((e) => e.prices), (p) => p.book).values()].flatMap((all) => {
+    const { source } = all.reduce((a, p) => (p.fetchedAt > a.fetchedAt ? p : a));
+    const best = new Map<number, SourcedPrice>();
+    for (const p of all) {
+      const had = best.get(p.line);
+      if (p.source === source && (!had || p.fetchedAt > had.fetchedAt)) best.set(p.line, p);
     }
-  }
-  return [...best.values()];
+    const own = [...best.values()];
+    const open = own.some((p) => p.open) ? null : all.find((p) => p.open)?.open;
+    const main = open ? mainPrice(own) : null;
+    return main ? own.map((p) => (p === main ? { ...p, open } : p)) : own;
+  });
 }
 
 /**
@@ -637,7 +656,8 @@ export function toQuotes(prices: SourcedPrice[], ppLine: number): Quote[] {
         sameLine: p.line === ppLine,
         american: decimalToAmerican(decimal),
         decimal,
-        contract: null,
+        // Two sides of an exchange are two people's offers, not one book's price with its margin on: fair is in the middle.
+        contract: isExchange(p.book) ? 1 / decimal : null,
         implied: 1 / decimal,
         stale: false,
         observedAt: p.changedAt ?? p.fetchedAt,
@@ -650,13 +670,15 @@ export function toQuotes(prices: SourcedPrice[], ppLine: number): Quote[] {
 }
 
 /**
- * A board row with the extra books' prices added to its quotes. A book the API already
- * quotes for the row (FanDuel, say) keeps the API's quotes, so none counts twice.
+ * A board row with the extra books' prices added to its quotes. A book the API already quotes for the row
+ * (FanDuel, say) counts once: by the API's quotes, unless they're known to be the older ones.
  */
 export function withExtraQuotes(row: PropRow, prices: SourcedPrice[]): PropRow {
-  const have = new Set<string>(row.quotes.map((q) => q.book));
-  const add = prices.filter((p) => !have.has(p.book));
-  return add.length ? { ...row, quotes: [...row.quotes, ...toQuotes(add, row.line)] } : row;
+  const seen = new Map<string, number>();
+  for (const q of row.quotes) seen.set(q.book, Math.max(seen.get(q.book) ?? 0, q.confirmedAt ? Date.parse(q.confirmedAt) : Infinity));
+  const add = prices.filter((p) => !(seen.get(p.book)! >= Date.parse(p.fetchedAt)));
+  const newer = new Set(add.map((p) => p.book));
+  return add.length ? { ...row, quotes: [...row.quotes.filter((q) => !newer.has(q.book)), ...toQuotes(add, row.line)] } : row;
 }
 
 /** A line whose game's prices may be worth reading again, once they're `after` ms old (see repricePlan in lib/reread). */

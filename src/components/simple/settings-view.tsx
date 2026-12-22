@@ -1,5 +1,7 @@
 "use client";
 
+import { AlertsCard } from "@/components/settings/alerts-card";
+import { AppsCard } from "@/components/settings/apps-card";
 import { BackupCard } from "@/components/settings/backup-card";
 import { PregameCard } from "@/components/settings/pregame-card";
 import { LimitsCard, NumField, PhoneCard } from "@/components/settings/settings-view";
@@ -21,7 +23,7 @@ const BOLDNESS: [number, string][] = [
   [1, "All out (not recommended)"],
 ];
 
-/** The settings that matter to everyone: the budget, limits, the check before games, the phone and a backup. */
+/** The settings that matter to everyone: the budget, limits, alerts, your apps, the check before games, the phone and a backup. */
 export function SimpleSettings() {
   const { settings, update, hydrated } = useSettings();
   const { setView } = useView();
@@ -68,6 +70,8 @@ export function SimpleSettings() {
           </CardBody>
         </Card>
         <LimitsCard />
+        <AlertsCard />
+        <AppsCard />
         <PregameCard />
         <PhoneCard />
         <BackupCard />

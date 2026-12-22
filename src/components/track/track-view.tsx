@@ -261,7 +261,7 @@ function BooksCard({ b }: { b: BooksCheck }) {
   return (
     <Check title="Sportsbooks or the cheat sheet: whose chances come true?" says={says}>
       <p className="max-w-[80ch] px-4 text-[13px] leading-relaxed text-[var(--fg-muted)]">
-        On lines both priced, the desk uses the sportsbooks (from SportsGameOdds and OddsPapi) and ignores the sheet&apos;s chance: on finished games the
+        On lines both priced, the desk uses the sportsbooks (from the extra books&apos; keys) and ignores the sheet&apos;s chance: on finished games the
         sheet added nothing to theirs. This keeps checking that.
       </p>
       <div className="grid gap-2 p-3 md:grid-cols-2">

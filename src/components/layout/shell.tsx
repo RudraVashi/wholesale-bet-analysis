@@ -17,6 +17,7 @@ import {
   NotebookText,
   RefreshCw,
   Settings,
+  Smartphone,
   Swords,
   Target,
   Ticket,
@@ -53,6 +54,7 @@ interface Menu {
 }
 
 const GOOD: NavItem = { href: "/good-picks", label: "Good picks", Icon: CircleCheck };
+const APPS: NavItem = { href: "/apps", label: "Other apps", Icon: Smartphone };
 const PLAYERS: NavItem = { href: "/players", label: "Players", Icon: UserSearch };
 const ALTS: NavItem = { href: "/alts", label: "Goblins & demons", Icon: Ghost };
 const SETTINGS: NavItem = { href: "/settings", label: "Settings", Icon: Settings };
@@ -68,6 +70,7 @@ const MENUS: Record<View, Menu> = {
     ],
     wide: [{ ...PLAYERS, label: "Look up a player" }],
     more: [
+      APPS,
       ALTS,
       { href: "/guide", label: "How it works", Icon: Compass },
       { href: "/glossary", label: "What the words mean", Icon: BookA },
@@ -84,6 +87,7 @@ const MENUS: Record<View, Menu> = {
     ],
     wide: [ALTS, { href: "/track", label: "Track record", Icon: Target }, PLAYERS],
     more: [
+      APPS,
       { href: "/pairs", label: "Same-game pairs", Icon: Link2 },
       { href: "/esports", label: "Esports", Icon: Gamepad2 },
       { href: "/calc", label: "Calculators", Icon: Calculator },
@@ -257,8 +261,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <a className="link" href="https://prizepicksapi.com/?ref=attribution" target="_blank" rel="noreferrer">
           Data by PrizePicks API
         </a>{" "}
-        (independent, not affiliated with PrizePicks) and run 5 to 10 minutes behind. Bet only what you can afford to lose. If it stops being fun,
-        call or text <span className="whitespace-nowrap">1-800-GAMBLER</span>.
+        (independent, not affiliated with PrizePicks) and the sources in Settings, and can be 10 minutes old. Bet only what you can afford to lose. If it stops being
+        fun, call or text <span className="whitespace-nowrap">1-800-GAMBLER</span>.
       </footer>
 
       {/* Phone: the main pages in a tab bar, the rest in a sheet above it. */}

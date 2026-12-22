@@ -5,6 +5,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
 import { startTime, stamp } from "@/lib/format";
+import { everyWords } from "@/lib/plain";
 import { MAX_CREDITS, PAGE_LINES, type PregameStatus } from "@/lib/pregame";
 
 /** How the check before games stands (free to ask), and the credits a day it may use. */
@@ -51,9 +52,9 @@ export function PregameCard() {
       </CardHeader>
       <CardBody className="space-y-3 text-[13px]">
         <p className="text-[var(--fg-muted)]">
-          From an hour and a half before each game, the desk looks at every pick it knows every 10 minutes, with no page open. Good ones
-          mostly turn up then: sportsbooks&apos; prices move first, and PrizePicks&apos; numbers follow. As games get close it reads PrizePicks&apos; whole
-          board, which costs no credits. What it finds is at the top of the{" "}
+          {s?.every != null && Date.parse(s.opensAt ?? "") > Date.now() ? `The desk is looking at every pick it knows ${everyWords(s.every)}, with no page open, and ` : "The desk looks at every pick it knows with no page open, "}
+          more often from an hour and a half before each game. Good ones mostly turn up then: sportsbooks&apos; prices move first, and
+          PrizePicks&apos; numbers follow. It goes through PrizePicks&apos; whole board, which costs no credits. What it finds is at the top of the{" "}
           <span className="only-simple">Picks page</span>
           <span className="only-analysis">Board</span> and in Good picks. The PC has to be on, with the desk running.
         </p>

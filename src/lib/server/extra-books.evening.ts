@@ -3,9 +3,11 @@
  * with pretend sources, a pretend clock and a folder of its own. Nothing goes out. Prints what was asked for and
  * what came of it, for extra-books.test.ts.
  *
- *   node --conditions=react-server --import tsx src/lib/server/extra-books.evening.ts [page | fresh | outdated]
+ *   node --conditions=react-server --import tsx src/lib/server/extra-books.evening.ts [page | fresh | outdated | live | live-down | live-short]
  *
  * page: someone has a page open all day. fresh: nothing was ever read. outdated: the saved list of markets no longer fits.
+ * live: with a PropLine key. live-down: PropLine doesn't answer from 6 PM, breaks off halfway from 6:30, and is back at 6:40.
+ * live-short: hardly any of its requests are left until the next ones at 7 PM.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -15,6 +17,7 @@ import { COVERS_MS, TOO_LATE_MS } from "@/lib/full-board";
 import { usableFor } from "@/lib/pricing/fresh";
 
 const how = process.argv[2] ?? "";
+const live = how.startsWith("live");
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 /** Thursday, Dec 10, 2026, US Eastern. */
@@ -23,7 +26,7 @@ const iso = (t: number) => new Date(t).toISOString();
 const clockOf = (t: number) => iso(t - 5 * HOUR).slice(11, 16);
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-evening-"));
-Object.assign(process.env, { DESK_SHARED_DIR: dir, SPORTSGAMEODDS_API_KEY: "pretend", ODDSPAPI_API_KEY: "pretend" });
+Object.assign(process.env, { DESK_SHARED_DIR: dir, SPORTSGAMEODDS_API_KEY: "pretend", ODDSPAPI_API_KEY: "pretend", PROPLINE_API_KEY: live ? "pretend" : "" });
 
 let clock = at(10);
 Date.now = () => clock;
@@ -161,8 +164,44 @@ function oddsPapi(url: URL): Response {
   );
 }
 
+/** PropLine's requests today. A new day starts at midnight UTC, 7 PM here. */
+const requests = { used: how === "live-short" ? 945 : 100, day: iso(clock).slice(0, 10) };
+
+function propLine(url: URL): Response {
+  const league = url.pathname.includes("basketball_nba") ? "NBA" : "NHL";
+  const today = iso(clock).slice(0, 10);
+  if (requests.day !== today) Object.assign(requests, { used: 0, day: today });
+  requests.used += 1;
+  if (how === "live-down" && clock >= at(18) && clock < at(18, 30)) {
+    note("propline fails");
+    return answer({ detail: "server trouble" }, 503);
+  }
+  const market = (g: Game, price: number, extra: object = {}) => ({
+    key: "player_points",
+    last_update: iso(clock),
+    outcomes: ["Over", "Under"].map((name) => ({ name, description: playerOf(g), point: 20.5, price, player_id: g.id, last_seen_at: iso(clock), last_change_at: iso(clock - HOUR), ...extra })),
+  });
+  const games = GAMES.filter((g) => g.league === league && g.start > clock && clock >= (g.listedFrom ?? 0) && on(g)).map((g) => ({
+    id: `p-${g.id}`,
+    home_team: `${g.id} home`,
+    away_team: `${g.id} away`,
+    commence_time: iso(g.start),
+    bookmakers: [
+      ...["draftkings", "fanduel", "betmgm", "pinnacle"].map((key) => ({ key, markets: clock >= (g.pricedFrom ?? 0) ? [market(g, -110)] : [] })),
+      { key: "prizepicks", markets: [market(g, 100, { dfs_odds_type: "standard", book_outcome_id: `pp-${g.id}` })] },
+    ],
+  }));
+  const body = JSON.stringify(games);
+  const cut = how === "live-down" && clock >= at(18, 30) && clock < at(18, 40);
+  note(cut ? "propline breaks off" : `propline ${league}`);
+  return new Response(cut ? body.slice(0, body.length / 2) : body, {
+    headers: { "x-daily-limit": "1000", "x-daily-used": String(requests.used), "x-daily-reset": String(Date.parse(`${today}T00:00:00.000Z`) / 1000 + 86_400) },
+  });
+}
+
 globalThis.fetch = (async (input: string | URL) => {
   const url = new URL(String(input));
+  if (url.host === "api.prop-line.com" && live) return propLine(url);
   if (url.host === "api.sportsgameodds.com") return sportsGameOdds(url);
   if (url.host === "api.oddspapi.io") return oddsPapi(url);
   throw new Error(`asked ${url.host}`);
@@ -185,19 +224,22 @@ if (how !== "fresh") {
 
 async function evening() {
   const desk = await import("@/lib/server/extra-books");
+  const { propLineEvery } = await import("@/lib/server/propline");
   const out = { boards: 0, onBoard: 0, priced: 0, pinnacle: 0, stillDue: 0 };
 
-  for (; clock < at(22, 40); clock += 10 * MIN) {
+  // Every 2 minutes is a lot of looks: with PropLine it ends once the 8 PM games have begun.
+  for (; clock < (live ? at(20, 30) : at(22, 40)); clock += live && clock >= at(17) ? 2 * MIN : 10 * MIN) {
     const lines = GAMES.filter(on).map((g) => ({ league: g.league, startsAt: iso(g.start), team: `${g.id}-home`, opponent: `${g.id}-away` }));
     const wanted = desk.wantedLeagues(lines, clock);
-    // The check looks from 90 minutes before the first game. Otherwise a page is opened at 10 and at 1, or stays open.
-    const checking = GAMES.some((g) => g.start > clock && g.start - clock <= 90 * MIN);
+    // The check looks from 90 minutes before the first game, or as often as PropLine is read. Otherwise a page is opened at 10 and at 1, or stays open.
+    const checking = GAMES.some((g) => g.start > clock && g.start - clock <= 90 * MIN) || (await propLineEvery(wanted, clock)) != null;
     if (!checking && how !== "page" && clock !== at(10) && clock !== at(13)) continue;
     const look = async () => {
       const board = checking && (await desk.fullBoardDue(await desk.pricedStarts()));
-      const read = board && (await desk.refreshFullBoard());
-      if (await desk.extraBooksDue(wanted)) await desk.refreshExtraBooks(wanted);
-      return { board, read };
+      let read = board && (await desk.refreshFullBoard());
+      // PropLine's answer has the board in it.
+      if (await desk.extraBooksDue(wanted)) read = (await desk.refreshExtraBooks(wanted)) || read;
+      return { board: board || read, read };
     };
     let { board, read } = await look();
     if (checking && !board) ({ board, read } = await look());
@@ -208,9 +250,9 @@ async function evening() {
     const prices = [...(await desk.extraIndex(clock)).values()].flat();
     for (const g of GAMES.filter((g) => on(g) && g.start - clock > TOO_LATE_MS && g.start - clock <= COVERS_MS)) {
       const has = (source: string) =>
-        prices.some((p) => p.startsAt === iso(g.start) && (p.game == null || p.game === g.id) && p.prices.some((x) => x.source === source && clock - Date.parse(x.fetchedAt) <= usableFor(Date.parse(x.fetchedAt), g.start)));
+        prices.some((p) => p.startsAt === iso(g.start) && (p.game == null || p.game === g.id || p.game === `p-${g.id}`) && p.prices.some((x) => x.source === source && clock - Date.parse(x.fetchedAt) <= usableFor(Date.parse(x.fetchedAt), g.start)));
       out.onBoard += 1;
-      if (has("sgo")) out.priced += 1;
+      if (has("propline") || has("sgo")) out.priced += 1;
       if (has("oddspapi")) out.pinnacle += 1;
     }
   }

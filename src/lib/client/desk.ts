@@ -191,9 +191,7 @@ export function useCheatSheet() {
   // once the server's 10-minute copy has run out, and on coming back to the tab after that.
   useEffect(() => {
     const quiet = async () => {
-      const p = current.current?.pregame;
-      const checking = p && !p.off && Date.parse(p.opensAt ?? "") <= Date.now();
-      if (document.visibilityState !== "visible" || Date.now() - lastAsked.current < (checking ? CHECKING_EVERY_MS : SHEET_EVERY_MS)) return;
+      if (document.visibilityState !== "visible" || Date.now() - lastAsked.current < askEvery(current.current?.pregame?.every)) return;
       lastAsked.current = Date.now();
       try {
         const res = await fetch("/api/cheat-sheet", { cache: "no-store" });
@@ -205,7 +203,7 @@ export function useCheatSheet() {
         // Keep what's shown.
       }
     };
-    const t = setInterval(quiet, 60_000);
+    const t = setInterval(quiet, 30_000);
     document.addEventListener("visibilitychange", quiet);
     return () => {
       clearInterval(t);
@@ -217,12 +215,12 @@ export function useCheatSheet() {
 
 /** How often an open page asks for the free sheet again: the server keeps its copy this long. */
 const SHEET_EVERY_MS = 10 * 60_000;
-/** Sooner while the server checks games that start soon: it looks every 10 minutes, and may have loaded more lines. */
-const CHECKING_EVERY_MS = 2 * 60_000;
+/** Sooner while the server checks the games by itself: twice for each of its looks, so what's shown is never a whole one behind. */
+const askEvery = (looks: number | null | undefined): number => (looks == null ? SHEET_EVERY_MS : Math.min(SHEET_EVERY_MS, Math.max(60_000, looks / 2)));
 
 /**
- * Extra books (SportsGameOdds, OddsPapi): how they stand (GET spends nothing) and "Read now",
- * which spends from their free monthly allowances.
+ * Extra books (PropLine, SportsGameOdds, OddsPapi): how they stand (GET spends nothing) and "Read now",
+ * which spends from their free allowances.
  */
 export function useExtraBooks() {
   const [health, setHealth] = useState<ExtraBooksHealth | null>(null);

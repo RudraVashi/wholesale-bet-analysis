@@ -28,15 +28,21 @@ import { boardDue, boardOffers, nextBoardAt, type FullBoard } from "@/lib/full-b
 import { BUSY_DAY, gamesIn, gamesToFind, gamesToRead, HORIZON_MS, leftToday, nextGameRead, wholeLeague, withGames, type GameClock, type MonthLeft, type Stretch } from "@/lib/game-reads";
 import { justSeen } from "@/lib/pricing/fresh";
 import { isFullGame } from "@/lib/pricing/price-row";
-import { listKeys, readJson, removeJson, withLock, writeJson } from "@/lib/server/cache";
+import { listKeys, readBig, readJson, removeJson, withLock, writeJson } from "@/lib/server/cache";
+import { propLineBoard, propLineConfigured, propLineCovers, propLineDue, propLineFeeds, propLineHealth, propLineOn, refreshPropLine, type PropLineAsk } from "@/lib/server/propline";
+import { askSource, SourceError } from "@/lib/server/source-error";
 import { joinProps, TENNIS, TENNIS_SPORT, tennisCatalogue, tennisFixtures, tennisOffers, tennisProps, type TennisCatalogue } from "@/lib/tennis";
 import { gameDay } from "@/lib/track";
 import type { ApiErrorInfo, ExtraBooksHealth, ExtraSource, ExtraSourceHealth, PropRow } from "@/lib/types";
 
 /**
- * Extra books, read on the server: SportsGameOdds (six US sportsbooks) and OddsPapi
- * (Pinnacle). Both free plans are monthly allowances, so reads are paced, and nothing is
- * read past a day's share of what's left this month. SportsGameOdds counts games: a league's
+ * Extra books, read on the server: PropLine (see lib/server/propline), SportsGameOdds (six US
+ * sportsbooks) and OddsPapi (Pinnacle). While PropLine answers it has every price the desk
+ * needs, minutes old at most: SportsGameOdds is then only asked where the books opened, once
+ * for each game, and OddsPapi for tennis. When it doesn't, they're the desk's prices.
+ *
+ * Both of their free plans are monthly allowances, so reads are paced, and nothing is read
+ * past a day's share of what's left this month. SportsGameOdds counts games: a league's
  * are looked up once the desk has lines for them in the next 12 hours, then each is read
  * again by itself (see lib/game-reads). OddsPapi counts requests, one for every league at
  * once: Pinnacle's prices go with PrizePicks' board. Keys stay on the server and out of logs.
@@ -45,9 +51,12 @@ import type { ApiErrorInfo, ExtraBooksHealth, ExtraSource, ExtraSourceHealth, Pr
 const SGO_BASE = "https://api.sportsgameodds.com/v2";
 const OP_BASE = "https://api.oddspapi.io/v4";
 
+/** The sources with a monthly allowance. */
+type Monthly = Exclude<ExtraSource, "propline">;
+
 /** Kept back from automatic reads so "Read now" still works late in the month. */
-const RESERVE: Record<ExtraSource, number> = { sgo: 100, oddspapi: 10 };
-const DEFAULT_LIMIT: Record<ExtraSource, number> = { sgo: 2500, oddspapi: 250 };
+const RESERVE: Record<Monthly, number> = { sgo: 100, oddspapi: 10 };
+const DEFAULT_LIMIT: Record<Monthly, number> = { sgo: 2500, oddspapi: 250 };
 /** Finished games (one unit each, see readFinishedDay) may take this share of a day's units, and none once fewer than this are left. */
 const LEARN_SHARE = 0.25;
 const LEARN_KEEP = 200;
@@ -90,7 +99,7 @@ const CATALOGUE_RECHECK_MS = 86_400_000;
 const STATE_KEY = "books-state";
 const CATALOGUE_KEY = "books-oddspapi-markets";
 const BOARD_KEY = "fullboard";
-const feedsKey = (s: ExtraSource) => `books-feeds-${s}`;
+const feedsKey = (s: Monthly) => `books-feeds-${s}`;
 /** A finished day's games, kept for another desk sharing this folder: each would otherwise pay for them. */
 const FINISHED = "books-finished-";
 const FINISHED_DAYS = 8;
@@ -130,7 +139,7 @@ interface SourceState {
   tennisDay?: string | null;
 }
 
-type State = Record<ExtraSource, SourceState>;
+type State = Record<Monthly, SourceState>;
 
 const emptySource = (): SourceState => ({
   read: {},
@@ -150,13 +159,13 @@ async function readState(): Promise<State> {
   return { sgo: { ...emptySource(), ...(s?.sgo ?? {}) }, oddspapi: { ...emptySource(), ...(s?.oddspapi ?? {}) } };
 }
 
-function keyFor(source: ExtraSource): string | null {
+function keyFor(source: Monthly): string | null {
   const v = (source === "sgo" ? process.env.SPORTSGAMEODDS_API_KEY : process.env.ODDSPAPI_API_KEY)?.trim();
   return v ? v : null;
 }
 
 export function extraBooksConfigured(): boolean {
-  return Boolean(keyFor("sgo") || keyFor("oddspapi"));
+  return Boolean(propLineConfigured() || keyFor("sgo") || keyFor("oddspapi"));
 }
 
 const monthOf = (now: number) => new Date(now).toISOString().slice(0, 7);
@@ -207,29 +216,10 @@ function settleUsage(st: SourceState, actual: number, now: number): number {
   return extra;
 }
 
-const remaining = (source: ExtraSource, st: SourceState, manual: boolean): number | null =>
+const remaining = (source: Monthly, st: SourceState, manual: boolean): number | null =>
   st.used == null ? null : (st.limit ?? DEFAULT_LIMIT[source]) - st.used - (manual ? 0 : RESERVE[source]);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** An error safe to show and save: no URL, no key. */
-function errorInfo(source: ExtraSource, status: number, body: unknown, key: string): ApiErrorInfo {
-  const b = (body && typeof body === "object" ? body : {}) as { message?: unknown; error?: unknown };
-  const nested = b.error && typeof b.error === "object" ? (b.error as { message?: unknown }).message : b.error;
-  const raw = typeof b.message === "string" ? b.message : typeof nested === "string" ? nested : `HTTP ${status}`;
-  const code = status === 429 ? "rate_limited" : status === 401 || status === 403 ? "unauthorized" : `http_${status}`;
-  return { code, message: `${SOURCE_LABEL[source]}: ${raw.split(key).join("***").slice(0, 200)}` };
-}
-
-class SourceError extends Error {
-  constructor(
-    public info: ApiErrorInfo,
-    public status: number,
-    public retryAfterMs: number | null,
-  ) {
-    super(info.message);
-  }
-}
 
 /** Times of the last minute's SportsGameOdds requests. */
 const sgoCalls: number[] = [];
@@ -247,39 +237,26 @@ async function sgoTurn() {
   }
 }
 
-async function getJson(source: ExtraSource, url: string, key: string, headers: Record<string, string> = {}): Promise<unknown> {
+async function getJson(source: Monthly, url: string, key: string, headers: Record<string, string> = {}): Promise<unknown> {
   if (source === "sgo") await sgoTurn();
-  let res: Response;
-  try {
-    res = await fetch(url, { headers: { accept: "application/json", ...headers }, cache: "no-store", signal: AbortSignal.timeout(45_000) });
-  } catch (err) {
-    const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-    // Network errors can carry the URL; never pass their text on.
-    throw new SourceError({ code: timeout ? "timeout" : "network", message: `${SOURCE_LABEL[source]}: ${timeout ? "no answer in 45 seconds" : "could not connect"}` }, 0, null);
-  }
-  const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const after = Number(res.headers.get("retry-after"));
-    throw new SourceError(errorInfo(source, res.status, body, key), res.status, Number.isFinite(after) && after > 0 ? after * 1000 : null);
-  }
-  return body;
+  const res = await askSource(source, url, key, headers);
+  return res.json().catch(() => null) as Promise<unknown>;
 }
 
 // ---------------------------------------------------------------------------
 // Feeds on disk.
 
-async function readFeeds(source: ExtraSource): Promise<ExtraFeed[]> {
-  return (await readJson<ExtraFeed[]>(feedsKey(source))) ?? [];
+async function readFeeds(source: Monthly): Promise<ExtraFeed[]> {
+  return (await readBig<ExtraFeed[]>(feedsKey(source))) ?? [];
 }
 
-async function saveFeeds(source: ExtraSource, fresh: ExtraFeed[]) {
+async function saveFeeds(source: Monthly, fresh: ExtraFeed[]) {
   const keep = (await readFeeds(source)).filter((f) => !fresh.some((n) => n.league === f.league));
   await writeJson(feedsKey(source), [...keep, ...fresh]);
 }
 
 export async function allFeeds(): Promise<ExtraFeed[]> {
-  const [a, b] = await Promise.all([readFeeds("sgo"), readFeeds("oddspapi")]);
-  return [...a, ...b];
+  return (await Promise.all([propLineFeeds(), readFeeds("sgo"), readFeeds("oddspapi")])).flat();
 }
 
 export async function extraIndex(now = Date.now()): Promise<ExtraIndex> {
@@ -341,21 +318,29 @@ function sgoToFind(st: SourceState, feeds: ExtraFeed[], wanted: Wanted, now: num
   });
 }
 
-/** The known games to read again by themselves now. */
-const sgoToRead = (state: State, feeds: ExtraFeed[], wanted: Wanted, now: number): GameClock[] =>
-  gamesToRead(knownGames(feeds, wanted), timeOf(state.oddspapi.boardAt), monthLeft(state.sgo, now));
+/** What PropLine leaves for the other two sources to price: `covered` are the leagues it has. */
+interface Rest {
+  wanted: Wanted;
+  covered: ReadonlySet<string>;
+}
 
-const knownGames = (feeds: ExtraFeed[], wanted: Wanted): GameClock[] => feeds.filter((f) => wanted.has(f.league)).flatMap(gamesIn);
+/** The known games to read again by themselves now. PropLine's prices are newer than these can be. */
+const sgoToRead = (state: State, feeds: ExtraFeed[], rest: Rest, now: number): GameClock[] =>
+  gamesToRead(knownGames(feeds, rest), timeOf(state.oddspapi.boardAt), monthLeft(state.sgo, now));
+
+const knownGames = (feeds: ExtraFeed[], { wanted, covered }: Rest): GameClock[] => feeds.filter((f) => wanted.has(f.league) && !covered.has(f.league)).flatMap(gamesIn);
 
 /** The last try failed moments ago, or the source said to wait. */
 const holdOff = (st: SourceState, now: number) =>
   (st.error != null && now - (timeOf(st.lastAttemptAt) ?? 0) < RETRY_MS) || (timeOf(st.retryAfter) ?? 0) > now;
 
 /** Whether SportsGameOdds has anything to read now. */
-const sgoDue = (state: State, feeds: ExtraFeed[], wanted: Wanted, now: number, manual: boolean): boolean =>
+const sgoDue = (state: State, feeds: ExtraFeed[], rest: Rest, now: number, manual: boolean): boolean =>
   manual
-    ? (timeOf(state.sgo.retryAfter) ?? 0) <= now && sgoToFind(state.sgo, feeds, wanted, now, true).length > 0
-    : !holdOff(state.sgo, now) && (sgoToFind(state.sgo, feeds, wanted, now, false).length > 0 || sgoToRead(state, feeds, wanted, now).length > 0);
+    ? (timeOf(state.sgo.retryAfter) ?? 0) <= now && sgoToFind(state.sgo, feeds, uncovered(rest), now, true).length > 0
+    : !holdOff(state.sgo, now) && (sgoToFind(state.sgo, feeds, rest.wanted, now, false).length > 0 || sgoToRead(state, feeds, rest, now).length > 0);
+
+const uncovered = ({ wanted, covered }: Rest): Wanted => new Map([...wanted].filter(([league]) => !covered.has(league)));
 
 /**
  * The leagues to read Pinnacle's prices for. One request reads them all, and goes with PrizePicks' board:
@@ -403,17 +388,18 @@ const sgoAsk = (sport: (typeof SGO_LEAGUES)[number]["sport"]) => ({
   bookmakerID: SGO_BOOKS.join(","),
 });
 
-/** Reads what's due (see sgoToFind and sgoToRead), or by hand every game of the wanted leagues. */
-async function readSgo(state: State, wanted: Wanted, now: number, manual: boolean) {
+/** Reads what's due (see sgoToFind and sgoToRead), or by hand every game of the wanted leagues PropLine doesn't have. */
+async function readSgo(state: State, rest: Rest, now: number, manual: boolean) {
+  const wanted = manual ? uncovered(rest) : rest.wanted;
   const st = state.sgo;
   const key = keyFor("sgo");
   if (!key) return;
   roll(st, now);
   let feeds = await readFeeds("sgo");
-  if (!sgoDue(state, feeds, wanted, now, manual)) return;
+  if (!sgoDue(state, feeds, rest, now, manual)) return;
   // The source's own count first (free), so use elsewhere this month counts before deciding.
   await sgoUsage(st, key, now);
-  if (!sgoDue(state, feeds, wanted, now, manual)) return;
+  if (!sgoDue(state, feeds, rest, now, manual)) return;
   const at = new Date(now).toISOString();
   st.lastAttemptAt = at;
   const fresh = new Map<string, ExtraFeed>();
@@ -459,7 +445,7 @@ async function readSgo(state: State, wanted: Wanted, now: number, manual: boolea
       await sleep(300);
     }
     if (!manual) {
-      const again = await readGames(st, key, feeds, sgoToRead(state, feeds, wanted, now), now, take);
+      const again = await readGames(st, key, feeds, sgoToRead(state, feeds, rest, now), now, take);
       units += again.units;
     }
   });
@@ -527,22 +513,33 @@ function gamesDue(st: SourceState, feeds: ExtraFeed[], lines: Again[], now: numb
   return againNow(gamesAgain(indexFeeds(feeds, now), lines, now), { today: st.againToday ?? 0, left, asked: st.againAt ?? {}, now });
 }
 
+/** These lines' leagues, and how old each one's prices have to be before they're read again. */
+function leaguesAgain(lines: Again[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const { league, after } of lines) out.set(league.toUpperCase(), Math.min(after, out.get(league.toUpperCase()) ?? Infinity));
+  return out;
+}
+
 /** Whether reading these lines' games again would read anything. Reads only the saved state. */
 export async function againDue(lines: Again[], now = Date.now()): Promise<boolean> {
-  if (!keyFor("sgo") || lines.length === 0) return false;
+  if (lines.length === 0) return false;
+  if (await propLineOn(now)) return propLineDue(new Map(), { now: leaguesAgain(lines) }, now);
+  if (!keyFor("sgo")) return false;
   const st = (await readState()).sgo;
   roll(st, now);
   return gamesDue(st, await readFeeds("sgo"), lines, now).length > 0;
 }
 
 /**
- * Reads the sportsbooks again for the games of these lines alone, one SportsGameOdds unit a game: the first
- * lines' first, up to the day's room. The rest of the league keeps its prices, and is read again when it was
- * going to be. True when any game's prices are new.
+ * Reads the sportsbooks again for these lines: their leagues, from PropLine. Without it their games alone, one
+ * SportsGameOdds unit a game: the first lines' first, up to the day's room. The rest of the league then keeps its
+ * prices, and is read again when it was going to be. True when any game's prices are new.
  */
 export async function rereadGames(lines: Again[]): Promise<boolean> {
+  if (lines.length === 0) return false;
+  if (await propLineOn()) return refreshPropLine(new Map(), { now: leaguesAgain(lines) });
   const key = keyFor("sgo");
-  if (!key || lines.length === 0) return false;
+  if (!key) return false;
   await Promise.all([inflight, finishing]);
   const done = await withLock("books-read", 15 * 60_000, async () => {
     const state = await readState();
@@ -664,19 +661,28 @@ async function readOddsPapi(st: SourceState, wanted: Wanted, now: number, manual
 // ---------------------------------------------------------------------------
 // PrizePicks' whole board (see lib/full-board).
 
-/** The board as last read, without games under way. */
+/** The board as last read, without games under way. Each league by whichever source saw it last. */
 export async function readFullBoard(now = Date.now()): Promise<FullBoard> {
-  const saved = (await readJson<FullBoard>(BOARD_KEY)) ?? {};
   const out: FullBoard = {};
-  for (const [league, read] of Object.entries(saved)) {
-    if (now - Date.parse(read.at) > BOARD_KEEP_MS) continue;
-    out[league] = { ...read, offers: read.offers.filter((o) => Date.parse(o.startsAt) > now) };
+  for (const saved of [await propLineBoard(), (await readBig<FullBoard>(BOARD_KEY)) ?? {}]) {
+    for (const [league, read] of Object.entries(saved)) {
+      if (now - Date.parse(read.at) > BOARD_KEEP_MS || (out[league] && out[league].at >= read.at)) continue;
+      const ahead = <T extends { startsAt: string }>(xs: T[]) => xs.filter((x) => Date.parse(x.startsAt) > now);
+      out[league] = { ...read, offers: ahead(read.offers), ...(read.promos ? { promos: ahead(read.promos) } : {}) };
+    }
   }
   return out;
 }
 
-/** Times the board may still be read today, and when it last was. Reads only the saved state. */
-export async function boardAllowance(now = Date.now()): Promise<{ left: number; last: number | null }> {
+/**
+ * Times the board may still be read today, and when it last was. `live`: PropLine has it, read along with the
+ * prices, so there's no counting. Reads only the saved state.
+ */
+export async function boardAllowance(now = Date.now()): Promise<{ left: number; last: number | null; live?: boolean }> {
+  if (await propLineOn(now)) {
+    const reads = Object.values(await propLineBoard()).map((b) => Date.parse(b.at));
+    return { left: Infinity, last: reads.length ? Math.max(...reads) : null, live: true };
+  }
   if (!keyFor("oddspapi")) return { left: 0, last: null };
   const st = (await readState()).oddspapi;
   roll(st, now);
@@ -687,15 +693,16 @@ export async function boardAllowance(now = Date.now()): Promise<{ left: number; 
 
 /** Whether a game is close enough for the board to be worth one of today's reads. */
 export async function fullBoardDue(starts: Iterable<number>, now = Date.now()): Promise<boolean> {
-  const { left, last } = await boardAllowance(now);
-  return boardDue({ starts, last, left, now });
+  const { left, last, live } = await boardAllowance(now);
+  return !live && boardDue({ starts, last, left, now });
 }
 
 /**
- * Reads PrizePicks' board for every league at once: one OddsPapi request, no PrizePicks credits. True when
- * it was read just now, by this desk or another one sharing the folder.
+ * Reads PrizePicks' board, without a PrizePicks credit: these leagues' from PropLine, or else every league's
+ * at once with one OddsPapi request. True when it was read just now, by this desk or another one sharing the folder.
  */
-export async function refreshFullBoard(): Promise<boolean> {
+export async function refreshFullBoard(leagues: Iterable<string> = []): Promise<boolean> {
+  if (await propLineOn()) return refreshPropLine(new Map(), { now: new Map([...leagues].map((l) => [l.toUpperCase(), 0])) });
   const key = keyFor("oddspapi");
   if (!key) return false;
   await inflight;
@@ -922,14 +929,23 @@ let inflight: Promise<void> | null = null;
 let finishing: Promise<void> | null = null;
 
 /**
- * Reads whatever is due (or, with `manual`, everything wanted that wasn't read in the
- * last 10 minutes). One read at a time, across requests and processes: a second call
- * joins the first, and one that finds another process reading does nothing. What's due
- * is decided after taking the lock, from the saved state, so a read is never repeated.
+ * Reads whatever is due (or, with `manual`, everything wanted that wasn't just read): PropLine first,
+ * then from the others what it doesn't have. One read at a time, across requests and processes: a second
+ * call joins the first, and one that finds another process reading does nothing. What's due is decided
+ * after taking the lock, from the saved state, so a read is never repeated. True when PropLine was read,
+ * which brings PrizePicks' board along.
  */
-export function refreshExtraBooks(wanted: Wanted, opts: { manual?: boolean } = {}): Promise<void> {
+export async function refreshExtraBooks(wanted: Wanted, ask: PropLineAsk = {}): Promise<boolean> {
+  if (wanted.size === 0) return false;
+  const live = await refreshPropLine(wanted, ask);
+  await refreshMonthly(wanted, ask.manual === true);
+  return live;
+}
+
+/** What PropLine can't give, from the sources with a monthly allowance. */
+function refreshMonthly(wanted: Wanted, manual: boolean): Promise<void> {
   if (inflight) return inflight;
-  if (!extraBooksConfigured() || wanted.size === 0) return Promise.resolve();
+  if (!keyFor("sgo") && !keyFor("oddspapi")) return Promise.resolve();
   inflight = (async () => {
     try {
       await finishing;
@@ -937,8 +953,9 @@ export function refreshExtraBooks(wanted: Wanted, opts: { manual?: boolean } = {
       await withLock("books-read", 15 * 60_000, async () => {
         const state = await readState();
         const now = Date.now();
-        await readSgo(state, wanted, now, opts.manual === true);
-        await readOddsPapi(state.oddspapi, wanted, now, opts.manual === true);
+        const rest = { wanted, covered: await propLineCovers(now) };
+        await readSgo(state, rest, now, manual);
+        await readOddsPapi(state.oddspapi, uncovered(rest), now, manual);
         await writeJson(STATE_KEY, state);
       });
     } catch {
@@ -951,28 +968,32 @@ export function refreshExtraBooks(wanted: Wanted, opts: { manual?: boolean } = {
 }
 
 /** True when an automatic read is due now for any source. Reads only the saved state. */
-export async function extraBooksDue(wanted: Wanted, now = Date.now()): Promise<boolean> {
-  if (!extraBooksConfigured() || wanted.size === 0 || inflight) return false;
+export async function extraBooksDue(wanted: Wanted, ask: PropLineAsk = {}, now = Date.now()): Promise<boolean> {
+  if (!extraBooksConfigured() || wanted.size === 0) return false;
+  if (await propLineDue(wanted, ask, now)) return true;
+  if (inflight) return false;
   const state = await readState();
   roll(state.sgo, now);
   roll(state.oddspapi, now);
-  if (keyFor("sgo") && sgoDue(state, await readFeeds("sgo"), wanted, now, false)) return true;
+  const rest = { wanted, covered: await propLineCovers(now) };
+  if (keyFor("sgo") && sgoDue(state, await readFeeds("sgo"), rest, now, false)) return true;
   const op = state.oddspapi;
-  return Boolean(keyFor("oddspapi") && !((timeOf(op.retryAfter) ?? 0) > now) && oddsPapiDue(op, wanted, now, false, 0).length > 0);
+  return Boolean(keyFor("oddspapi") && !((timeOf(op.retryAfter) ?? 0) > now) && oddsPapiDue(op, uncovered(rest), now, false, 0).length > 0);
 }
 
 // ---------------------------------------------------------------------------
 // Health.
 
 /** When a source is next read by itself, as things stand. */
-function nextAt(source: ExtraSource, state: State, feeds: ExtraFeed[], wanted: Wanted, now: number): string | null {
+function nextAt(source: Monthly, state: State, feeds: ExtraFeed[], rest: Rest, now: number): string | null {
   const st = state[source];
   const board = timeOf(state.oddspapi.boardAt);
   let at: number | null;
   if (source === "sgo") {
-    at = sgoToFind(st, feeds, wanted, now, false).length ? now : nextGameRead(knownGames(feeds, wanted), board, monthLeft(st, now));
+    at = sgoToFind(st, feeds, rest.wanted, now, false).length ? now : nextGameRead(knownGames(feeds, rest), board, monthLeft(st, now));
   } else {
-    const starts = ODDSPAPI_TOURNAMENTS.flatMap((t) => wanted.get(t.league) ?? []);
+    const left = uncovered(rest);
+    const starts = ODDSPAPI_TOURNAMENTS.flatMap((t) => left.get(t.league) ?? []);
     at = pinnacleLeft(st, now) < 1 || boardReadsLeft(st, now) < 1 ? null : nextBoardAt(starts, board, now);
   }
   if (at == null) return null;
@@ -981,23 +1002,28 @@ function nextAt(source: ExtraSource, state: State, feeds: ExtraFeed[], wanted: W
   return new Date(Math.max(at, wait, timeOf(st.retryAfter) ?? 0)).toISOString();
 }
 
-/** Starts of the games still to come that the sportsbooks have, one for each game, whether or not their prices have run out. Tennis aside. */
+/** Starts of the next hours' games that the sportsbooks have, one for each game, whether or not their prices have run out. Tennis aside. */
 export async function pricedStarts(now = Date.now()): Promise<number[]> {
-  const feeds = (await allFeeds()).filter((f) => f.league !== TENNIS);
-  const games = feeds.flatMap(gamesIn);
-  // OddsPapi doesn't number its games: one of its starts counts where SportsGameOdds has no game.
-  const others = new Set(
-    feeds
-      .filter((f) => f.source === "oddspapi")
-      .flatMap((f) => f.props.map((p) => timeOf(p.startsAt)))
-      .filter((t): t is number => t != null && !games.some((g) => g.start === t)),
-  );
-  return [...games.map((g) => g.start), ...others].filter((t) => t > now);
+  const most = new Map<number, Map<string, number>>();
+  for (const f of await allFeeds()) {
+    if (f.league === TENNIS) continue;
+    const games = gamesIn(f);
+    // OddsPapi doesn't number its games: each of its starts is one.
+    const starts = games.length ? games.map((g) => g.start) : [...new Set(f.props.flatMap((p) => timeOf(p.startsAt) ?? []))];
+    for (const [t, same] of Map.groupBy(starts, (x) => x)) {
+      if (t <= now || t > now + HORIZON_MS) continue;
+      const at = most.get(t) ?? new Map<string, number>();
+      // Two sources have the same games: the one that knows of more of them counts.
+      most.set(t, at.set(f.league, Math.max(at.get(f.league) ?? 0, same.length)));
+    }
+  }
+  return [...most].flatMap(([t, leagues]) => [...leagues.values()].flatMap((n) => Array<number>(n).fill(t)));
 }
 
 export async function extraBooksHealth(wanted: Wanted = new Map(), now = Date.now()): Promise<ExtraBooksHealth> {
   const state = await readState();
-  const sources: ExtraSourceHealth[] = [];
+  const rest = { wanted, covered: await propLineCovers(now) };
+  const sources: ExtraSourceHealth[] = [await propLineHealth(wanted, now)];
   for (const source of ["sgo", "oddspapi"] as const) {
     const st = state[source];
     roll(st, now);
@@ -1019,7 +1045,7 @@ export async function extraBooksHealth(wanted: Wanted = new Map(), now = Date.no
       limit: st.limit ?? (configured ? DEFAULT_LIMIT[source] : null),
       unit: source === "sgo" ? "objects" : "requests",
       resetsAt: new Date(monthEnd(now)).toISOString(),
-      nextAt: configured ? nextAt(source, state, feeds, wanted, now) : null,
+      nextAt: configured ? nextAt(source, state, feeds, rest, now) : null,
       error: st.error,
     });
   }

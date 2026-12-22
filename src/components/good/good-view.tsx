@@ -2,9 +2,10 @@
 
 import { Check, ChevronDown, Plus } from "lucide-react";
 import { useCallback, useState } from "react";
+import { OtherAppsNote } from "@/components/apps/apps-view";
 import { BehindBadge } from "@/components/board/behind-badge";
 import { PastBadge, TopMark } from "@/components/good/marks";
-import { DiscountHint } from "@/components/research/discount-check";
+import { Discounts } from "@/components/research/discounts";
 import { PricesAsOf } from "@/components/simple/parts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -70,6 +71,7 @@ export function GoodView() {
             </div>
           </div>
 
+          <OtherAppsNote desk={desk} />
           {list.now.map((d) => (
             <Section key={d.day} title={list.now.length > 1 || d.label !== "Today" ? d.label : "Good right now"}>
               {table(d.picks)}
@@ -86,7 +88,7 @@ export function GoodView() {
             </Section>
           ) : null}
           {closest ? <p className="max-w-[80ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">{closest}</p> : null}
-          <DiscountHint now={now} className="max-w-[80ch]" />
+          <Discounts seen={desk.cheat.data?.discounts} candidates={desk.candidates} payouts={desk.payouts} settings={desk.settings} now={now} ready={ready} record={desk.cheat.data?.pregame?.discounts} className="max-w-[80ch]" />
 
           {list.past.map(({ day, label, picks: gone }, i) => (
             <Card key={day} className="px-4 py-3">

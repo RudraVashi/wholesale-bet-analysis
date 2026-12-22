@@ -12,6 +12,9 @@ export interface Tested {
 }
 
 export const TESTED: Tested[] = [
+  { idea: "Check the discount sums against what sportsbooks charge for the lowered number", found: "They agreed within a point. Numbers lowered by 15 to 22% came to 65 in 100 in the NBA and 60 in the NFL, and the sportsbooks' own prices for them said 66 and 61.", kept: true, on: "Dec 22, 2026: one day's NBA and NFL prices" },
+  { idea: "Look for picks on Underdog and Sleeper", found: "Their numbers sit about where the sportsbooks' do: of 1,791 lines at midday 1 was good enough. Where a pick looks easy they pay less for it. Kept, because it's free and the desk keeps score.", kept: true, on: "Dec 22, 2026: one midday, 3 sports" },
+  { idea: "Take a betting exchange's price at face value", found: "Two exchanges with wide gaps between buying and selling made 49 Underdog lines look good that weren't. The desk now uses the middle of the gap, and nothing when it's wider than 10 points.", kept: false, on: "Dec 22, 2026: one day's NFL lines" },
   { idea: "Judge PrizePicks' discounted numbers", found: "Normal numbers of 14.5 or more, lowered by 15, 20 and 25%, said 67, 72 and 78 and hit 66, 71 and 76, where a pick needs 58. The desk counts them 2 lower than they say.", kept: true, on: "Dec 22, 2026: 424 NBA games, 9,318 lines" },
   { idea: "Look at every line every two minutes", found: "It would have seen 252 good lines where the desk's reads find 34 to 47. Half were gone within 6 minutes, and 106 were still good after 5. The free allowance doesn't stretch to it.", kept: false, on: "Dec 22, 2026: 326 NBA games" },
   { idea: "Ask for less where an app pays more", found: "Twice as many lines looked good. They said 55.2, and the closing prices of four or more sportsbooks put them at 54.2, so the point more stays.", kept: false, on: "Dec 22, 2026: 78 NBA games" },

@@ -10,9 +10,10 @@ const CACHE_DIR = path.join(process.cwd(), ".cache");
  * Two desks on one PC (this one and the phone's) use the same API keys. With DESK_SHARED_DIR set to
  * the other's .cache folder, what comes out of a monthly allowance is kept there, along with its
  * locks, so nothing is bought or read twice: the credit count, bought lines and what's been seen of
- * them since, PrizePicks' whole board, the sportsbooks' prices and the check before games. The slip, bets, settings and track record stay each desk's own.
+ * them since, PrizePicks' whole board, the sportsbooks' prices, the check before games and the alerts it sends. The slip,
+ * bets, settings and track record stay each desk's own.
  */
-const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "fullboard", "pregame", "readings"];
+const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "books-propline", "fullboard", "pregame", "readings", "alerts"];
 
 function dirFor(key: string): string {
   const shared = process.env.DESK_SHARED_DIR?.trim();
@@ -31,6 +32,20 @@ export async function readJson<T>(key: string): Promise<T | null> {
   } catch {
     return null;
   }
+}
+
+const parsed = new Map<string, { at: number; size: number; data: unknown }>();
+
+/** The same for a big file that's read far more often than it's written: parsed once for each time it was. What it gives back is shared, so never change it. */
+export async function readBig<T>(key: string): Promise<T | null> {
+  const file = fileFor(key);
+  const st = await fs.stat(file).catch(() => null);
+  if (!st) return null;
+  const had = parsed.get(file);
+  if (had && had.at === st.mtimeMs && had.size === st.size) return had.data as T;
+  const data = await readJson<T>(key);
+  if (data != null) parsed.set(file, { at: st.mtimeMs, size: st.size, data });
+  return data;
 }
 
 let seq = 0;
@@ -102,10 +117,10 @@ export async function removeJson(key: string): Promise<void> {
 
 /**
  * Not a cache: the synced slip, bets and settings (sync-*), the saved prices behind the Track
- * record (track-*), what the check before games spent and found (pregame), and the extra books'
- * reads (books-*), which come out of a monthly allowance and expire on their own.
+ * record (track-*), what the check before games spent and found (pregame), the phone alerts' address and
+ * what was sent (alerts), and the extra books' reads (books-*), which come out of an allowance and expire on their own.
  */
-const KEPT = ["sync-", "track-", "books-", "pregame"];
+const KEPT = ["sync-", "track-", "books-", "pregame", "alerts"];
 
 /** Removes cached API answers, shared ones included. Keeps the credit ledger so the budget guard still knows what is left. */
 export async function clearCache(keep: string[] = []): Promise<number> {

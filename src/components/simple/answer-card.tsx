@@ -3,7 +3,7 @@
 import { CircleAlert, CircleCheck, Clock3, ExternalLink, Eye, Hand, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Did, PickWords } from "@/components/simple/pick-row";
-import { Panel, PricesAsOf } from "@/components/simple/parts";
+import { AlertsLink, Panel, PricesAsOf } from "@/components/simple/parts";
 import { ChanceMeter } from "@/components/simple/verdict";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { candidateSlipLeg } from "@/lib/client/candidates";
@@ -35,12 +35,15 @@ export function AnswerCard({
   desk,
   slip,
   onFill,
+  note,
 }: {
   call: Call;
   desk: ReturnType<typeof useDeskLines>;
   slip: ReturnType<typeof useSlip>;
   /** Puts the entry on the slip, in place of what's there. */
   onFill: (picks: ScoredPick[]) => void;
+  /** Something else worth playing, said right under the answer. */
+  note?: React.ReactNode;
 }) {
   const { bars, settings } = desk;
   const { Icon, color } = LOOK[call.kind];
@@ -68,6 +71,7 @@ export function AnswerCard({
           <p className="mt-1.5 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">{why}</p>
         </div>
       </div>
+      {note}
 
       {entry?.result ? (
         <>
@@ -129,7 +133,11 @@ export function AnswerCard({
       ) : null}
 
       <div className="mt-4 space-y-1">
-        {next ? <p className="max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">{next}</p> : null}
+        {next ? (
+          <p className="max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
+            {next} <AlertsLink pregame={evening} />
+          </p>
+        ) : null}
         <PricesAsOf desk={desk} />
       </div>
     </Panel>

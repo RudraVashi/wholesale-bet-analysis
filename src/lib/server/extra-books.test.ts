@@ -71,6 +71,45 @@ describe("reading the sportsbooks and PrizePicks' board through an evening", { c
     assert.equal(papi.filter((w) => w === "list").length, 1);
   });
 
+  it("reads PropLine every couple of minutes near the games, and only asks the others where the books opened", async () => {
+    const e = await evening("live");
+    assert.ok(e.boards > 90, `${e.boards} boards`);
+    assert.ok(e.onBoard > 250, String(e.onBoard));
+    assert.equal(e.priced, e.onBoard);
+    const nba = e.asked.filter((a) => a.what === "propline NBA" && a.at >= "17:20" && a.at < "20:00").map((a) => minutes(a.at));
+    assert.ok(nba.length === 80 && nba.slice(1).every((m, i) => m - nba[i]! === 2), "every 2 minutes from 100 minutes before the first game");
+    assert.deepEqual([...new Set(e.asked.filter((a) => !a.what.startsWith("propline")).map((a) => a.what.split(" ").slice(0, 2).join(" ")))], ["sgo league"]);
+    // Each game's opening prices once.
+    const opened = e.asked.flatMap((a) => (a.what.startsWith("sgo league") ? a.what.split(" ").slice(2) : []));
+    assert.ok(opened.length < 20, opened.join(" "));
+    assert.equal(e.counts.requests, 0);
+  });
+
+  it("goes back to the others when PropLine stops answering, and on with it once it does", async () => {
+    const e = await evening("live-down");
+    const first = (what: string, from: string) => e.asked.find((a) => a.at >= from && a.what.startsWith(what))?.at;
+    assert.equal(first("propline fails", "18:00"), "18:00");
+    // It gets five minutes to come back first. What it said until then still counts.
+    assert.equal(first("sgo", "17:00"), "18:06");
+    // SportsGameOdds' first answer fails too, and it's asked again 5 minutes later.
+    assert.equal(first("sgo games", "17:00"), "18:12");
+    // The first games' board, 50 minutes before them.
+    assert.equal(first("board", "17:00"), "18:10");
+    assert.equal(first("propline NBA", "18:00"), "18:40", "an answer that broke off isn't one");
+    assert.equal(e.asked.filter((a) => a.at > "18:42" && /^board|^pinnacle|^sgo games/.test(a.what)).length, 0);
+    assert.equal(e.priced, e.onBoard);
+  });
+
+  it("keeps some of PropLine's requests back, and leaves the rest of the day to the others", async () => {
+    const e = await evening("live-short");
+    const used = (from: string, to: string) => e.asked.filter((a) => a.what.startsWith("propline") && a.at >= from && a.at < to).length;
+    // 945 of 1,000 are gone in the morning and 40 are kept: 15 until 7 PM, when there are more. The last two are asked for together.
+    assert.ok(used("10:00", "19:00") <= 16, String(used("10:00", "19:00")));
+    assert.ok(used("19:00", "20:00") >= 50, String(used("19:00", "20:00")));
+    assert.equal(e.asked.filter((a) => a.at > "19:02" && /^board|^pinnacle/.test(a.what)).length, 0);
+    assert.equal(e.priced, e.onBoard);
+  });
+
   it("reads the list of markets again when the board doesn't fit it", async () => {
     const e = await evening("outdated");
     sound(e);

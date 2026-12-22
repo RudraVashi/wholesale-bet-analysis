@@ -18,6 +18,7 @@ import {
 } from "@/lib/pick";
 import { lookedSince, type PregameRecord, type PregameStatus } from "@/lib/pregame";
 import { justSeen } from "@/lib/pricing/fresh";
+import { FAST_MS } from "@/lib/propline";
 import { findEntry, type EntryEval } from "@/lib/pricing/pickem";
 import { recordAt, type Recent } from "@/lib/recent";
 import { statKey } from "@/lib/research";
@@ -917,6 +918,14 @@ export const lookAgainWords = (l: { at: string }) => `Prices change until the ga
 /** True until the desk has had its own look at the next games: finding nothing before then isn't the last word. */
 export const stillEarly = (p: PregameStatus | null | undefined, now: number): boolean => p != null && !p.off && Date.parse(p.opensAt ?? "") > now;
 
+/** "every 2 minutes": how often the desk looks. */
+export const everyWords = (ms: number): string => {
+  const n = Math.max(1, Math.round(ms / 60_000));
+  return n === 1 ? "every minute" : `every ${n} minutes`;
+};
+/** Without PropLine it looks this often, and only close to the games. */
+const LOOKS_EVERY = 10 * 60_000;
+
 /** An entry that came and went is worth a word for this long. */
 const NEWS_MS = 2 * 3600_000;
 
@@ -929,11 +938,15 @@ export function eveningWords(p: PregameStatus, now: number, found: boolean): str
   if (p.off || !p.opensAt) return null;
   if (stillEarly(p, now)) {
     const today = dayKey(p.opensAt) === dayKey(new Date(now).toISOString());
-    return `From ${today ? `${timeOfDay(p.opensAt)} today` : startTime(p.opensAt)} the desk checks by itself every 10 minutes until the games start. Look again after that.`;
+    const from = `From ${today ? `${timeOfDay(p.opensAt)} today` : startTime(p.opensAt)}`;
+    const then = p.alerts ? "Your phone gets an alert when there's something to play." : "Look again after that.";
+    return p.every == null
+      ? `${from} the desk checks by itself ${everyWords(LOOKS_EVERY)} until the games start. ${then}`
+      : `The desk is checking ${everyWords(p.every)}${p.today ? `, last at ${timeOfDay(p.today.lookedAt)}` : ""}. ${from} it checks ${everyWords(FAST_MS)}, and that's when good picks mostly turn up. ${then}`;
   }
   if (!lookedSince(p, p.opensAt)) return "The next games start soon, so the desk is checking them now. This page updates by itself.";
   const { lookedAt, entry, reread } = p.today!;
-  const said = [`The desk is checking every 10 minutes until the games start: last at ${timeOfDay(lookedAt)}. This page updates by itself.`];
+  const said = [`The desk is checking ${everyWords(p.every ?? LOOKS_EVERY)} until the games start: last at ${timeOfDay(lookedAt)}. This page updates by itself.`];
   if (found) return said[0]!;
   const isNews = (x: { at: string }) => now - Date.parse(x.at) < NEWS_MS;
   const changed = reread && isNews(reread) ? reread.asked - reread.stood : 0;
@@ -951,7 +964,11 @@ export function eveningWords(p: PregameStatus, now: number, found: boolean): str
 
 /** How the good picks it found have done, by the rules in use now or, until one of those is scored, by the ones before. Null before any has been. */
 export function eveningScore({ record, older }: Pick<PregameStatus, "record" | "older">): string | null {
-  const said = ({ picks }: PregameRecord) => `${picks.hits} of ${picks.graded} hit, and their chances said about ${Math.round(picks.expected)}.`;
-  if (record.picks.graded > 0) return `Good picks from the check before games: ${said(record)}${record.picks.graded < FEW ? " That's too few to prove anything yet." : ""}`;
-  return older && older.picks.graded > 0 ? `The desk got stricter about what counts as good, so this starts over. Before that, ${said(older)}` : null;
+  if (record.picks.graded > 0) return `Good picks from the check before games: ${hitWords(record.picks)}${tooFew(record.picks.graded)}`;
+  return older && older.picks.graded > 0 ? `The desk got stricter about what counts as good, so this starts over. Before that, ${hitWords(older.picks)}` : null;
 }
+
+/** "5 of 9 hit, and their chances said about 5." */
+export const hitWords = (r: PregameRecord["picks"]): string => `${r.hits} of ${r.graded} hit, and their chances said about ${Math.round(r.expected)}.`;
+/** Goes after a score that's still down to luck. */
+export const tooFew = (graded: number): string => (graded < FEW ? " That's too few to prove anything yet." : "");

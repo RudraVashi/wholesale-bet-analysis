@@ -4,6 +4,7 @@
  * apply instantly without spending API credits.
  */
 
+import type { AppsSeen } from "@/lib/apps";
 import type { PregameStatus } from "@/lib/pregame";
 import type { Spread } from "@/lib/pricing/move";
 import type { Fades } from "@/lib/pricing/trust";
@@ -21,7 +22,10 @@ export type BookId =
   | "caesars"
   | "betmgm"
   | "espnbet"
-  | "bovada";
+  | "bovada"
+  | "fanatics"
+  | "hardrock"
+  | "prophetx";
 export type VenueKind = "sportsbook" | "exchange";
 export type DevigMethod = "multiplicative" | "additive" | "power";
 
@@ -31,13 +35,17 @@ export const BOOKS: Record<BookId, { label: string; short: string; kind: VenueKi
   kalshi: { label: "Kalshi", short: "KAL", kind: "exchange" },
   polymarket: { label: "Polymarket", short: "PM", kind: "exchange" },
   betrivers: { label: "BetRivers", short: "BR", kind: "sportsbook" },
-  // Extra books: read from SportsGameOdds and OddsPapi when their keys are set.
+  // Extra books: read from PropLine, SportsGameOdds and OddsPapi when their keys are set.
   pinnacle: { label: "Pinnacle", short: "PIN", kind: "sportsbook" },
   draftkings: { label: "DraftKings", short: "DK", kind: "sportsbook" },
   caesars: { label: "Caesars", short: "CZR", kind: "sportsbook" },
   betmgm: { label: "BetMGM", short: "MGM", kind: "sportsbook" },
-  espnbet: { label: "ESPN BET", short: "ESPN", kind: "sportsbook" },
+  // What ESPN BET became: some sources still call it that.
+  espnbet: { label: "theScore Bet", short: "SCORE", kind: "sportsbook" },
   bovada: { label: "Bovada", short: "BOV", kind: "sportsbook" },
+  fanatics: { label: "Fanatics", short: "FAN", kind: "sportsbook" },
+  hardrock: { label: "Hard Rock", short: "HR", kind: "sportsbook" },
+  prophetx: { label: "ProphetX", short: "PX", kind: "exchange" },
 };
 
 export function bookLabel(book: string): string {
@@ -79,8 +87,8 @@ export interface Quote {
    */
   confirmedAt?: string | null;
   /**
-   * Set on prices from the extra books (read every 30 minutes to 3 hours, not live): they
-   * count toward fair value but aren't offered as straight bets.
+   * Set on prices from the extra books (minutes to hours old, never live): they count toward
+   * fair value but aren't offered as straight bets.
    */
   via?: ExtraSource;
 }
@@ -337,17 +345,50 @@ export interface CheatSheet {
   error?: ApiErrorInfo;
 }
 
+/** A number PrizePicks has lowered for a promo (see lib/discount), as its board last showed it. */
+export interface SeenDiscount {
+  /** PrizePicks' id for it, as in its links. */
+  id: string;
+  league: string;
+  player: string;
+  team: string | null;
+  opponent: string | null;
+  /** Its game, when the player's team isn't known. */
+  game?: GameHint;
+  stat: string;
+  line: number;
+  startsAt: string;
+  /** PrizePicks' normal number: the one up now, or else what it was lowered from. Null when the board says neither. */
+  normal: number | null;
+  /** Chance of More at the normal number, and the sportsbooks it's from. Null when nobody prices it. */
+  over: number | null;
+  books: string[];
+  /** When the board was read. */
+  seenAt: string;
+}
+
+export interface Discounts {
+  list: SeenDiscount[];
+  /** The leagues whose boards were just read, discounts included, and when the first of them was. */
+  leagues: string[];
+  at: string;
+}
+
 export interface CheatSheetPayload {
   sheets: CheatSheet[];
   attribution: string;
   sourceUrl: string;
-  /** Extra books (SportsGameOdds, OddsPapi) folded into the prices, when their keys are set. */
+  /** Extra books (PropLine, SportsGameOdds, OddsPapi) folded into the prices, when their keys are set. */
   books?: ExtraBooksHealth;
   /** How the check before games stands. */
   pregame?: PregameStatus;
+  /** PrizePicks' discounts. Missing when no source that shows them was read lately. */
+  discounts?: Discounts;
+  /** What the other pick'em apps have worth playing. Missing when their lines weren't read. */
+  apps?: AppsSeen;
 }
 
-export type ExtraSource = "sgo" | "oddspapi";
+export type ExtraSource = "propline" | "sgo" | "oddspapi";
 
 export interface ExtraSourceHealth {
   source: ExtraSource;

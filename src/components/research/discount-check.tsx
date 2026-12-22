@@ -6,14 +6,15 @@ import { useId, useMemo, useState } from "react";
 import { FIELD } from "@/components/simple/payout-check";
 import { PickWords } from "@/components/simple/pick-row";
 import { mayNotPlay, sitSentence } from "@/lib/availability";
-import { chosenLine, discountCall, discountChance, discountStats, isTacoTuesday, pairPays, partnerFor, type DiscountCall, type LineChoice } from "@/lib/discount";
+import { carriesPair, chosenLine, discountCall, discountChance, discountStats, isTacoTuesday, pairPays, partnerFor, type DiscountCall, type LineChoice } from "@/lib/discount";
+import { andList, timeOfDay } from "@/lib/format";
 import { parsePayout } from "@/lib/gamelines";
 import { countedOf, type PickCandidate } from "@/lib/pick";
-import { allHit, barsFrom, gameWords, inHundred, judgeAll, often, overTime, plainStat, sportName, times } from "@/lib/plain";
+import { allHit, barsFrom, gameWords, inHundred, judgeAll, often, overTime, plainStat, sportName, times, type Bars, type Judged } from "@/lib/plain";
 import type { PlayerEntry } from "@/lib/players";
 import { spreadFor } from "@/lib/pricing/move";
 import type { DeskSettings } from "@/lib/settings";
-import type { PayoutTable } from "@/lib/types";
+import type { Discounts, PayoutTable } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const LOOK: Record<DiscountCall["verdict"], { Icon: LucideIcon; color: string }> = {
@@ -44,11 +45,80 @@ function Field({ label, className, children }: { label: string; className?: stri
   );
 }
 
+/** The leagues in words: "the NBA, NHL and college football". */
+const leaguesIn = (seen: Discounts) => `the ${andList(seen.leagues.map((l) => sportName(l).replace(/^College/, "college")))}`;
+
+/** The best pick to put next to a discount, and what the two come to. */
+export function NextToIt({
+  p,
+  partner,
+  pays,
+  payouts,
+  bars,
+  anyGame,
+  loading,
+}: {
+  p: number;
+  partner: Judged | null;
+  /** What the app shows for a 2-pick, when it's typed in. */
+  pays: number | null;
+  payouts: PayoutTable;
+  bars: Bars;
+  /** The discounted player isn't known, so neither is the game to stay out of. */
+  anyGame?: boolean;
+  loading: boolean;
+}) {
+  if (!partner) {
+    return (
+      <p className="max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">
+        {loading ? "Looking for a pick to put next to it…" : "The desk has no pick to put next to it right now. Most get their prices in the last hour and a half before the games."}
+      </p>
+    );
+  }
+  const both = p * countedOf(partner.c);
+  return (
+    <div className="rounded-lg bg-[var(--panel-2)] px-4 py-3">
+      <p className="text-[13px] text-[var(--fg-dim)]">Best to put next to it{anyGame ? ", if it's another game" : ""}</p>
+      <p className="mt-0.5 text-[16px] font-medium leading-snug text-[var(--fg)]">{partner.c.player}</p>
+      <PickWords pick={partner.c} className="block text-[15px] leading-snug text-[var(--fg-muted)]" />
+      <p className="mt-0.5 text-[13px] leading-snug text-[var(--fg-dim)]">
+        {gameWords(partner.c)}. {inHundred(countedOf(partner.c), bars.trio)} in 100, if your app still shows that number
+      </p>
+      <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">
+        {allHit(2)} {often(both)}. {overTime(both * (pays ?? pairPays(payouts)))}
+      </p>
+    </div>
+  );
+}
+
+/** What PrizePicks' rules say about using one. `typed`: what a 2-pick pays was typed in, so nothing hangs on the usual amount. */
+export function DiscountRules({ payouts, typed, change, className }: { payouts: PayoutTable; typed?: boolean; /** The payout can be typed in above. */ change?: boolean; className?: string }) {
+  return (
+    <ul className={cn("max-w-[62ch] list-disc space-y-1 pl-5 text-[14px] leading-relaxed text-[var(--fg-muted)] marker:text-[var(--fg-dim)]", className)}>
+      {typed ? null : (
+        <li>
+          This counts on your app still paying {times(pairPays(payouts))} for a 2-pick with it. PrizePicks says a discount pays the same, but its payout rules say it can
+          change that. If your app shows something else,{" "}
+          {change ? (
+            "type it in above."
+          ) : (
+            <Link className="link" href="/players?discount=1">
+              check it here first.
+            </Link>
+          )}
+        </li>
+      )}
+      <li>Each discount goes in one entry, usually up to a small amount ($20 is PrizePicks&apos; example), and not with another promo.</li>
+    </ul>
+  );
+}
+
 /**
  * What a discounted number is worth, typed in from the app. With a player it starts from the
  * sportsbooks' price on them; without one, from PrizePicks' normal number, which is near 50-50.
  */
 export function DiscountCheck({
+  seen,
   player,
   candidates,
   payouts,
@@ -57,6 +127,8 @@ export function DiscountCheck({
   open,
   loading,
 }: {
+  /** The ones the desk found by itself, where it can. */
+  seen: Discounts | undefined;
   player: PlayerEntry | null;
   candidates: PickCandidate[];
   payouts: PayoutTable;
@@ -89,7 +161,7 @@ export function DiscountCheck({
   const p = normal != null && line != null && (prop || chosen) ? discountChance({ league, stat: prop?.stat ?? chosen!.stat, normal, line, over }) : null;
   const pays = parsePayout(paid);
   const call = p != null ? discountCall(p, { bars, payouts, minEv: settings.minEv, pays }) : null;
-  const pairs = call?.verdict === "any" || call?.verdict === "good";
+  const pairs = carriesPair(call);
   const partner = useMemo(
     () => (pairs && call ? partnerFor(judgeAll(candidates, bars, now), { player: player?.name, gameKey }, call.partner) : null),
     // The call is made anew on every render; what it needs next to it is what counts.
@@ -100,7 +172,6 @@ export function DiscountCheck({
   if (!stats.length) return null;
 
   const look = call ? LOOK[call.verdict] : null;
-  const both = p != null && partner ? p * countedOf(partner.c) : null;
   const typed = { inputMode: "decimal" as const, autoComplete: "off", className: cn(FIELD, "mt-1 block w-full") };
   return (
     <details id="discount" open={open} className="group/discount scroll-mt-16 rounded-xl bg-[var(--panel)] px-4 py-3.5">
@@ -111,7 +182,8 @@ export function DiscountCheck({
         <ChevronDown size={18} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/discount:rotate-180" aria-hidden />
       </summary>
       <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">
-        Sometimes PrizePicks lowers one player&apos;s number for a few hours, so More gets easier. The desk can&apos;t see which ones, so{" "}
+        Sometimes PrizePicks lowers one player&apos;s number for a few hours, so More gets easier.{" "}
+        {seen ? `The desk finds the ones in ${leaguesIn(seen)} by itself. For any other, ` : "The desk can't see which ones, so "}
         {prop ? "type in the number your app shows." : player ? "type in both numbers." : "look the player up first, or type in both numbers here."}
       </p>
       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -199,38 +271,8 @@ export function DiscountCheck({
               ) : null}
             </div>
           </div>
-          {pairs ? (
-            partner && both != null ? (
-              <div className="rounded-lg bg-[var(--panel-2)] px-4 py-3">
-                <p className="text-[13px] text-[var(--fg-dim)]">Best to put next to it{player ? "" : ", if it's another game"}</p>
-                <p className="mt-0.5 text-[16px] font-medium leading-snug text-[var(--fg)]">{partner.c.player}</p>
-                <PickWords pick={partner.c} className="block text-[15px] leading-snug text-[var(--fg-muted)]" />
-                <p className="mt-0.5 text-[13px] leading-snug text-[var(--fg-dim)]">
-                  {gameWords(partner.c)}. {inHundred(countedOf(partner.c), bars.trio)} in 100, if your app still shows that number
-                </p>
-                <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">
-                  {allHit(2)} {often(both)}. {overTime(both * (pays ?? pairPays(payouts)))}
-                </p>
-              </div>
-            ) : (
-              <p className="max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">
-                {loading
-                  ? "Looking for a pick to put next to it…"
-                  : "The desk has no pick to put next to it right now. Most get their prices in the last hour and a half before the games."}
-              </p>
-            )
-          ) : null}
-          {call.verdict === "no" ? null : (
-            <ul className="max-w-[62ch] list-disc space-y-1 pl-5 text-[14px] leading-relaxed text-[var(--fg-muted)] marker:text-[var(--fg-dim)]">
-              {pays == null ? (
-                <li>
-                  This counts on your app still paying {times(pairPays(payouts))} for a 2-pick with it. PrizePicks says a discount pays the same, but its payout rules
-                  say it can change that. If your app shows something else, type it in above.
-                </li>
-              ) : null}
-              <li>Each discount goes in one entry, usually up to a small amount ($20 is PrizePicks&apos; example), and not with another promo.</li>
-            </ul>
-          )}
+          {pairs && p != null ? <NextToIt p={p} partner={partner} pays={pays} payouts={payouts} bars={bars} anyGame={!player} loading={loading} /> : null}
+          {call.verdict === "no" ? null : <DiscountRules payouts={payouts} typed={pays != null} change />}
         </div>
       ) : normal != null && line != null && line >= normal ? (
         <p className="mt-3 text-[14px] text-[var(--fg-muted)]" role="status">
@@ -241,15 +283,18 @@ export function DiscountCheck({
   );
 }
 
-/** Points to the check from the pages that list picks, louder on Tuesdays. */
-export function DiscountHint({ now, className }: { now: number; className?: string }) {
+/** Points to the check from the pages that list picks, louder on Tuesdays. `seen`: the desk can see the board's own, and has none to show. */
+export function DiscountHint({ now, seen, className }: { now: number; seen?: Discounts; className?: string }) {
+  const tacos = isTacoTuesday(now);
   return (
     <p className={cn("max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]", className)}>
-      {isTacoTuesday(now)
-        ? "It's Taco Tuesday: PrizePicks lowers a few players' numbers today. If your app still pays the usual amount, one of those can beat any normal pick."
-        : "A discounted number in your app (a Flash Sale) is easier. If it still pays the usual amount, it can beat any normal pick."}{" "}
+      {seen
+        ? `${tacos ? "It's Taco Tuesday, but at" : "At"} ${timeOfDay(seen.at)} PrizePicks had no lowered numbers up in ${leaguesIn(seen)}. This page shows them as they come. See one in your app?`
+        : tacos
+          ? "It's Taco Tuesday: PrizePicks lowers a few players' numbers today. If your app still pays the usual amount, one of those can beat any normal pick."
+          : "A discounted number in your app (a Flash Sale) is easier. If it still pays the usual amount, it can beat any normal pick."}{" "}
       <Link className="link whitespace-nowrap" href="/players?discount=1">
-        Check what one&apos;s worth
+        Check what {seen ? "it's" : "one's"} worth
       </Link>
     </p>
   );

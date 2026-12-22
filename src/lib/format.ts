@@ -175,3 +175,6 @@ export function lineFreshness(seconds: number | null): Freshness {
   if (seconds <= 30 * 60) return "aging";
   return "stale";
 }
+
+/** "NBA, NHL and NFL". */
+export const andList = (xs: string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);

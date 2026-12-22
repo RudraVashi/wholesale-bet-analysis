@@ -3,9 +3,10 @@
 import { ChevronDown, CircleCheck, Clock3, Eye } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useState } from "react";
+import { OtherAppsNote } from "@/components/apps/apps-view";
 import { PastBadge, TopMark } from "@/components/good/marks";
-import { DiscountHint } from "@/components/research/discount-check";
-import { Checking, Heading, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts";
+import { Discounts, DiscountToPlay } from "@/components/research/discounts";
+import { AlertsLink, Checking, Heading, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts";
 import { PickRow, PickWords } from "@/components/simple/pick-row";
 import { Button } from "@/components/ui/button";
 import { useSlip } from "@/lib/client/desk";
@@ -51,6 +52,7 @@ export function SimpleGood() {
     </Panel>
   );
   const waiting = waitingWords(list.waiting);
+  const discounts = { seen: desk.cheat.data?.discounts, candidates: desk.candidates, payouts: desk.payouts, settings: desk.settings, now: desk.now };
 
   return (
     <div className="mx-auto grid max-w-[1120px] gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -65,6 +67,7 @@ export function SimpleGood() {
               <p className="mt-1.5 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">{words.why}</p>
             </div>
           </div>
+          <DiscountToPlay {...discounts} also={good > 0 || words.entry} className="mt-4" />
           <div className="mt-4 space-y-2 text-[15px] leading-relaxed text-[var(--fg-muted)]">
             {words.then ? (
               <p className="max-w-[62ch]">
@@ -77,10 +80,16 @@ export function SimpleGood() {
               </p>
             ) : null}
             {waiting ? <p className="max-w-[62ch]">{waiting}</p> : null}
-            {next ? <p className="max-w-[62ch]">{next}</p> : null}
+            {next ? (
+              <p className="max-w-[62ch]">
+                {next} <AlertsLink pregame={desk.cheat.data?.pregame} />
+              </p>
+            ) : null}
             <PricesAsOf desk={desk} />
           </div>
         </Panel>
+
+        <OtherAppsNote desk={desk} />
 
         {list.now.map((d) => (
           <section key={d.day} aria-label={`Good picks: ${d.label}`} className="space-y-3">
@@ -124,7 +133,7 @@ export function SimpleGood() {
         ) : null}
 
         {closest ? <p className="max-w-[62ch] px-1 text-[15px] leading-relaxed text-[var(--fg-muted)]">{closest}</p> : null}
-        <DiscountHint now={desk.now} className="px-1 text-[15px]" />
+        <Discounts {...discounts} ready={desk.ready} record={desk.cheat.data?.pregame?.discounts} className="px-1 text-[15px]" />
 
         <Past days={list.past} quiet={good > 0 || words.entry} need={desk.bars.trio} />
       </div>

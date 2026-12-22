@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useEsports } from "@/components/esports/esports-view";
 import { DiscountCheck } from "@/components/research/discount-check";
+import { Discounts } from "@/components/research/discounts";
 import { PlayerHistory } from "@/components/research/player-history";
 import type { AltChance } from "@/lib/alt-lines";
 import { useAltLines } from "@/lib/client/alt-rows";
@@ -345,7 +346,13 @@ export function PlayersView() {
     router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: true });
   };
 
-  const discount = <DiscountCheck player={selected} candidates={lines.candidates} payouts={payouts} settings={settings} now={now} open={wantsDiscount} loading={!ready} />;
+  const forDiscounts = { seen: cheat.data?.discounts, candidates: lines.candidates, payouts, settings, now };
+  const discount = (
+    <div className="space-y-4">
+      {selected ? <Discounts {...forDiscounts} ready={ready} player={selected.name} /> : null}
+      <DiscountCheck {...forDiscounts} player={selected} open={wantsDiscount} loading={!ready} />
+    </div>
+  );
 
   if (selectedId) {
     if (selected) return <PlayerDetail key={selected.id} e={selected} chances={alts.chances} now={now} onBack={() => go({ q: query || null })} discount={discount} />;

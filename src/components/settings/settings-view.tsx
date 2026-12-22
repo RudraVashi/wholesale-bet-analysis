@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { AlertsCard } from "@/components/settings/alerts-card";
+import { AppsCard } from "@/components/settings/apps-card";
 import { BackupCard } from "@/components/settings/backup-card";
 import { ExtraBooksCard } from "@/components/settings/extra-books-card";
 import { PregameCard } from "@/components/settings/pregame-card";
@@ -366,6 +368,8 @@ export function SettingsView() {
 
         <BackupCard />
 
+        <AlertsCard />
+        <AppsCard />
         <PhoneCard />
       </div>
     </div>

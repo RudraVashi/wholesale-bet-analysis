@@ -3,10 +3,12 @@
 import { X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
+import { OtherAppsNote } from "@/components/apps/apps-view";
 import { SinceLastVisit } from "@/components/board/since-last-visit";
 import { AnswerCard } from "@/components/simple/answer-card";
 import { GamePicks } from "@/components/simple/game-picks";
 import { DiscountHint } from "@/components/research/discount-check";
+import { Discounts, DiscountToPlay } from "@/components/research/discounts";
 import { Checking, Heading, LabelKey, LookUpBox, Panel } from "@/components/simple/parts";
 import { PickWords } from "@/components/simple/pick-row";
 import { UndoBar, type Undoable } from "@/components/ui/undo-bar";
@@ -46,6 +48,8 @@ export function PicksView() {
   const hot = useMemo(() => tempting(judged, inEntry).slice(0, 3), [judged, inEntry]);
   const counts = tally(judged);
   const tacos = isTacoTuesday(now);
+  const seen = cheat.data?.discounts;
+  const discounts = { seen, candidates, payouts, settings: desk.settings, now };
   const evening = cheat.data?.pregame && eveningScore(cheat.data.pregame);
   const good = counts.play + counts.check + counts.trio;
   const note = [
@@ -65,8 +69,19 @@ export function PicksView() {
   return (
     <div className="mx-auto grid max-w-[1120px] gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="space-y-6">
-        {ready ? <AnswerCard call={call} desk={desk} slip={slip} onFill={fill} /> : <Checking />}
-        {tacos ? <DiscountHint now={now} className="px-1 text-[15px]" /> : null}
+        {ready ? (
+          <AnswerCard
+            call={call}
+            desk={desk}
+            slip={slip}
+            onFill={fill}
+            note={<DiscountToPlay {...discounts} also={call.kind === "play" || call.kind === "check"} className="mt-4" />}
+          />
+        ) : (
+          <Checking />
+        )}
+        <OtherAppsNote desk={desk} />
+        {tacos || seen?.list.length ? <Discounts {...discounts} ready={ready} record={cheat.data?.pregame?.discounts} className="px-1 text-[15px]" /> : null}
         <Welcome />
         <SinceLastVisit now={now} plain />
         {ready && games.length ? (
@@ -89,7 +104,7 @@ export function PicksView() {
 
       <aside className="space-y-4" aria-label="More help">
         <LookUpBox />
-        {tacos ? null : <DiscountHint now={now} className="px-4" />}
+        {tacos || seen?.list.length ? null : <DiscountHint now={now} seen={seen} className="px-4" />}
         {ready && hot.length ? (
           <Panel className="px-4 py-3.5">
             <h2 className="text-[15px] font-medium text-[var(--fg)]">Don&apos;t get talked into these</h2>
@@ -133,7 +148,7 @@ function Welcome() {
         <li>The desk reads what sportsbooks charge on each PrizePicks pick and works out how often it should hit.</li>
         <li>
           It tells you which picks are worth playing and which to skip. Early in the day it&apos;s nearly all skips. Good ones mostly turn up in the last hour and a
-          half before games, when the desk checks every 10 minutes by itself. Good picks, in the menu, lists them all.
+          half before games, when the desk checks every few minutes by itself. Good picks, in the menu, lists them all.
         </li>
         <li>When something is worth it, put it on your slip here, then enter the same picks in the PrizePicks app yourself.</li>
       </ol>

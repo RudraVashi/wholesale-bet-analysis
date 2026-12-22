@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chosenLine, discountCall, discountChance, discountStats, isTacoTuesday, pairPays, partnerFor } from "@/lib/discount";
+import { chosenLine, DISCOUNT_KEEP_MS, discountCall, discountChance, discountLink, discountsOn, discountStats, foundDiscounts, isTacoTuesday, pairPays, partnerFor } from "@/lib/discount";
+import { indexFeeds, type ExtraFeed } from "@/lib/extra-books";
+import type { BoardPromo, FullBoard } from "@/lib/full-board";
 import type { PickCandidate } from "@/lib/pick";
 import { barsFrom, judgeAll } from "@/lib/plain";
 import { moveChance, spreadFor } from "@/lib/pricing/move";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
+import type { CheatRow, SeenDiscount } from "@/lib/types";
 
 const NOW = Date.parse("2026-12-22T23:30:00Z");
 const bars = barsFrom(FALLBACK_PAYOUTS, 0.01, 0.02);
@@ -182,5 +185,79 @@ describe("Taco Tuesday", () => {
     assert.equal(isTacoTuesday(new Date(2026, 11, 22, 12).getTime()), true);
     assert.equal(isTacoTuesday(new Date(2026, 11, 23, 0, 5).getTime()), false);
     assert.equal(isTacoTuesday(0), false);
+  });
+});
+
+const START = "2026-12-23T00:00:00.000Z";
+const AT = new Date(NOW - 60_000).toISOString();
+
+describe("the discounts on PrizePicks' board", () => {
+  const promo = (over: Partial<BoardPromo> = {}): BoardPromo => ({ id: "9", league: "NBA", player: "Anthony Davis", stat: "Pts+Rebs+Asts", line: 32.5, from: 37.5, sides: ["over"], startsAt: START, game: "77", ...over });
+  const board = (promos: BoardPromo[] | undefined, at = AT): FullBoard => ({ NBA: { at, whole: true, offers: [], ...(promos ? { promos } : {}) } });
+  const line = (over: Partial<CheatRow> = {}): CheatRow => ({ section: "board", adjustedPayout: null, league: "NBA", player: "Anthony Davis", team: "WAS", opponent: "TOR", startsAt: START, stat: "Pts+Rebs+Asts", line: 36.5, tier: "standard", side: "under", fair: 0.52, counted: 0.51, books: ["fanduel", "betmgm"], basis: "books", ...over });
+  const at = (b: FullBoard, rows: CheatRow[], index: ReturnType<typeof indexFeeds> | null = null) => discountsOn({ board: b, rows, index, now: NOW });
+
+  it("starts from the normal number that's up now, and what the sportsbooks make of it", () => {
+    const got = at(board([promo()]), [line({ stat: "Points", line: 22.5 }), line({ tier: "goblin", line: 30.5 }), line()])!;
+    assert.deepEqual(got.leagues, ["NBA"]);
+    assert.deepEqual(got.list.map(({ id, line: l, normal, over, team, books, seenAt }) => ({ id, l, normal, over, team, books, seenAt })), [{ id: "9", l: 32.5, normal: 36.5, over: 0.49, team: "WAS", books: ["fanduel", "betmgm"], seenAt: AT }]);
+  });
+
+  it("starts from the number it was lowered from when that one is down, priced by the sportsbooks where they do", () => {
+    const feed: ExtraFeed = {
+      source: "propline",
+      league: "NBA",
+      fetchedAt: AT,
+      props: [{ league: "NBA", player: "Anthony Davis", stat: "ptsrebsasts", startsAt: START, prices: [{ book: "fanduel", line: 37.5, over: 1.8, under: 2, changedAt: null, seenAt: AT }] }],
+    };
+    const [d] = at(board([promo()]), [], indexFeeds([feed], NOW))!.list;
+    assert.equal(d!.normal, 37.5);
+    assert.ok(d!.over! > 0.5 && d!.over! < 0.54, String(d!.over));
+    assert.deepEqual(d!.books, ["fanduel"]);
+    // Nobody prices it, or nobody says what it was.
+    assert.deepEqual(at(board([promo()]), [])!.list.map((x) => [x.normal, x.over]), [[37.5, null]]);
+    assert.deepEqual(at(board([promo({ from: null })]), [])!.list.map((x) => [x.normal, x.over]), [[null, null]]);
+  });
+
+  it("tells a board without any from one that can't show them", () => {
+    assert.deepEqual(at(board([]), [])!.list, []);
+    assert.equal(at(board(undefined), []), null);
+    assert.equal(at(board([promo()], new Date(NOW - DISCOUNT_KEEP_MS - 1).toISOString()), []), null);
+    assert.deepEqual(at(board([promo({ startsAt: AT }), promo({ sides: ["under"] })]), [])!.list, []);
+  });
+
+  const seen = (over: Partial<SeenDiscount> = {}): SeenDiscount => ({ id: "9", league: "NBA", player: "Anthony Davis", team: "WAS", opponent: "TOR", stat: "Pts+Rebs+Asts", line: 32.5, startsAt: START, normal: 36.5, over: 0.49, books: ["fanduel"], seenAt: AT, ...over });
+  const judged = judgeAll([cand("Teammate", 0.66, { team: "WAS", opponent: "TOR", gameKey: "TOR-WAS|2026-12-23T00", startsAt: START }), cand("Other", 0.6), cand("Third", 0.51)], bars, NOW);
+  const found = (list: SeenDiscount[]) => foundDiscounts(list, judged, { ...rules, now: NOW });
+
+  it("judges each like one typed in, the best first, with a pick from another game", () => {
+    const [big, small] = found([seen({ id: "small", line: 36 }), seen()]);
+    assert.equal(big!.d.id, "9");
+    assert.equal(big!.p, discountChance({ league: "NBA", stat: "Pts+Rebs+Asts", normal: 36.5, line: 32.5, over: 0.49 }));
+    assert.deepEqual(big!.call, discountCall(big!.p!, rules));
+    assert.equal(big!.partner!.c.player, "Other");
+    assert.equal(small!.call!.verdict, "no");
+    assert.equal(small!.partner, null);
+  });
+
+  it("says when it can't tell, or it isn't a discount anymore", () => {
+    assert.deepEqual(found([seen({ stat: "Dunks" }), seen({ normal: null })]).map((f) => [f.p, f.call]), [[null, null], [null, null]]);
+    const [gone] = found([seen({ normal: 31.5 })]);
+    assert.equal(gone!.call!.verdict, "no");
+    assert.match(gone!.call!.why, /down to 31\.5/);
+  });
+
+  it("drops one whose game has begun or that was seen a while ago", () => {
+    assert.deepEqual(found([seen({ startsAt: AT }), seen({ seenAt: new Date(NOW - DISCOUNT_KEEP_MS - 1).toISOString() })]), []);
+  });
+
+  it("finds the player's own line, for who may not play", () => {
+    const own = judgeAll([cand("Anthony Davis", 0.51, { stat: "Points", startsAt: START }), cand("Anthony Davis", 0.51, { stat: "Pts+Rebs+Asts", propKey: "pra", startsAt: START })], bars, NOW);
+    assert.equal(foundDiscounts([seen()], own, { ...rules, now: NOW })[0]!.known!.stat, "Pts+Rebs+Asts");
+  });
+
+  it("opens PrizePicks with both filled in, or says which to add", () => {
+    assert.deepEqual(discountLink(seen(), cand("Other", 0.6, { rowId: "pp_12", side: "under" })), { url: "https://app.prizepicks.com/?projections=9-o-32.5,12-u-20.5", missing: false });
+    assert.deepEqual(discountLink(seen(), cand("Other", 0.6, { rowId: null })), { url: "https://app.prizepicks.com/?projections=9-o-32.5", missing: true });
   });
 });

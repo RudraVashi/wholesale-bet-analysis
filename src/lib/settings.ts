@@ -1,4 +1,5 @@
 import { DEFAULT_FEES, type FeeSettings } from "@/lib/pricing/ev";
+import type { AppId } from "@/lib/apps";
 import type { BookId, DevigMethod } from "@/lib/types";
 
 export interface DeskSettings {
@@ -28,6 +29,8 @@ export interface DeskSettings {
   dailyEntryLimit: number;
   /** A break the user chose to take, until this time (ISO). */
   breakUntil: string | null;
+  /** The apps they use besides PrizePicks: what the desk looks for picks on, and sends alerts about. */
+  apps: AppId[];
 }
 
 export const DEFAULT_SETTINGS: DeskSettings = {
@@ -51,6 +54,9 @@ export const DEFAULT_SETTINGS: DeskSettings = {
     betmgm: 1,
     espnbet: 1,
     bovada: 0.75,
+    fanatics: 1,
+    hardrock: 1,
+    prophetx: 1,
   },
   includeStale: false,
   allowInterpolation: true,
@@ -61,6 +67,7 @@ export const DEFAULT_SETTINGS: DeskSettings = {
   weeklyLossLimit: 0,
   dailyEntryLimit: 0,
   breakUntil: null,
+  apps: ["underdog", "sleeper"],
 };
 
 export function mergeSettings(saved: Partial<DeskSettings> | null | undefined): DeskSettings {

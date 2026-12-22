@@ -26,6 +26,11 @@ export const GoodPicksPage = byView(
   dynamic(() => import("@/components/good/good-view").then((m) => m.GoodView), { ssr: false, loading }),
 );
 
+export const AppsPage = byView(
+  dynamic(() => import("@/components/apps/apps-view").then((m) => m.SimpleApps), { ssr: false, loading }),
+  dynamic(() => import("@/components/apps/apps-view").then((m) => m.AppsView), { ssr: false, loading }),
+);
+
 export const SlipPage = byView(
   dynamic(() => import("@/components/simple/slip-view").then((m) => m.SimpleSlip), { ssr: false, loading }),
   dynamic(() => import("@/components/slip/slip-view").then((m) => m.SlipView), { ssr: false, loading }),

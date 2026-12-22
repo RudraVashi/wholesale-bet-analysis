@@ -1,7 +1,10 @@
 import "server-only";
+import { APP_IDS, appsNow } from "@/lib/apps";
 import { readyToGrade } from "@/lib/grade";
 import { countedOf, type PickCandidate } from "@/lib/pick";
 import { isGood, marginFor, tonightCall, worthAt } from "@/lib/plain";
+import { mayNotPlay } from "@/lib/availability";
+import { carriesPair } from "@/lib/discount";
 import { playerKey } from "@/lib/extra-books";
 import { onePerPlayer } from "@/lib/good-picks";
 import { closeAt } from "@/lib/learn";
@@ -18,6 +21,7 @@ import {
   MAX_CREDITS,
   pagesLeft,
   pregameRecord,
+  recordOf,
   RULES,
   shareBegun,
   statScores,
@@ -31,7 +35,8 @@ import { entryKey } from "@/lib/pricing/pickem";
 import { settledBy } from "@/lib/readings";
 import { rereadPlan } from "@/lib/reread";
 import { extraKey } from "@/lib/extra-books";
-import { boardForPage, boardReadings } from "@/lib/full-board";
+import { boardForPage, boardReadings, type FullBoard } from "@/lib/full-board";
+import { alertStatus, sendAlerts } from "@/lib/server/alerts";
 import { readJson, withLock, writeJson } from "@/lib/server/cache";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
 import {
@@ -48,12 +53,15 @@ import {
   refreshTennis,
   tennisDue,
   wantedLeagues,
+  type Wanted,
 } from "@/lib/server/extra-books";
 import { gradePicks } from "@/lib/server/grade";
 import { judgeFresh, type Judgement } from "@/lib/server/judge";
 import { learnFromFinished, priceOptions } from "@/lib/server/learn";
 import { buyPage } from "@/lib/server/pages";
 import { apiConfigured, PrizePicksApiError, readUsage } from "@/lib/server/prizepicks-api";
+import { PROPLINE_LEAGUES } from "@/lib/propline";
+import { propLineEvery, type PropLineAsk } from "@/lib/server/propline";
 import { noteReadings, readAgain } from "@/lib/server/readings";
 import { getCoverage } from "@/lib/server/reference";
 import { savedRows } from "@/lib/server/saved-board";
@@ -65,8 +73,8 @@ import type { ApiUsage, StatPage } from "@/lib/types";
 
 /**
  * The check before games, with no page open (see lib/pregame for when it looks and what it buys).
- * Each look reads the free list, reads PrizePicks' whole board when a game is close and the sportsbooks
- * when their last prices are running out, buys a page when one is worth its credit, judges every saved
+ * Each look reads the free list and PropLine, or without that PrizePicks' whole board when a game is close and
+ * the sportsbooks when their last prices are running out, buys a page when one is worth its credit, judges every saved
  * line the way the pages do (with a game's prices read again where they're too old for it), reads an
  * entry's numbers again before it counts, and notes the good picks so their results can be checked the
  * next day. Two desks sharing a folder (DESK_SHARED_DIR) take turns: whichever gets there first looks, and
@@ -82,8 +90,13 @@ const STALE_MS = 10 * MIN;
 /** A page is bought only once the whole board has been read this recently: it's for what the board leaves out. */
 const BOARD_FIRST_MS = 60 * MIN;
 const KEEP_NIGHTS = 60;
-const KEEP_PICKS = 40;
+const KEEP_PICKS = 60;
+/** For each of the other apps, one a player. */
+const KEEP_APP_PICKS = 20;
 const SCORE_BACK_MS = 7 * 86_400_000;
+
+/** The leagues PropLine has PrizePicks' board for. */
+const PROPLINE_COVERS: ReadonlySet<string> = new Set(PROPLINE_LEAGUES.map((l) => l.league));
 
 const switchedOff = () => process.env.DESK_PREGAME === "off";
 const iso = (t: number) => new Date(t).toISOString();
@@ -104,7 +117,11 @@ export async function setPregameCap(cap: number): Promise<void> {
 function tonight(nights: Night[], now: number): Night {
   const day = gameDay(iso(now));
   const last = nights.at(-1);
-  if (last?.day === day) return last;
+  if (last?.day === day) {
+    // Begun before the rules last changed, with nothing found by the old ones: it's the new ones' night.
+    if (last.rules !== RULES && !last.picks.length && !last.entry) last.rules = RULES;
+    return last;
+  }
   const night: Night = { day, rules: RULES, looks: 0, lookedAt: iso(0), checked: 0, spent: 0, pages: [], picks: [], entry: null };
   nights.push(night);
   return night;
@@ -118,23 +135,33 @@ const save = (nights: Night[]) => writeJson(NIGHTS, nights.slice(-KEEP_NIGHTS));
 /** The board covers the US leagues. Tennis lines come from their own read (see refreshTennis), so tennis starts don't call for it. */
 const covered = (league: string) => league.toUpperCase() !== TENNIS;
 
-/** Reads the board, and lays what it shows over the lines bought before. */
-export async function readBoard(): Promise<boolean> {
-  if (!(await refreshFullBoard())) return false;
+/** Lays what the board shows over the lines bought before. */
+async function layBoard(): Promise<void> {
   const now = Date.now();
   await noteReadings(boardReadings(await savedRows(), await readFullBoard(now), now), now);
-  return true;
+}
+
+/** Reads the board: these leagues' at least. */
+export async function readBoard(leagues?: Iterable<string>): Promise<boolean> {
+  const read = await refreshFullBoard(leagues);
+  if (read) await layBoard();
+  return read;
+}
+
+/** Reads the prices that are due. PropLine's bring PrizePicks' board along. */
+export async function readPrices(wanted: Wanted, ask?: PropLineAsk): Promise<void> {
+  if (await refreshExtraBooks(wanted, ask)) await layBoard();
 }
 
 /** Whether someone opening a page now should get a newer board. `starts`: the games the desk can judge. */
 export async function pageWantsBoard(lines: { league: string; startsAt: string | null }[], now = Date.now()): Promise<boolean> {
   if (!extraBooksConfigured()) return false;
-  const { left, last } = await boardAllowance(now);
-  return boardForPage({ starts: gameStarts(lines.filter((l) => covered(l.league))), last, left, now });
+  const { left, last, live } = await boardAllowance(now);
+  return !live && boardForPage({ starts: gameStarts(lines.filter((l) => covered(l.league))), last, left, now });
 }
 
-/** Whether the board can say if PrizePicks still has this pick's number: it leaves out whole ones. */
-const onBoard = (c: PickCandidate) => covered(c.league) && !Number.isInteger(c.line);
+/** Whether the board can say if PrizePicks still has this pick's number: OddsPapi's leaves out whole ones, PropLine's only has some leagues. */
+const onBoard = (c: PickCandidate, live = false) => (live ? PROPLINE_COVERS.has(c.league.toUpperCase()) : covered(c.league) && !Number.isInteger(c.line));
 
 /** Whether an entry's numbers can still be checked before it's shown: by the board, or with a credit. */
 const canCheck = async (a: Allowance): Promise<boolean> => canReread(a) || (await boardAllowance(a.now)).left > 0;
@@ -194,6 +221,8 @@ async function spend<T>(nights: Night[], night: Night, ask: () => Promise<T>): P
  * it. `done`: none will be bought with what's left of today's games.
  */
 async function maybeBuy(nights: Night[], now: number): Promise<{ bought: { page: StatPage; note: NightPage } | null; done: boolean }> {
+  // PropLine's board has everything a page would show.
+  if ((await boardAllowance(now)).live) return { bought: null, done: false };
   const night = tonight(nights, now);
   const [a, index, starts, opts, board] = await Promise.all([allowance(night, now, await creditsLeft(now)), extraIndex(now), pricedStarts(now), priceOptions(), readFullBoard(now)]);
   const begun = shareBegun(starts, now);
@@ -238,13 +267,16 @@ async function settle(nights: Night[], was: Judgement, late: boolean): Promise<J
       ];
       night.sure = [...new Set([...(night.sure ?? []), ...plan.filter(stood).map((c) => c.propKey)])];
     };
-    if (plan.every(onBoard) && (await boardAllowance(now)).left > 0 && (await readBoard())) {
+    const { left, live } = await boardAllowance(now);
+    if (plan.every((c) => onBoard(c, live)) && left > 0 && (await readBoard(plan.map((c) => c.league)))) {
       seen = await judgeFresh();
       const up = new Set(seen.candidates.filter((c) => Date.parse(c.lineAsOf ?? "") >= now - MIN).map((c) => c.key));
       note((c) => up.has(c.key));
       await save(nights);
       continue;
     }
+    // The next look has it a minute or two from now, for nothing.
+    if (live && plan.some((c) => onBoard(c, live))) return seen;
     if (!canReread(await allowance(night, now, await creditsLeft(now)))) return seen;
     const got = await spend(nights, night, () => readAgain(plan));
     night.unread = got ? undefined : true;
@@ -266,19 +298,30 @@ async function settle(nights: Night[], was: Judgement, late: boolean): Promise<J
 // ---------------------------------------------------------------------------
 // Looking
 
-async function look(): Promise<void> {
+/** Looks this much early rather than a round late. */
+const SLACK_MS = 20_000;
+
+/** How often to look now, ms: after each read of PropLine, or without it every 10 minutes in the last hour and a half. Null when no game is near enough. */
+async function lookEvery(games: Wanted, starts: number[], now: number): Promise<number | null> {
+  const every = Math.min((await propLineEvery(games, now)) ?? Infinity, whenToLook(starts, now).active ? LOOK_EVERY_MS : Infinity);
+  return Number.isFinite(every) ? every : null;
+}
+
+async function look(every: number): Promise<void> {
   const nights = await readNights();
   const night = tonight(nights, Date.now());
   // Another desk may have looked while this one waited.
-  if (Date.now() - Date.parse(night.lookedAt) < LOOK_EVERY_MS - MIN) return;
+  if (Date.now() - Date.parse(night.lookedAt) < every - SLACK_MS) return;
 
   const listed = (await getCheatSheets()).sheets.flatMap((s) => s.rows);
   const wanted = wantedLeagues(listed);
+  games = wanted;
+  starts = gameStarts(listed);
   // PrizePicks' numbers first: only prices read after a number went up say how good it is.
   const read = async () => {
     const board = await fullBoardDue(await pricedStarts());
     if (board) await readBoard();
-    if (await extraBooksDue(wanted)) await refreshExtraBooks(wanted);
+    if (await extraBooksDue(wanted)) await readPrices(wanted);
     return board;
   };
   // The day's first prices are what say which games there are, and so whether the board is due.
@@ -322,10 +365,28 @@ async function look(): Promise<void> {
       night.entry = { at: iso(now), entry: entryKey(entry), picks: legs.map((l) => l.c.key), pAll: result.pAll, needs: worthAt(result.pAll, marginFor(entry.picks, opts.minEv)) };
     }
   }
+  // A discount's own number is on no other list, so it's scored by itself: is it worth what the desk said?
+  for (const { d, p, call: said, known } of found.discounts) {
+    const id = `discount|${d.id}|${d.line}`;
+    if (p == null || !carriesPair(said) || (known && mayNotPlay(known)) || night.discounts?.some((x) => x.id === id)) continue;
+    const { league, player, team, opponent, stat, line, startsAt } = d;
+    (night.discounts ??= []).push({ id, league, player, team, opponent, stat, line, side: "over", startsAt, chance: p, at: iso(now) });
+  }
+  // The other apps' picks too, for today's games: their numbers are their own.
+  const today = found.apps.filter((p) => gameDay(p.startsAt) === night.day);
+  for (const { entry, good } of appsNow({ picks: today, read: [] }, { chosen: APP_IDS, minEv: opts.minEv, know: () => ({ injury: null, goalie: null }), now })) {
+    for (const p of [...(entry?.picks ?? []), ...good]) {
+      const mine = (night.apps ??= []);
+      if (mine.filter((x) => x.app === p.app).length >= KEEP_APP_PICKS || mine.some((x) => x.app === p.app && x.league === p.league && playerKey(x.player) === playerKey(p.player))) continue;
+      const { app, league, player, team, opponent, stat, line, side, startsAt, chance } = p;
+      mine.push({ app, id: p.key, league, player, team, opponent, stat, line, side, startsAt, chance, at: iso(now) });
+    }
+  }
   night.looks += 1;
   night.lookedAt = iso(now);
   night.checked = Math.max(night.checked, call.judged);
   await save(nights);
+  await sendAlerts({ candidates, judged, discounts: found.discounts.map((f) => f.d), apps: found.apps, opts, settled, now });
 }
 
 /** Notes where the sportsbooks closed on the last week's picks, from the finished games the nightly lesson read. */
@@ -354,7 +415,7 @@ async function scoreNights(now: number): Promise<void> {
   const since = gameDay(iso(now - SCORE_BACK_MS));
   const recent = nights.filter((n) => n.day >= since);
   if (await noteCloses(recent)) await save(nights);
-  const waiting = recent.flatMap((n) => n.picks.filter((p) => !p.result && !p.skip && readyToGrade(p, now)).map((p) => ({ p, req: { ...p, id: `${n.day}|${p.id}` } })));
+  const waiting = recent.flatMap((n) => [...n.picks, ...(n.discounts ?? []), ...(n.apps ?? [])].filter((p) => !p.result && !p.skip && readyToGrade(p, now)).map((p) => ({ p, req: { ...p, id: `${n.day}|${p.id}` } })));
   if (waiting.length === 0) return;
   const got = new Map((await gradePicks(waiting.map((w) => w.req), now)).map((o) => [o.id, o]));
   for (const { p, req } of waiting) {
@@ -368,6 +429,8 @@ async function scoreNights(now: number): Promise<void> {
 // ---------------------------------------------------------------------------
 // The loop
 
+/** The games to look at: each league's starts, and all of them. */
+let games: Wanted = new Map();
 let starts: number[] = [];
 let listedAt = 0;
 let busy = false;
@@ -379,17 +442,20 @@ async function tick(): Promise<void> {
   try {
     const now = Date.now();
     if (now - listedAt >= IDLE_EVERY_MS) {
-      starts = gameStarts((await getCheatSheets()).sheets.flatMap((s) => s.rows));
+      const listed = (await getCheatSheets()).sheets.flatMap((s) => s.rows);
+      games = wantedLeagues(listed);
+      starts = gameStarts(listed);
       // With nothing listed (no connection, or between seasons) it asks again sooner.
       listedAt = starts.length ? now : now - IDLE_EVERY_MS + LOOK_EVERY_MS;
       // Last night's games first: the picks' closing prices come out of the same read.
       await learnFromFinished(now);
       await withLock(LOCK, STALE_MS, () => scoreNights(now));
     }
-    if (!whenToLook(starts, now).active) return;
+    const every = await lookEvery(games, starts, now);
+    if (every == null) return;
     const last = (await readNights()).at(-1);
-    if (last && now - Date.parse(last.lookedAt) < LOOK_EVERY_MS) return;
-    await withLock(LOCK, STALE_MS, look);
+    if (last && now - Date.parse(last.lookedAt) < every - SLACK_MS) return;
+    await withLock(LOCK, STALE_MS, () => look(every));
     lastError = "";
   } catch (err) {
     const said = err instanceof Error ? err.message : "unknown error";
@@ -414,35 +480,47 @@ export function startPregame(): void {
   const mine = { tick };
   loop.deskPregame = mine;
   setTimeout(() => void mine.tick(), 10_000).unref();
-  setInterval(() => void mine.tick(), MIN).unref();
+  setInterval(() => void mine.tick(), MIN / 2).unref();
 }
 
 // ---------------------------------------------------------------------------
 // What the pages show
 
+/** PrizePicks' board as the pages put it: the leagues read within half an hour of the newest, as of the first of them. One whose next game is days off is read less. */
+function boardSeen(board: FullBoard): PregameStatus["board"] {
+  const reads = Object.entries(board).flatMap(([league, r]) => (covered(league) ? [r] : []));
+  const newest = Math.max(...reads.map((r) => Date.parse(r.at)));
+  const recent = reads.filter((r) => newest - Date.parse(r.at) <= 30 * 60_000);
+  return recent.length ? { at: recent.map((r) => r.at).sort()[0]!, lines: recent.reduce((n, r) => n + r.offers.length, 0) } : null;
+}
+
 /** How the check stands, given when the games the desk has lines for start. Spends nothing. */
 export async function pregameStatus(lines: { league: string; startsAt: string | null }[], now = Date.now()): Promise<PregameStatus> {
-  const [nights, usage, board] = await Promise.all([readNights(), savedCredits(now), readFullBoard(now)]);
+  const [nights, usage, board, alerts] = await Promise.all([readNights(), savedCredits(now), readFullBoard(now), alertStatus(now)]);
   const off = switchedOff() ? "switched_off" : extraBooksConfigured() ? null : "no_books";
-  const w = whenToLook(gameStarts(lines), now);
+  const ahead = gameStarts(lines);
+  const w = whenToLook(ahead, now);
   const night = nights.at(-1);
   const today = night && night.day === gameDay(iso(now)) && night.looks > 0 ? night : null;
-  const active = !off && w.active;
-  const next = active ? Math.max(now, Date.parse(today?.lookedAt ?? "") + LOOK_EVERY_MS || now) : off ? null : w.opens;
+  const every = off ? null : await lookEvery(wantedLeagues(lines, now), ahead, now);
+  const active = every != null;
+  const next = active ? Math.max(now, Date.parse(today?.lookedAt ?? "") + every || now) : off ? null : w.opens;
   const credits = await allowance({ spent: today?.spent ?? 0 }, now, usage);
   const reread = today?.rereads?.at(-1);
   const before = nights.findLast((n) => n !== today && n.picks.length > 0);
-  const going = active && now - Math.max(Date.parse(today?.lookedAt ?? "") || 0, w.opens ?? 0) < LOST_MS;
+  const going = active && now - Math.max(Date.parse(today?.lookedAt ?? "") || 0, w.opens ?? 0) < LOST_MS + every;
   return {
     off,
     cap: credits.cap,
     left: usage.creditsRemaining,
     active,
+    every,
     opensAt: w.opens == null ? null : iso(w.opens),
     firstGame: w.first == null ? null : iso(w.first),
     nextLookAt: next == null ? null : iso(next),
     confirms: !going ? null : !today?.unread && (await canCheck(credits)) ? "any" : "listed",
-    board: Object.entries(board).reduce<PregameStatus["board"]>((b, [league, r]) => (covered(league) ? { at: r.at, lines: (b?.lines ?? 0) + r.offers.length } : b), null),
+    board: boardSeen(board),
+    alerts: alerts.on,
     today: today && {
       looks: today.looks,
       lookedAt: today.lookedAt,
@@ -457,5 +535,7 @@ export async function pregameStatus(lines: { league: string; startsAt: string | 
     before: before ? { day: before.day, picks: before.picks } : null,
     record: pregameRecord(byRules(nights).now),
     older: byRules(nights).before.length ? pregameRecord(byRules(nights).before) : null,
+    discounts: recordOf(nights.flatMap((n) => n.discounts ?? [])),
+    apps: Object.fromEntries(APP_IDS.flatMap((app) => [[app, recordOf(nights.flatMap((n) => (n.apps ?? []).filter((p) => p.app === app)))]] as const).filter(([, r]) => r != null)),
   };
 }

@@ -11,16 +11,25 @@ import { ago, ageSeconds, clock, utcDate } from "@/lib/format";
 import { bookLabel, type ExtraSourceHealth } from "@/lib/types";
 
 const KEY_NAME: Record<ExtraSourceHealth["source"], string> = {
+  propline: "PROPLINE_API_KEY",
   sgo: "SPORTSGAMEODDS_API_KEY",
   oddspapi: "ODDSPAPI_API_KEY",
 };
 
 const PLAN: Record<ExtraSourceHealth["source"], string> = {
+  propline:
+    "Free plan: 1,000 requests a day. One reads a league's prices at every book, with PrizePicks' whole board and its discounts: every 2 minutes from an hour and a half before a game, every 10 to 20 earlier in the day.",
   sgo: "Free plan: 2,500 objects a month (each game in an answer counts once), prices updated every 10 minutes. Up to a quarter of a day's share goes to last night's finished games, which teach the desk (see Track record).",
   oddspapi: "Free plan: 250 requests a month; one request reads Pinnacle for every league at once, right after PrizePicks' board.",
 };
 
-function SourceBlock({ s, now }: { s: ExtraSourceHealth; now: number }) {
+/** What the monthly sources still do while PropLine has the prices. */
+const STANDING_BY: Partial<Record<ExtraSourceHealth["source"], string>> = {
+  sgo: "Standing by while PropLine answers. It's only asked where the sportsbooks opened, once for each game.",
+  oddspapi: "Standing by while PropLine answers. It's only read for tennis.",
+};
+
+function SourceBlock({ s, now, standingBy }: { s: ExtraSourceHealth; now: number; standingBy?: string }) {
   if (!s.configured) {
     return (
       <div>
@@ -36,8 +45,8 @@ function SourceBlock({ s, now }: { s: ExtraSourceHealth; now: number }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-medium text-[var(--fg)]">{s.label}</span>
         <span className="num text-[var(--fg-muted)]">
-          {s.used ?? "?"} / {s.limit ?? "?"} {s.unit} this month
-          {s.resetsAt ? ` · resets ${utcDate(s.resetsAt)} UTC` : ""}
+          {s.used ?? "?"} / {s.limit ?? "?"} {s.unit} {s.source === "propline" ? "today" : "this month"}
+          {s.resetsAt ? ` · resets ${s.source === "propline" ? clock(s.resetsAt) : `${utcDate(s.resetsAt)} UTC`}` : ""}
         </span>
       </div>
       <div className="text-[var(--fg-muted)]">{s.books.length ? s.books.map(bookLabel).join(", ") : "No books read yet"}</div>
@@ -53,8 +62,8 @@ function SourceBlock({ s, now }: { s: ExtraSourceHealth; now: number }) {
       ) : null}
       <div className="text-[var(--fg-dim)]">
         {s.nextAt
-          ? `Next automatic read: ${clock(s.nextAt)}, if the desk is open or checking games that start soon.`
-          : "No automatic read planned: no games in the next 12 hours, or today's share of the month is used."}{" "}
+          ? `Next automatic read: ${clock(s.nextAt)}${s.source === "propline" ? "" : ", if the desk is open or checking games that start soon"}.`
+          : (standingBy ?? `No automatic read planned: no games in the next 12 hours, or ${s.source === "propline" ? "today's requests are" : "today's share of the month is"} used.`)}{" "}
         {PLAN[s.source]}
       </div>
       {s.error ? <div className="text-[var(--fg)]">Last try failed: {s.error.message}</div> : null}
@@ -70,6 +79,8 @@ export function ExtraBooksCard({ now }: { now: number }) {
   const newest = newestExtraRead(health);
   const age = now ? ageSeconds(newest, now) : null;
   const failed = configured.some((s) => s.error);
+  const propLine = health?.sources.find((s) => s.source === "propline");
+  const answers = propLine?.configured && !propLine.error && propLine.leagues.length > 0;
 
   async function onRead() {
     setMsg(null);
@@ -88,7 +99,7 @@ export function ExtraBooksCard({ now }: { now: number }) {
         ? `Read ${read.join(", ")}.`
         : errors.length
           ? errors.join(" ")
-          : "Nothing to read: every league with games in the next 12 hours was read in the last 10 minutes.",
+          : "Nothing to read: every league with games in the next 12 hours was just read.",
     );
   }
 
@@ -103,16 +114,16 @@ export function ExtraBooksCard({ now }: { now: number }) {
       </CardHeader>
       <CardBody className="space-y-3 text-[13px]">
         <p className="text-[var(--fg-muted)]">
-          Sportsbooks for the same PrizePicks lines: six US books from SportsGameOdds and Pinnacle (the sharpest book) from OddsPapi. They set the
-          price of every cheat-sheet line they cover, and join the venues on loaded boards, weighted by the venue weights above. A price at another
-          number is moved to PrizePicks&apos;, and a read counts for 30 minutes to 3 hours, less as the game nears. Each game is read by itself: first when it starts soon and
-          PrizePicks&apos; board was just read, then when its prices have run out. Reads are paced so each month&apos;s free allowance lasts; both
-          plans stop at their limit and never charge.
+          Sportsbooks for the same PrizePicks lines. PropLine has ten US books and exchanges, with PrizePicks&apos; whole board from the same minute.
+          SportsGameOdds (six US books) and OddsPapi (Pinnacle, the sharpest) take over when it doesn&apos;t answer. They set the price of every line
+          they cover, and join the venues on loaded boards, weighted by the venue weights above. A price at another number is moved to
+          PrizePicks&apos;, and one counts for 30 minutes to 3 hours after it was last seen, less as the game nears. Reads are paced so the free
+          allowances last; all three plans stop at their limit and never charge.
         </p>
         {health ? (
           <div className="space-y-3">
             {health.sources.map((s) => (
-              <SourceBlock key={s.source} s={s} now={now} />
+              <SourceBlock key={s.source} s={s} now={now} standingBy={answers ? STANDING_BY[s.source] : undefined} />
             ))}
           </div>
         ) : (
@@ -123,7 +134,7 @@ export function ExtraBooksCard({ now }: { now: number }) {
             <RefreshCw size={12} className={busy ? "animate-spin" : undefined} />
             {busy ? "Reading…" : "Read now"}
           </Button>
-          <span className="text-[var(--fg-dim)]">Spends from the monthly allowances above (a few games&apos; worth).</span>
+          <span className="text-[var(--fg-dim)]">Uses a few of the free reads above.</span>
         </div>
         {msg ? <div role="status" className="text-[var(--fg-muted)]">{msg}</div> : null}
       </CardBody>

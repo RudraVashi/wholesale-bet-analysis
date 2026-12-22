@@ -2,7 +2,7 @@ import { backBy, isGoalieStat, listingMeans, oldReport, type Availability } from
 import { pricedAt, type BoardLine } from "@/lib/board-games";
 import { injuryLabel } from "@/lib/context";
 import { nextBest, oneTeam, type Bent, type BuildOptions } from "@/lib/entry-builder";
-import { ageSeconds, ago, dayLabel, pct, stamp, timeOfDay } from "@/lib/format";
+import { ageSeconds, ago, andList as list, dayLabel, pct, stamp, timeOfDay } from "@/lib/format";
 import { countedOf, gameKey, goodOnOldPrices, normName, numberHolds, otherSide, turnedGood, type PickCandidate } from "@/lib/pick";
 import { isCurrent } from "@/lib/pricing/fresh";
 import { entryLabel, entryWith } from "@/lib/pricing/pickem";
@@ -287,7 +287,6 @@ export interface SlipCheck {
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const list = (names: string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
 /** `entry`: the entry type picked on the slip, e.g. "flex-5". */
 export function checkSlip(checks: LegCheck[], opts: { stage: Stage; entry: string | null }): SlipCheck {

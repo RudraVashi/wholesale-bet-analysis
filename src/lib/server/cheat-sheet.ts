@@ -1,7 +1,9 @@
 import "server-only";
 import { CHEAT_ATTRIBUTION, CHEAT_SOURCE_URL, CHEAT_SPORTS, dated, normalizeCheatRow, settleSheet, type FirstSeen } from "@/lib/cheat-sheet";
+import { discountsOn } from "@/lib/discount";
 import { findPrices, priceSheetRow } from "@/lib/extra-books";
 import { sheetWithReadings, worthKey, worthWhenSeen } from "@/lib/readings";
+import { appsSeen } from "@/lib/server/apps";
 import { readJson, writeJson } from "@/lib/server/cache";
 import { namesIn, onlyOnBoard, teamIndex, withBoard } from "@/lib/full-board";
 import { allFeeds, extraBooksHealth, extraIndex, readFullBoard, wantedLeagues } from "@/lib/server/extra-books";
@@ -113,6 +115,9 @@ export async function getCheatSheets(fresh = false): Promise<CheatSheetPayload> 
       return { ...r, ...(o ? { open: o } : {}), ...(was != null ? { was } : {}) };
     }),
   }));
-  const books = await extraBooksHealth(wantedLeagues(sheets.flatMap((s) => s.rows), now), now).catch(() => undefined);
-  return { sheets, attribution: CHEAT_ATTRIBUTION, sourceUrl: CHEAT_SOURCE_URL, ...(books ? { books } : {}) };
+  const rows = sheets.flatMap((s) => s.rows);
+  const books = await extraBooksHealth(wantedLeagues(rows, now), now).catch(() => undefined);
+  const discounts = discountsOn({ board, rows, index, opts, now });
+  const apps = index && (await appsSeen(index, opts, now).catch(() => null));
+  return { sheets, attribution: CHEAT_ATTRIBUTION, sourceUrl: CHEAT_SOURCE_URL, ...(books ? { books } : {}), ...(discounts ? { discounts } : {}), ...(apps ? { apps } : {}) };
 }

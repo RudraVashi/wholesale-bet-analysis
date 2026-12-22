@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, RefreshCw, Search } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { VerdictChip } from "@/components/simple/verdict";
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import type { useDeskLines } from "@/lib/client/desk-lines";
 import { ageSeconds, ago, lineFreshness, timeOfDay } from "@/lib/format";
 import { VERDICT_MEANS } from "@/lib/plain";
+import type { PregameStatus } from "@/lib/pregame";
 import { cn } from "@/lib/utils";
 
 /** One surface, no border: what the Simple pages are built from. */
@@ -57,6 +59,15 @@ export function PricesAsOf({ desk, className }: { desk: Pick<ReturnType<typeof u
       </Button>
     </div>
   );
+}
+
+/** Next to what the desk is waiting for: your phone can say when it's there. Nothing once that's on. */
+export function AlertsLink({ pregame }: { pregame: PregameStatus | undefined }) {
+  return pregame && !pregame.off && pregame.alerts === false ? (
+    <Link href="/settings#alerts" className="link">
+      Get an alert on your phone instead
+    </Link>
+  ) : null;
 }
 
 /** A way in for a pick someone else suggested. */

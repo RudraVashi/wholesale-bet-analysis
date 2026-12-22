@@ -582,6 +582,7 @@ describe("plain words: the check before games", () => {
     cap: 3,
     left: 50,
     active: false,
+    every: null,
     opensAt: "2026-12-16T22:30:00Z",
     firstGame: TIP,
     nextLookAt: "2026-12-16T22:30:00Z",
@@ -602,6 +603,10 @@ describe("plain words: the check before games", () => {
   it("says when it starts, and that nothing yet isn't the last word", () => {
     assert.equal(eveningWords(waiting, NOW, false), "From 4:30 PM today the desk checks by itself every 10 minutes until the games start. Look again after that.");
     assert.match(eveningWords(waiting, NOW - 24 * 3600_000, false)!, /^From Wed 4:30 PM the desk/);
+    // With PropLine it looks all day, and faster from then on.
+    const allDay = { ...waiting, active: true, every: 20 * 60_000 };
+    assert.equal(eveningWords(allDay, NOW, false), "The desk is checking every 20 minutes. From 4:30 PM today it checks every 2 minutes, and that's when good picks mostly turn up. Look again after that.");
+    assert.match(eveningWords({ ...looked("17:20"), every: 10 * 60_000 }, at("17:25"), false)!, /^The desk is checking every 10 minutes, last at 11:20 AM\. From 4:30 PM today/);
     assert.equal(stillEarly(waiting, NOW), true);
     assert.equal(stillEarly(waiting, at("22:31")), false);
   });
@@ -611,6 +616,7 @@ describe("plain words: the check before games", () => {
     // A look before noon's games says nothing about tonight's.
     assert.match(eveningWords(looked("17:20"), at("22:31"), false)!, /checking them now/);
     assert.equal(eveningWords(looked("23:10"), at("23:15"), true), "The desk is checking every 10 minutes until the games start: last at 5:10 PM. This page updates by itself.");
+    assert.match(eveningWords({ ...looked("23:14"), every: 2 * 60_000 }, at("23:15"), true)!, /^The desk is checking every 2 minutes until the games start: last at 5:14 PM\./);
   });
 
   it("explains an entry that was here and isn't anymore", () => {

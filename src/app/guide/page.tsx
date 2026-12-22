@@ -52,15 +52,16 @@ const STEPS: [string, React.ReactNode][] = [
         simple={
           <>
             Open <To href="/">Picks</To>. The answer is at the top, and <To href="/good-picks">Good picks</To> lists every good one of the day. From an hour and
-            a half before the games the desk checks by itself every 10 minutes, and goes through nearly everything PrizePicks has up. If it still says
-            nothing&apos;s worth betting by then, you&apos;re done for the night.
+            a half before the games the desk goes through everything PrizePicks has up every few minutes, by itself. Good numbers are gone fast, so let it{" "}
+            <To href="/settings#alerts">send an alert to your phone</To> when it finds one. If nothing comes, there was nothing worth betting that night.
           </>
         }
         analysis={
           <>
             Open the <To href="/">Board</To>. Pick of the Day is at the top, and it says so when nothing is good enough. <To href="/good-picks">Good picks</To> has
-            every line that clears a 3-pick&apos;s bar, in every sport. From an hour and a half before the games the desk checks by itself every 10 minutes and
-            reads PrizePicks&apos; whole board; if there&apos;s still nothing, you&apos;re done for the night.
+            every line that clears a 3-pick&apos;s bar, in every sport. From an hour and a half before the games the desk reads PrizePicks&apos; whole board and
+            the sportsbooks every few minutes, by itself, and can <To href="/settings#alerts">send an alert to your phone</To>. If nothing comes, there was
+            nothing worth betting that night.
           </>
         }
       />
@@ -118,6 +119,7 @@ const TRAPS: [string, string][] = [
 const PAGES: [string, string, string][] = [
   ["/", "Board", "Today's lines for one sport, priced by the books, with Pick of the Day and the best entry."],
   ["/good-picks", "Good picks", "Every line that's good enough right now, in every sport, and how the earlier ones did."],
+  ["/apps", "Other apps", "Underdog's and Sleeper's lines against the sportsbooks' prices, at what each app pays."],
   ["/games", "Game lines", "Winners, spreads and totals from Kalshi and Polymarket, and a combo checker."],
   ["/slip", "Slip", "Price an entry, check it right before you play it, and see how it did."],
   ["/ledger", "Ledger", "Every bet you save: profit, expected profit, and whether you beat the closing price."],
@@ -204,8 +206,8 @@ export default function GuidePage() {
           2-pick needs {needInHundred(NEED)} from each.
         </p>
         <p>
-          The desk can&apos;t see which numbers are discounted. <To href="/players?discount=1">Look the player up</To> and type in the number your app shows: it says
-          how often that hits, and which pick to put next to it.
+          In the NBA, NFL, NHL and college football the desk finds them by itself: <To href="/">the first page</To> says what each is worth and which pick to put
+          next to it. For any other, <To href="/players?discount=1">look the player up</To> and type in the number your app shows.
         </p>
         <p>
           Check what a 2-pick with it pays before you play. PrizePicks says a discount pays the same, but its payout rules say it can change that. If your app shows
@@ -214,6 +216,18 @@ export default function GuidePage() {
         <p>
           Each discount goes in one entry, usually up to a small amount ($20 is PrizePicks&apos; example), and not with another promo. It can still miss: a 2-pick
           with one in it loses more often than it wins.
+        </p>
+      </Part>
+
+      <Part title="Other apps" id="apps">
+        <p>
+          Underdog and Sleeper have the same kind of picks, with their own numbers and payouts. The desk holds those against the sportsbooks too and lists the good
+          ones under <To href="/apps">Other apps</To>. Two normal picks on Underdog pay 3.5 times your money, where PrizePicks pays 3, so each has to hit less often.
+          On Sleeper every pick shows its own multiplier.
+        </p>
+        <p>
+          Don&apos;t expect many. Their numbers follow the sportsbooks closely, and where one looks generous the app mostly pays less for it. Check that an app is open
+          to you where you live, and <To href="/settings#apps">leave out</To> the ones you don&apos;t use.
         </p>
       </Part>
 
@@ -256,7 +270,7 @@ export default function GuidePage() {
           haven&apos;t, and the desk asks for a little more than break-even, because its chances can be off by a point.
         </p>
         <p>
-          Prices run 5 to 10 minutes behind, and injury news can break right up to the start, so check again just before you play. The desk knows NBA, NFL and NHL
+          Prices can be a few minutes old, and injury news can break right up to the start, so check again just before you play. The desk knows NBA, NFL and NHL
           injuries. For other sports, look up the news yourself.
         </p>
         <p>
@@ -267,15 +281,16 @@ export default function GuidePage() {
         <p>
           When PrizePicks changes a number, the sportsbooks have mostly moved theirs too: a star will only play part of the game, say. So a new number
           isn&apos;t called good by their older prices, however good it looks: it&apos;s marked <B>Can&apos;t tell</B> until the desk has newer ones. From an
-          hour and a half before the games that mostly takes 10 minutes or less.
+          hour and a half before the games that mostly takes a few minutes.
         </p>
         <p>
           The last games it shows for a player are counted from the real box scores, in the NBA, NFL and NHL. They often point the other way from the
           sportsbooks&apos; price. Go by the price: it knows those games too, and who&apos;s hurt, who&apos;s playing less and who they&apos;re up against.
         </p>
         <p className="only-simple">
-          The check before games may use up to 3 of your 100 monthly PrizePicks credits a day, for the picks and numbers it can&apos;t see for free. Nothing else
-          spends any unless you press a button that says so. <To href="/settings#evening">Change it in Settings</To>.
+          The check before games may use up to 3 of your 100 monthly PrizePicks credits a day, for picks and numbers it can&apos;t see for free. With a PropLine
+          key it sees them all and needs none. Nothing else spends any unless you press a button that says so.{" "}
+          <To href="/settings#evening">Change it in Settings</To>.
         </p>
         <p>
           This is research, not advice. If it stops being fun, take a break in <To href="/settings#limits">Settings</To>, or call or text <span className="whitespace-nowrap">1-800-GAMBLER</span> (free, 24/7).
@@ -308,7 +323,8 @@ export default function GuidePage() {
         <p>
           Only prices from <B>after PrizePicks put its number up</B> say how good it is. Until four books have one, the older prices count for half and the line
           can&apos;t be a good pick: in the same games, lines that looked good by prices from before a change hit 51 in 100, and 54 where the number hadn&apos;t
-          changed. The desk reads that one game again, for one SportsGameOdds unit, up to 30 times a day.
+          changed. With PropLine both come in one read, minutes apart at most. Without it the desk reads that one game again, for one SportsGameOdds unit, up to 30
+          times a day.
         </p>
         <p>
           A player can have several numbers for one stat: a goblin, the normal line and a demon. The easier number is never rated less likely than the harder one:
@@ -317,7 +333,8 @@ export default function GuidePage() {
         </p>
         <p>
           Prices expire. One a book hasn&apos;t been seen offering for a third of the time left before the game (30 minutes at least, 3 hours at most) stops counting,
-          and the line&apos;s details mark it too old. So each game&apos;s prices are read again right after PrizePicks&apos; board, about 50 minutes before it starts.
+          and the line&apos;s details mark it too old. So prices are read every 2 minutes from an hour and a half before a game with a PropLine key, and right after
+          PrizePicks&apos; board, about 50 minutes before the start, without one.
         </p>
         <p>
           Overnight the desk reads how the games finished, scores every line it priced and adjusts how it prices. <To href="/track">Track record</To> shows what it
@@ -334,10 +351,10 @@ export default function GuidePage() {
           and game lines. No button on the Simple pages spends any.
         </p>
         <p>
-          One thing spends by itself: <To href="/settings#evening">the check before games</To>, up to 3 credits a day, or fewer if you say so in Settings. It
-          reads PrizePicks&apos; whole board without any, through the free OddsPapi key, but that leaves out whole numbers and a few stats. So one credit is kept
-          to read an entry&apos;s whole numbers again before it&apos;s shown, and costs nothing when PrizePicks has taken one down. The others each load 100 lines
-          the board didn&apos;t have, of the stat where the sportsbooks&apos; prices have moved the most.
+          One thing can spend by itself: <To href="/settings#evening">the check before games</To>, up to 3 credits a day, or fewer if you say so in Settings. While
+          PropLine answers it needs none: that has PrizePicks&apos; whole board. Without it the board comes through the free OddsPapi key, which leaves out whole
+          numbers and a few stats. Then one credit is kept to read an entry&apos;s whole numbers again before it&apos;s shown, and costs nothing when PrizePicks has
+          taken one down. The others each load 100 lines the board didn&apos;t have, of the stat where the sportsbooks&apos; prices have moved the most.
         </p>
         <p>
           Credits buy rows, not games. The Board already lists every game on the free cheat sheet. To see more of one, pick it there and use{" "}
@@ -345,10 +362,11 @@ export default function GuidePage() {
           sends them in its own order, so one read can be nearly all one game&apos;s; <B>Next 100 · 1 cr</B> reads further.
         </p>
         <p>
-          Two optional free keys add six US sportsbooks, and Pinnacle (the sharpest) with PrizePicks&apos; own board. They have monthly allowances of their own,
-          which the desk paces for you.{" "}
-          <B>+7 books</B> next to the prices shows when they were read, and <To href="/settings">Settings</To> what&apos;s left. Books copy each other, so seven that
-          agree aren&apos;t seven opinions.
+          Three optional free keys add the sportsbooks. PropLine is the one to have: ten US books and exchanges, PrizePicks&apos; board with its discounts, Underdog
+          and Sleeper, all from the same minute, 1,000 reads a day. SportsGameOdds and OddsPapi (Pinnacle, the sharpest, and tennis) have monthly allowances and
+          take over when it doesn&apos;t answer. The desk paces all three.{" "}
+          <B>+10 books</B> next to the prices shows when they were read, and <To href="/settings">Settings</To> what&apos;s left. Books copy each other, so ten that
+          agree aren&apos;t ten opinions.
         </p>
       </Part>
 

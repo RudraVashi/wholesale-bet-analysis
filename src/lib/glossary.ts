@@ -38,7 +38,7 @@ export const GLOSSARY = {
   discount: {
     term: "Discount (Flash Sale, Taco)",
     def: "PrizePicks lowers one player's number for a few hours, so More hits far more often. It says these pay the same as usual, but check: its payout rules say a discount can change that.",
-    more: "A goblin is an easier number too, but it pays less. The desk can't see discounts: look the player up and type in the number your app shows. Each one goes in one entry, usually up to a small amount.",
+    more: "A goblin is an easier number too, but it pays less. In the NBA, NFL, NHL and college football the desk finds discounts by itself; for any other, look the player up and type in the number your app shows. Each one goes in one entry, usually up to a small amount.",
   },
   adjusted: {
     term: "Odds-adjusted",

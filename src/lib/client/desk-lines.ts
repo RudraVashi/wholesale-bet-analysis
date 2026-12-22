@@ -51,8 +51,8 @@ export function useDeskLines() {
     now,
     /** Saved boards, the cheat sheet and the injury report have all answered (or failed): until then nothing is called missing. */
     ready: now > 0 && (lines.boardsReady || (!statusLoading && !status)) && (cheat.data != null || !cheat.loading) && !lines.availability.loading,
-    /** Newest prices behind the lines. */
-    pricesAsOf: newestSheetPrices(cheat.data),
+    /** Newest prices behind the lines: the sportsbooks', or the free list's when it's newer. */
+    pricesAsOf: [newestSheetPrices(cheat.data), newestExtraRead(cheat.data?.books)].filter((t) => t != null).sort().pop() ?? null,
     /** The server is still reading more sportsbooks; the page updates by itself. */
     readingBooks: cheat.data?.books?.refreshing === true,
     checking,

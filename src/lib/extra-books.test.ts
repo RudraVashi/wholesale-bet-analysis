@@ -554,6 +554,15 @@ describe("adding books to a board row", () => {
     assert.equal(withExtraQuotes(same, [price("fanduel", 24.5, 1.8, 2.05)]), same);
   });
 
+  it("goes by whichever of the two saw a book last", () => {
+    const row = boardRow(["fanduel"]);
+    const at = (confirmedAt: string) => ({ ...row, quotes: row.quotes.map((q) => ({ ...q, confirmedAt })) });
+    const read = price("fanduel", 25.5, 1.8, 2.05);
+    const minutes = (n: number) => new Date(Date.parse(read.fetchedAt) + n * 60_000).toISOString();
+    assert.deepEqual(withExtraQuotes(at(minutes(-5)), [read]).quotes.map((q) => [q.line, q.via]), [[25.5, "sgo"], [25.5, "sgo"]]);
+    assert.deepEqual(withExtraQuotes(at(minutes(5)), [read]).quotes.map((q) => [q.line, q.via]), [[24.5, undefined], [24.5, undefined]]);
+  });
+
   it("counts them toward fair value but never offers them as straight bets", () => {
     // Pinnacle at 2.6 on More against FanDuel's 1.91/1.91 would be a big "edge" if it were bettable.
     const row = withExtraQuotes(boardRow(["fanduel"]), [price("pinnacle", 24.5, 2.6, 1.5)]);

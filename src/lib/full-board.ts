@@ -4,13 +4,18 @@ import { canonStatKey } from "@/lib/research";
 import type { CheatRow, CheatSheet, PropRow, Side } from "@/lib/types";
 
 /**
- * PrizePicks' whole board in one request. OddsPapi lists PrizePicks among its bookmakers, so the call
- * that reads Pinnacle for five leagues reads every normal PrizePicks line in them just as well: about
- * 1,500 on a busy night, where the free list has 200 and a PrizePicks API credit buys 100. Checked on
- * Dec 21, 2026 against the free list: 133 of 137 lines had the same number, two of the others had changed
- * since the list was made, and its newest change was 7 seconds old. It leaves out whole numbers (an 8 where
- * the sportsbooks have 8.5), goblins and demons, and stats no sportsbook prices, like fantasy score.
- * Its lines join the free list's and are priced and judged the same way. Pure: lib/server/extra-books reads it.
+ * PrizePicks' whole board, without a credit. PropLine has it along with the sportsbooks' prices, whole numbers
+ * and discounts included (see lib/propline), so that's where it comes from while PropLine answers.
+ *
+ * Otherwise from OddsPapi, which lists PrizePicks among its bookmakers: the call that reads Pinnacle for five
+ * leagues reads every normal PrizePicks line in them just as well, about 1,500 on a busy night, where the free
+ * list has 200 and a PrizePicks API credit buys 100. Checked on Dec 21, 2026 against the free list: 133 of 137
+ * lines had the same number, two of the others had changed since the list was made, and its newest change was
+ * 7 seconds old. It leaves out whole numbers (an 8 where the sportsbooks have 8.5), goblins and demons, and
+ * stats no sportsbook prices, like fantasy score.
+ *
+ * Either way its lines join the free list's and are priced and judged the same. Pure: lib/server/propline and
+ * lib/server/extra-books read it.
  */
 
 const MIN = 60_000;
@@ -30,15 +35,29 @@ export interface BoardOffer {
   game?: string;
   /** When PrizePicks put this number up, by its own clock. */
   since?: string;
-  /** Both sides, where the board itself says: tennis. */
+  /** Both sides, where the board itself says. */
   team?: string;
   opponent?: string;
+  /** Its game's teams as the board writes them, away first, for a league whose short codes it doesn't know. */
+  teams?: [string, string];
+  /** No sportsbook prices the stat, so nothing can be said about it but whether it's still up. */
+  unpriced?: boolean;
+}
+
+/** A number PrizePicks has lowered for a promo: a Flash Sale, or a Taco on a Tuesday (see lib/discount). */
+export interface BoardPromo extends BoardOffer {
+  /** The number it was lowered from, when the board says. PrizePicks may have moved its normal one since. */
+  from: number | null;
 }
 
 export interface BoardRead {
   /** When it was read. */
   at: string;
   offers: BoardOffer[];
+  /** Discounts up at the time. Missing when the source doesn't show them. */
+  promos?: BoardPromo[];
+  /** Whole numbers are on it too, so a line that isn't is gone. */
+  whole?: boolean;
 }
 
 /** The last read of each league. */
@@ -119,7 +138,8 @@ const time = (iso: string | null | undefined) => {
 /**
  * The free list with the rest of the board added. A line on both keeps the list's row, with what only the
  * board knows (the line's id, the sides offered) and the later sighting. Where they have different numbers,
- * the one seen last is up. A player no sportsbook places is still in the same game as the others in it.
+ * the one seen last is up, and one that a newer read of the whole board doesn't have is down. A player no
+ * sportsbook places is still in the same game as the others in it.
  * `named`: PrizePicks' own spelling of its players, which the board drops suffixes from.
  */
 export function withBoard(sheet: CheatSheet, board: FullBoard, teams: TeamIndex, named: Map<string, string>, now: number): CheatSheet {
@@ -136,12 +156,14 @@ export function withBoard(sheet: CheatSheet, board: FullBoard, teams: TeamIndex,
     if (Date.parse(o.startsAt) > now && (!had || o.startsAt <= had.startsAt)) offers.set(key, o);
   }
 
+  const listsStat = listedStats(read);
   const rows: CheatRow[] = [];
   for (const r of sheet.rows) {
     const key = propKeyOf(r.league, r.player, r.stat);
     const o = r.tier === "standard" ? offers.get(key) : undefined;
     if (!o || Math.abs(time(r.startsAt) - Date.parse(o.startsAt)) > SAME_GAME_MS) {
-      rows.push(r);
+      const down = r.tier === "standard" && newer && read.whole && listsStat.has(canonStatKey(r.stat));
+      if (!down) rows.push(r);
       continue;
     }
     if (o.line === r.line) rows.push({ ...r, id: `pp_${o.id}`, sides: o.sides, ...(o.since ? { since: o.since } : {}), ...(newer ? { seenAt: read.at } : {}) });
@@ -164,6 +186,7 @@ export function withBoard(sheet: CheatSheet, board: FullBoard, teams: TeamIndex,
     if (side) playing.set(o.game!, [side.team, side.opponent]);
   }
   for (const o of offers.values()) {
+    if (o.unpriced) continue;
     const who = teamKey(o.league, o.player);
     const side = sideOf(o);
     rows.push({
@@ -177,7 +200,7 @@ export function withBoard(sheet: CheatSheet, board: FullBoard, teams: TeamIndex,
       player: known.get(who)?.player ?? named.get(who) ?? o.player,
       team: side?.team ?? null,
       opponent: side?.opponent ?? null,
-      ...(!side && o.game ? { game: { id: o.game, teams: playing.get(o.game) ?? null } } : {}),
+      ...(!side && o.game ? { game: { id: o.game, teams: playing.get(o.game) ?? o.teams ?? null } } : {}),
       startsAt: o.startsAt,
       stat: o.stat,
       line: o.line,
@@ -200,10 +223,14 @@ export function namesIn(rows: Iterable<Pick<CheatRow | PropRow, "league" | "play
   return out;
 }
 
+/** The stats a read has any line on. */
+const listedStats = (read: BoardRead) => new Set(read.offers.map((o) => canonStatKey(o.stat)));
+
 /**
  * What a read says about lines saved from elsewhere (a bought page): the number is still up, it's another
- * one now, or it's gone. A half-point number that isn't on the board anymore is down or became a whole one,
- * which the board leaves out; about a whole number, or a stat the board never lists, it says nothing.
+ * one now, or it's gone. OddsPapi's board leaves out whole numbers, so by that one a half-point number that
+ * isn't on it anymore is down or became a whole one, and about a whole number it says nothing. Nor does
+ * either about a stat it has no line on.
  */
 export function boardReadings(rows: PropRow[], board: FullBoard, now: number): Readings {
   const out: Readings = {};
@@ -211,8 +238,8 @@ export function boardReadings(rows: PropRow[], board: FullBoard, now: number): R
   const covered = new Map<string, Set<string>>();
   for (const [league, read] of Object.entries(board)) {
     byProp.set(league, Map.groupBy(read.offers, (o) => propKeyOf(o.league, o.player, o.stat)));
-    const listed = new Set(read.offers.map((o) => canonStatKey(o.stat)));
-    covered.set(league, new Set([...oddsPapiStats(league)].filter((s) => listed.has(s))));
+    const listed = listedStats(read);
+    covered.set(league, read.whole ? listed : new Set([...oddsPapiStats(league)].filter((s) => listed.has(s))));
   }
   for (const r of rows) {
     const league = r.league.toUpperCase();
@@ -222,7 +249,7 @@ export function boardReadings(rows: PropRow[], board: FullBoard, now: number): R
     const base: Reading = { at: read.at, line: r.line, was: null, more: r.canMore, less: r.canLess, startsAt: r.startsAt };
     if (o) {
       out[r.id] = { ...base, line: o.line, more: o.sides.includes("over"), less: o.sides.includes("under"), ...(o.since ? { since: o.since } : {}) };
-    } else if (!Number.isInteger(r.line) && covered.get(league)!.has(canonStatKey(r.stat))) {
+    } else if ((read.whole || !Number.isInteger(r.line)) && covered.get(league)!.has(canonStatKey(r.stat))) {
       out[r.id] = { ...base, gone: true };
     }
   }

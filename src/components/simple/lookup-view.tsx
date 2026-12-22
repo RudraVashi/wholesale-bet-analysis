@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import type { AltChance } from "@/lib/alt-lines";
 import { useAltLines } from "@/lib/client/alt-rows";
 import { DiscountCheck } from "@/components/research/discount-check";
+import { Discounts } from "@/components/research/discounts";
 import { Heading, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts";
 import { PickRow } from "@/components/simple/pick-row";
 import { useSlip } from "@/lib/client/desk";
@@ -25,6 +26,7 @@ export function SimpleLookup() {
   const pathname = usePathname();
   const desk = useDeskLines();
   const { candidates, bars, now, ready } = desk;
+  const forDiscounts = { seen: desk.cheat.data?.discounts, candidates, payouts: desk.payouts, settings: desk.settings, now };
   const { inEntry } = useTonight(desk);
   const slip = useSlip();
   const alts = useAltLines(now);
@@ -93,6 +95,7 @@ export function SimpleLookup() {
             <Heading note={`${matchup(selected)}, ${startTime(selected.startsAt)}`}>
               <span id="player">{selected.name}</span>
             </Heading>
+            <Discounts {...forDiscounts} ready={ready} player={selected.name} />
             {picks.length ? (
               <Panel className="overflow-hidden [&>details:first-child]:border-t-0">
                 {picks.map((j) => (
@@ -107,7 +110,7 @@ export function SimpleLookup() {
                 Each shows the likelier side, or the only one offered. The other side hits the rest of the time: if Less is 52 in 100, More is about 48.
               </p>
             ) : null}
-            <DiscountCheck key={selected.id} player={selected} candidates={candidates} payouts={desk.payouts} settings={desk.settings} now={now} open={discount} loading={!ready} />
+            <DiscountCheck key={selected.id} {...forDiscounts} player={selected} open={discount} loading={!ready} />
             {selected.alts.length ? <AltList alts={selected.alts} chances={alts.chances} /> : null}
           </section>
         ) : selectedId ? (
@@ -145,7 +148,7 @@ export function SimpleLookup() {
             </p>
           )
         ) : null}
-        {selected || selectedId ? null : <DiscountCheck player={null} candidates={candidates} payouts={desk.payouts} settings={desk.settings} now={now} open={discount} loading={!ready} />}
+        {selected || selectedId ? null : <DiscountCheck {...forDiscounts} player={null} open={discount} loading={!ready} />}
         <PricesAsOf desk={desk} />
       </div>
       <aside className="space-y-4">

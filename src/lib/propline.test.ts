@@ -1,0 +1,358 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { extraFair, findPrices, indexFeeds, toQuotes, withExtraQuotes, type ExtraFeed, type ExtraPrice, type SourcedPrice } from "@/lib/extra-books";
+import { boardReadings, withBoard } from "@/lib/full-board";
+import {
+  boardOf,
+  FAST_LEAD_MS,
+  FAST_MS,
+  leaguesDue,
+  listSplitter,
+  nextRead,
+  PROPLINE_BOOKS,
+  PROPLINE_LEAGUES,
+  propLineGame,
+  propLineQuery,
+  readEvery,
+  RESERVE,
+  usefulPrices,
+  type ReadPlan,
+} from "@/lib/propline";
+import type { CheatSheet, PropRow, Quote } from "@/lib/types";
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const NOW = Date.parse("2026-12-22T21:00:00.000Z");
+const TIP = NOW + 3 * HOUR;
+const iso = (t: number) => new Date(t).toISOString();
+const NBA = PROPLINE_LEAGUES.find((l) => l.league === "NBA")!;
+
+type Outcome = Record<string, unknown>;
+interface Line {
+  player: string;
+  point: number;
+  over?: number;
+  under?: number;
+  id?: string | null;
+  team?: string;
+  /** Seconds before NOW it was last seen. */
+  seen?: number;
+  changed?: string;
+  extra?: Outcome;
+}
+/** One market as PropLine sends it: an outcome for each side of each line. */
+const market = (key: string, lines: Line[], over: Record<string, unknown> = {}) => ({
+  key,
+  description: key,
+  last_update: iso(NOW - 30_000),
+  outcomes: lines.flatMap(({ player, point, over: o, under: u, id = `nba:${player}`, team = "Boston Celtics", seen = 30, changed = iso(NOW - HOUR), extra }) =>
+    (
+      [
+        ["Over", o],
+        ["Under", u],
+      ] as const
+    ).flatMap(([name, price]) =>
+      price == null
+        ? []
+        : [{ name, description: player, price, point, player_id: id, player_team: team, last_change_at: changed, last_seen_at: iso(NOW - seen * 1000), ...extra }],
+    ),
+  ),
+  ...over,
+});
+const pp = (player: string, point: number, bookId: string, extra: Outcome = {}, seen = 20): Line => ({
+  player,
+  point,
+  over: 100,
+  under: 100,
+  seen,
+  extra: { dfs_odds_type: "standard", book_outcome_id: bookId, ...extra },
+});
+const event = (bookmakers: { key: string; markets: unknown[] }[], over: Record<string, unknown> = {}) => ({
+  id: "77",
+  home_team: "Boston Celtics",
+  away_team: "Miami Heat",
+  commence_time: iso(TIP),
+  bookmakers,
+  ...over,
+});
+const game = (bookmakers: { key: string; markets: unknown[] }[], over: Record<string, unknown> = {}) => propLineGame(event(bookmakers, over), NBA, NOW)!;
+
+describe("PropLine: what's asked for", () => {
+  it("names its books, and never Kalshi", () => {
+    for (const l of PROPLINE_LEAGUES) {
+      const q = new URLSearchParams(propLineQuery(l).split("?")[1]);
+      const books = q.get("bookmakers")!.split(",");
+      assert.ok(books.includes("prizepicks") && books.includes("draftkings"));
+      assert.ok(!books.some((b) => /kalshi|polymarket/.test(b)), books.join());
+      assert.ok(q.get("markets")!.includes("player_"));
+      assert.doesNotMatch(q.toString(), /key/i);
+    }
+    assert.ok(!("kalshi" in PROPLINE_BOOKS));
+  });
+});
+
+describe("PropLine: one game", () => {
+  it("takes both sides of each book, under PrizePicks' name for the player and team", () => {
+    const g = game([
+      { key: "draftkings", markets: [market("player_points", [{ player: "Trey Murphy III (MIA)", point: 21.5, over: -110, under: -110, id: "nba:tm", team: "Miami Heat" }])] },
+      { key: "thescorebet", markets: [market("player_points", [{ player: "Trey Murphy", point: 21.5, over: -120, under: 100, id: "nba:tm", team: "Miami Heat" }])] },
+      { key: "prizepicks", markets: [market("player_points", [pp("Trey Murphy III", 22.5, "p1", {})].map((l) => ({ ...l, id: "nba:tm", team: "Miami Heat" })))] },
+    ]);
+    assert.equal(g.props.length, 1);
+    const [p] = g.props;
+    assert.deepEqual([p!.player, p!.team, p!.opponent, p!.stat, p!.game], ["Trey Murphy III", "MIA", "BOS", "points", "77"]);
+    assert.deepEqual(p!.prices.map((x) => [x.book, x.line, x.over, x.under]), [
+      ["draftkings", 21.5, 1.909, 1.909],
+      ["espnbet", 21.5, 1.833, 2],
+    ]);
+    // A price counts from when its book was seen with it, not from when PropLine was asked.
+    assert.equal(p!.prices[0]!.seenAt, iso(NOW - 30_000));
+    assert.deepEqual(g.offers.map((o) => [o.id, o.player, o.stat, o.line, o.team, o.opponent, o.sides]), [["p1", "Trey Murphy III", "Points", 22.5, "MIA", "BOS", ["over", "under"]]]);
+  });
+
+  it("leaves out what's withdrawn, suspended, one-sided, for part of the game, or from another kind of book", () => {
+    const line = (player: string, over: Partial<Line> = {}): Line => ({ player, point: 10.5, over: -110, under: -110, ...over });
+    const g = game([
+      { key: "fanduel", markets: [market("player_points", [line("Withdrawn", { seen: 60 }), line("Up"), line("Half", { under: undefined })])] },
+      { key: "betmgm", markets: [market("player_points", [line("Suspended")], { suspended_at: iso(NOW) }), market("player_points", [line("First quarter")], { period: "q1" })] },
+      { key: "kalshi", markets: [market("player_points", [line("Kalshi only")])] },
+      { key: "bovada", markets: [market("player_double_double", [line("No such stat")])] },
+    ]);
+    assert.deepEqual(g.props.map((p) => p.player), ["Up"]);
+  });
+
+  it("keeps an exchange only while its two prices are close together", () => {
+    const at = (over: number, under: number) => [{ player: "A", point: 10.5, over: 100, under: 100, extra: {} }].map((l) => market("player_points", [l])).map((m) => ({ ...m, outcomes: m.outcomes.map((o) => ({ ...o, price_decimal: o.name === "Over" ? over : under })) }));
+    assert.equal(game([{ key: "novig", markets: at(1.9, 2.0) }]).props.length, 1);
+    // 57 and 56 cents asked: 13 points between what's bid and what's asked.
+    assert.equal(game([{ key: "novig", markets: at(1.75, 1.78) }]).props.length, 0);
+    const fair = extraFair(
+      game([{ key: "novig", markets: at(1.9, 2.0) }]).props[0]!.prices.map((p) => ({ ...p, source: "propline", fetchedAt: p.seenAt! }) as SourcedPrice),
+      10.5,
+    )!;
+    // The middle of the two: 52.6 and 50 cents asked leave 51.3.
+    assert.ok(Math.abs(fair.over - 0.513) < 0.002, String(fair.over));
+  });
+
+  it("knows which PrizePicks lines are up, which sides they take, and which are discounts", () => {
+    const g = game([
+      { key: "draftkings", markets: [market("player_points", [{ player: "A", point: 20.5, over: -110, under: -110 }])] },
+      {
+        key: "prizepicks",
+        markets: [
+          market("player_points", [pp("A", 20.5, "up"), pp("B", 9.5, "more only", { allowed_wager_types: "over" }), pp("C", 8.5, "taken down", {}, 200), pp("D", 7.5, "easy", { dfs_odds_type: "goblin" })], { last_update: null }),
+          market("player_points", [pp("A", 14.5, "taco", { dfs_odds_type: "promo", allowed_wager_types: "over" })], { description: "Points (promo 14.5 from 21.5)" }),
+          market("player_fantasy_score", [pp("A", 40.5, "fantasy")]),
+        ],
+      },
+    ]);
+    assert.deepEqual(g.offers.map((o) => [o.id, o.sides.join()]), [
+      ["up", "over,under"],
+      ["more only", "over"],
+      ["fantasy", "over,under"],
+    ]);
+    assert.equal(g.offers[0]!.since, iso(NOW - HOUR));
+    assert.deepEqual(g.promos.map((p) => [p.id, p.player, p.line, p.from, p.sides.join()]), [["taco", "A", 14.5, 21.5, "over"]]);
+    const board = boardOf([g])!;
+    assert.equal(board.at, iso(NOW - 20_000));
+    assert.equal(board.whole, true);
+    // Nobody prices fantasy score, so nothing can be said about it.
+    assert.deepEqual(board.offers.map((o) => o.unpriced ?? false), [false, false, true]);
+    assert.equal(boardOf([game([{ key: "draftkings", markets: [] }])]), null, "an answer without PrizePicks says nothing about its board");
+  });
+
+  it("keeps the other apps' lines that a sportsbook prices", () => {
+    const g = game([
+      { key: "draftkings", markets: [market("player_points", [{ player: "A", point: 20.5, over: -110, under: -110 }])] },
+      {
+        key: "underdog",
+        markets: [
+          market("player_points", [{ player: "A", point: 19.5, over: -137, under: 109, extra: { payout_multiplier: 0.95, book_outcome_id: "u1" } }]),
+          market("player_steals", [{ player: "A", point: 1.5, over: -122, under: -122 }]),
+        ],
+      },
+    ]);
+    assert.deepEqual(g.apps.map((a) => [a.app, a.stat, a.line, a.over?.pays, a.over?.times, a.over?.id, a.under?.pays]), [["underdog", "Points", 19.5, 1.73, 0.95, "u1", 2.09]]);
+    // The sportsbooks' price is for 20.5, and that's what 19.5 is worked out from: Underdog's own never counts.
+    assert.deepEqual(g.props[0]!.prices.map((p) => p.book), ["draftkings"]);
+  });
+
+  it("has nothing to say about a game under way", () => {
+    assert.equal(propLineGame(event([], { commence_time: iso(NOW - MIN) }), NBA, NOW), null);
+    assert.equal(propLineGame(event([], { live: true }), NBA, NOW), null);
+    assert.equal(propLineGame({}, NBA, NOW), null);
+    assert.equal(propLineGame(null, NBA, NOW), null);
+  });
+});
+
+describe("PropLine: which of a book's numbers are kept", () => {
+  const price = (book: ExtraPrice["book"], line: number, over: number, under: number): ExtraPrice => ({ book, line, over, under, changedAt: null });
+  it("keeps its main one, and what the asked-for numbers are worked out from", () => {
+    const ladder = [price("prophetx", 15.5, 1.3, 3.6), price("prophetx", 17.5, 1.5, 2.6), price("prophetx", 19.5, 1.8, 2.05), price("prophetx", 20.5, 1.95, 1.9), price("prophetx", 24.5, 2.9, 1.42)];
+    assert.deepEqual(usefulPrices(ladder, []).map((p) => p.line), [20.5]);
+    assert.deepEqual(usefulPrices(ladder, [17.5]).map((p) => p.line), [17.5, 20.5]);
+    assert.deepEqual(usefulPrices(ladder, [18.5]).map((p) => p.line), [17.5, 19.5, 20.5]);
+    assert.deepEqual(usefulPrices(ladder, [30.5]).map((p) => p.line), [20.5, 24.5]);
+  });
+});
+
+describe("PropLine: an answer as it arrives", () => {
+  const list = [{ id: "1", s: 'a "quoted" } bracket ] and \\ slash', n: [1, [2, { x: "[" }]] }, { id: "2", end: "\\", ends: '\\\\"\\', "key\\": "" }, { id: "3", deep: { a: [{ b: {} }] } }];
+  it("cuts the list into its entries wherever the pieces break", () => {
+    const text = JSON.stringify(list);
+    for (const size of [1, 2, 3, 7, 50, text.length]) {
+      const s = listSplitter();
+      const got: unknown[] = [];
+      for (let i = 0; i < text.length; i += size) {
+        assert.equal(s.whole(), false);
+        got.push(...s.push(text.slice(i, i + size)), ...s.push(""));
+      }
+      assert.deepEqual(got, list, `pieces of ${size}`);
+      assert.equal(s.whole(), true);
+    }
+  });
+  it("knows a broken-off answer from an empty one", () => {
+    const cut = listSplitter();
+    assert.deepEqual(cut.push(JSON.stringify(list).slice(0, 80)), list.slice(0, 1).filter(() => JSON.stringify(list[0]).length < 79));
+    assert.equal(cut.whole(), false);
+    const none = listSplitter();
+    assert.deepEqual(none.push("[]"), []);
+    assert.equal(none.whole(), true);
+    assert.equal(listSplitter().whole(), false);
+  });
+});
+
+describe("PropLine: when it's read", () => {
+  const plan = (over: Partial<ReadPlan> = {}): ReadPlan => ({ now: NOW, starts: new Map([["NBA", [NOW + HOUR, NOW + 4 * HOUR]]]), read: {}, left: 900, resetsAt: NOW + 3 * HOUR, ...over });
+  const every = (p: ReadPlan) => Object.fromEntries(readEvery(p).map((r) => [r.league.league, r.every / MIN]));
+
+  it("reads a league more often as its next game comes closer", () => {
+    const at = (away: number, watched = false) => every(plan({ starts: new Map([["NBA", [NOW + away]]]), watched })).NBA;
+    assert.equal(at(FAST_LEAD_MS), FAST_MS / MIN);
+    assert.equal(at(3 * HOUR), 10);
+    assert.equal(at(8 * HOUR), 20);
+    assert.equal(at(13 * HOUR), undefined);
+    // Someone's looking.
+    assert.equal(at(3 * HOUR, true), 4);
+    assert.equal(at(8 * HOUR, true), 10);
+  });
+
+  it("goes by the next game, not the first", () => {
+    assert.equal(every(plan({ starts: new Map([["NBA", [NOW - MIN, NOW + 5 * HOUR]]]) })).NBA, 20);
+  });
+
+  it("reads what's due, the soonest game's league first, and leaves leagues it doesn't have", () => {
+    const starts = new Map([
+      ["CBB", [NOW + HOUR]],
+      ["NHL", [NOW + 3 * HOUR]],
+      ["NBA", [NOW + HOUR]],
+      ["NFL", [NOW + 9 * HOUR]],
+    ]);
+    const names = (read: ReadPlan["read"]) => leaguesDue(plan({ starts, read })).map((l) => l.league);
+    assert.deepEqual(names({}), ["NBA", "NHL", "NFL"]);
+    assert.deepEqual(names({ NBA: NOW - 2 * MIN, NHL: NOW - 2 * MIN, NFL: NOW - 2 * MIN }), ["NBA"]);
+    assert.deepEqual(names({ NBA: NOW - MIN, NHL: NOW - 10 * MIN, NFL: NOW - 12 * MIN }), ["NHL"]);
+    assert.equal(nextRead(plan({ starts, read: { NBA: NOW - MIN, NHL: NOW, NFL: NOW } })), NOW + MIN);
+  });
+
+  it("stretches a day that's running short until its last game", () => {
+    // 100 requests for five hours of games in one league, 40 of them kept back: 54 to use, one every 5 and a half minutes.
+    const short = plan({ left: 100, starts: new Map([["NBA", [NOW + HOUR, NOW + 5 * HOUR]]]), resetsAt: NOW + 9 * HOUR });
+    assert.equal(Math.round(every(short).NBA!), 6);
+    // More arrive in half an hour, so there's no need.
+    assert.equal(every({ ...short, resetsAt: NOW + 30 * MIN }).NBA, 2);
+    assert.deepEqual(leaguesDue({ ...short, left: RESERVE }), []);
+    assert.equal(nextRead({ ...short, left: RESERVE }), short.resetsAt);
+  });
+
+  it("gets through the busiest day on its requests", () => {
+    // A Sunday: NFL from noon, NBA and NHL from noon to 9:30 PM Central. More requests come at 6 PM.
+    const day = Date.parse("2026-12-20T06:00:00.000Z");
+    const h = (x: number) => day + x * HOUR;
+    const starts = new Map([
+      ["NFL", [h(12), h(15), h(15.4), h(19.3)]],
+      ["NBA", [h(12), h(14.5), h(17), h(18), h(19), h(21)]],
+      ["NHL", [h(12), h(13), h(16), h(18), h(19), h(21.5)]],
+    ]);
+    let left = 1000;
+    let least = 1000;
+    const read: Record<string, number> = {};
+    const gaps: number[] = [];
+    for (let now = h(0); now < h(22); now += MIN / 2) {
+      if (now === h(18)) left = 1000;
+      for (const l of leaguesDue({ now, starts, read, left, resetsAt: now < h(18) ? h(18) : h(42), watched: true })) {
+        const soon = starts.get(l.league)!.some((t) => t > now && t - now <= 80 * MIN);
+        if (soon && read[l.league]) gaps.push((now - read[l.league]!) / MIN);
+        read[l.league] = now;
+        left -= 1;
+      }
+      least = Math.min(least, left);
+    }
+    assert.ok(least >= RESERVE, `${least} left at the least`);
+    assert.ok(Math.max(...gaps) <= 10 && gaps.filter((g) => g <= 3).length / gaps.length > 0.95, `up to ${Math.max(...gaps)} minutes apart with a game close`);
+  });
+});
+
+describe("PropLine: next to the other sources", () => {
+  const price = (book: ExtraPrice["book"], line: number, over: number, under: number, over_: Partial<ExtraPrice> = {}): ExtraPrice => ({ book, line, over, under, changedAt: null, ...over_ });
+  const feed = (source: ExtraFeed["source"], at: number, prices: ExtraPrice[]): ExtraFeed => ({
+    source,
+    league: "NBA",
+    fetchedAt: iso(at),
+    props: [{ league: "NBA", player: "A", stat: "points", startsAt: iso(TIP), prices }],
+  });
+  const row = { league: "NBA", player: "A", stat: "Points", startsAt: iso(TIP) };
+
+  it("goes by whichever saw a book last, and keeps where it opened", () => {
+    const opened = { line: 18.5, over: 1.9, under: 1.9 };
+    const index = indexFeeds(
+      [
+        feed("propline", NOW, [price("draftkings", 20.5, 1.9, 1.9, { seenAt: iso(NOW - MIN) }), price("draftkings", 22.5, 2.4, 1.55, { seenAt: iso(NOW - MIN) })]),
+        feed("sgo", NOW - HOUR, [price("draftkings", 19.5, 1.8, 2, { open: opened }), price("caesars", 19.5, 1.85, 1.95)]),
+      ],
+      NOW,
+    );
+    const got = findPrices(index, row);
+    assert.deepEqual(got.map((p) => [p.book, p.line, p.source]).sort(), [
+      ["caesars", 19.5, "sgo"],
+      ["draftkings", 20.5, "propline"],
+      ["draftkings", 22.5, "propline"],
+    ]);
+    assert.deepEqual(got.filter((p) => p.open).map((p) => [p.line, p.open]), [[20.5, opened]]);
+  });
+
+  it("drops each price by its own age", () => {
+    const index = indexFeeds([feed("propline", NOW, [price("fanduel", 20.5, 1.9, 1.9, { seenAt: iso(NOW - 2 * HOUR) }), price("betmgm", 20.5, 1.9, 1.9, { seenAt: iso(NOW) })])], NOW);
+    assert.deepEqual(findPrices(index, row).map((p) => p.book), ["betmgm"]);
+  });
+
+  it("takes a book's place in a loaded row only when it's newer, and prices an exchange by its middle", () => {
+    const quote = (book: Quote["book"], confirmedAt: number): Quote => ({ book, side: "over", line: 20.5, american: -110, decimal: 1.909, contract: null, stale: false, observedAt: null, confirmedAt: iso(confirmedAt) }) as Quote;
+    const base = { ...row, line: 20.5, quotes: [quote("fanduel", NOW - MIN), quote("betmgm", NOW - HOUR)] } as unknown as PropRow;
+    const extra = (book: ExtraPrice["book"]): SourcedPrice => ({ ...price(book, 20.5, 2, 1.8), source: "propline", fetchedAt: iso(NOW - 5 * MIN) });
+    const got = withExtraQuotes(base, [extra("fanduel"), extra("betmgm"), extra("novig")]);
+    assert.deepEqual([...new Set(got.quotes.map((q) => `${q.book} ${q.via ?? "api"}`))], ["fanduel api", "betmgm propline", "novig propline"]);
+    assert.deepEqual(toQuotes([extra("novig")], 20.5).map((q) => q.contract), [0.5, 1 / 1.8]);
+  });
+});
+
+describe("PropLine: PrizePicks' board", () => {
+  const offer = (id: string, player: string, line: number, over: Record<string, unknown> = {}) => ({ id, league: "NBA", player, stat: "Points", line, sides: ["over", "under"] as const, startsAt: iso(TIP), team: "BOS", opponent: "MIA", ...over });
+  const sheet = (rows: Record<string, unknown>[], generatedAt: number): CheatSheet =>
+    ({ sport: "NBA", generatedAt: iso(generatedAt), pricesAsOf: null, fetchedAt: iso(generatedAt), rows: rows.map((r) => ({ section: "x", league: "NBA", stat: "Points", tier: "standard", startsAt: iso(TIP), team: "BOS", opponent: "MIA", books: [], fair: null, side: "over", ...r })) }) as unknown as CheatSheet;
+  const board = { NBA: { at: iso(NOW), whole: true, offers: [offer("1", "Up", 20), offer("2", "New", 8.5), offer("3", "Fantasy", 40.5, { stat: "Fantasy Score", unpriced: true })] } } as unknown as Parameters<typeof withBoard>[1];
+
+  it("takes a listed line down once a newer read doesn't have it, and leaves goblins", () => {
+    const rows = [{ player: "Up", line: 20 }, { player: "Gone", line: 15 }, { player: "Gone", line: 12.5, tier: "goblin" }, { player: "Other stat", line: 3.5, stat: "Dunks" }];
+    const show = (s: CheatSheet) => withBoard(s, board, new Map(), new Map(), NOW).rows.map((r) => `${r.player} ${r.line}`);
+    assert.deepEqual(show(sheet(rows, NOW - 10 * MIN)), ["Up 20", "Gone 12.5", "Other stat 3.5", "New 8.5"]);
+    // The list is the newer of the two.
+    assert.deepEqual(show(sheet(rows, NOW + MIN)), ["Up 20", "Gone 15", "Gone 12.5", "Other stat 3.5", "New 8.5"]);
+  });
+
+  it("says a bought whole number is gone, which OddsPapi's board can't", () => {
+    const bought = [{ id: "pp_9", league: "NBA", player: "Gone", stat: "Points", line: 15, tier: "standard", startsAt: iso(TIP), observedAt: iso(NOW - 20 * MIN), canMore: true, canLess: true }] as unknown as PropRow[];
+    assert.equal(boardReadings(bought, board, NOW).pp_9?.gone, true);
+    assert.equal(boardReadings(bought, { NBA: { ...board.NBA!, whole: undefined } }, NOW).pp_9, undefined);
+  });
+});

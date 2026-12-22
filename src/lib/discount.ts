@@ -1,13 +1,18 @@
-import { countedOf, normName, type PickCandidate } from "@/lib/pick";
+import { mayNotPlay } from "@/lib/availability";
+import { findPrices, playerKey, priceSheetRow, type ExtraIndex, type PriceOptions } from "@/lib/extra-books";
+import type { BoardPromo, FullBoard } from "@/lib/full-board";
+import { countedOf, gameKey, normName, type PickCandidate } from "@/lib/pick";
 import { fittedSpreads, moveChance, spreadFor, statName } from "@/lib/pricing/move";
 import { findEntry } from "@/lib/pricing/pickem";
 import { inHundred, marginFor, needInHundred, times, topPayout, type Bars, type Judged, type Verdict } from "@/lib/plain";
-import type { PayoutTable } from "@/lib/types";
+import { lineupLink } from "@/lib/readings";
+import { canonStatKey } from "@/lib/research";
+import type { CheatRow, Discounts, PayoutTable, SeenDiscount } from "@/lib/types";
 
 /**
  * PrizePicks' discounts: Flash Sales and, on Tuesdays, "Tacos". For a few hours it lowers one player's
- * number, so More hits far more often than it has to. None of the desk's sources say which numbers are
- * discounted, so they're typed in from the app. Pure and client-safe.
+ * number, so More hits far more often than it has to. PropLine shows them on PrizePicks' board, so in its
+ * leagues the desk finds them by itself; anywhere else they're typed in from the app. Pure and client-safe.
  *
  * From its pages (read Dec 22 2026): each one goes in one lineup a person, usually with a limit on the
  * entry ("up to $20" is its example), and not with another promo. The Flash Sale page says it pays the
@@ -19,6 +24,11 @@ import type { PayoutTable } from "@/lib/types";
  * often than the move says, so a discount counts this much lower. NFL yards and NHL saves came out within 4.
  */
 const READ_HIGH = 0.02;
+
+/*
+ * The same sums came within a point of what sportsbooks charge for the lowered number itself, where at least two
+ * price it both ways (NBA and NFL, Dec 22, 2026): 65 and 60 in 100 for numbers lowered by 15 to 22%, against 66 and 61.
+ */
 
 /** PrizePicks sets its normal numbers near 50-50. In those games, starting from that came out as close as starting from the books' prices. */
 const EVEN = 0.5;
@@ -142,6 +152,89 @@ const USABLE: ReadonlySet<Verdict> = new Set<Verdict>(["play", "check", "trio", 
 export function partnerFor<T extends PickCandidate>(judged: Judged<T>[], { player, gameKey }: { player?: string | null; gameKey?: string | null }, need: number): Judged<T> | null {
   const who = player ? normName(player) : null;
   return judged.find((j) => USABLE.has(j.verdict) && countedOf(j.c) >= need && j.c.gameKey !== gameKey && normName(j.c.player) !== who) ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// The ones on PrizePicks' board
+
+/** They come and go within hours, so one the board had longer ago than this isn't counted on. */
+export const DISCOUNT_KEEP_MS = 30 * 60_000;
+const SAME_GAME_MS = 4 * 3600_000;
+
+/**
+ * The discounts on PrizePicks' board, each with what the sportsbooks say about its normal number. `rows`: every
+ * line as priced now, where the normal number is when it's still up. Null when no board that shows discounts was
+ * read lately, which isn't the same as there being none.
+ */
+export function discountsOn({ board, rows, index, opts, now }: { board: FullBoard; rows: CheatRow[]; index: ExtraIndex | null; opts?: PriceOptions; now: number }): Discounts | null {
+  const reads = Object.entries(board).flatMap(([league, b]) => (b.promos && now - Date.parse(b.at) <= DISCOUNT_KEEP_MS ? [{ league, at: b.at, promos: b.promos }] : []));
+  if (reads.length === 0) return null;
+  const list = reads.flatMap(({ at, promos }) => promos.filter((o) => o.sides.includes("over") && Date.parse(o.startsAt) > now).map((o) => seenDiscount(o, at, rows, index, opts)));
+  return { list, leagues: reads.map((r) => r.league).sort(), at: reads.map((r) => r.at).sort()[0]! };
+}
+
+function seenDiscount(o: BoardPromo, seenAt: string, rows: CheatRow[], index: ExtraIndex | null, opts?: PriceOptions): SeenDiscount {
+  const [who, stat, start] = [playerKey(o.player), canonStatKey(o.stat), Date.parse(o.startsAt)];
+  const up = rows.find((r) => r.tier === "standard" && r.league.toUpperCase() === o.league && canonStatKey(r.stat) === stat && playerKey(r.player) === who && Math.abs(Date.parse(r.startsAt ?? "") - start) <= SAME_GAME_MS);
+  const { id, league, player, line, startsAt } = o;
+  const place = {
+    team: up?.team ?? o.team ?? null,
+    opponent: up?.opponent ?? o.opponent ?? null,
+    ...(up?.game ? { game: up.game } : !o.team && o.game ? { game: { id: o.game, teams: o.teams ?? null } } : {}),
+  };
+  const was = (): CheatRow | null =>
+    o.from == null ? null : { section: "board", adjustedPayout: null, league, player, team: null, opponent: null, startsAt, stat: o.stat, line: o.from, tier: "standard", side: "over", fair: null, books: [] };
+  const lone = up ? null : was();
+  const at = up ?? (lone && index ? priceSheetRow(lone, findPrices(index, lone), opts) : lone);
+  const p = at?.fair == null ? null : (at.counted ?? at.fair);
+  return { id, league, player: up?.player ?? player, ...place, stat: o.stat, line, startsAt, normal: at?.line ?? null, over: p == null ? null : at!.side === "over" ? p : 1 - p, books: at?.books ?? [], seenAt };
+}
+
+/** A discount on the board, judged. */
+export interface FoundDiscount<T extends PickCandidate = PickCandidate> {
+  d: SeenDiscount;
+  /** How often More hits. Null when the desk can't say: a stat it hasn't tested, or no normal number to start from. */
+  p: number | null;
+  call: DiscountCall | null;
+  /** The best pick to put next to it, when it's worth using and there is one. */
+  partner: Judged<T> | null;
+  /** The player as the desk's own lines have them, which is where word that they may not play is. */
+  known: T | null;
+}
+
+const RANK: Record<DiscountCall["verdict"], number> = { any: 0, good: 1, trio: 2, no: 3 };
+
+/** Whether a 2-pick with it can make money. */
+export const carriesPair = (call: Pick<DiscountCall, "verdict"> | null): boolean => call?.verdict === "any" || call?.verdict === "good";
+
+/** Whether it can be played as it is: worth using, with a pick to put next to it, and nobody who may sit out. */
+export const canPlay = (f: Pick<FoundDiscount, "call" | "partner" | "known">): boolean => carriesPair(f.call) && f.partner != null && !(f.known && mayNotPlay(f.known));
+
+/** The discounts still to play, the best first. `judged`: every line the desk has, best first (see judgeAll in lib/plain). */
+export function foundDiscounts<T extends PickCandidate>(
+  list: SeenDiscount[],
+  judged: Judged<T>[],
+  { bars, payouts, minEv, now }: { bars: Bars; payouts: PayoutTable; minEv: number; now: number },
+): FoundDiscount<T>[] {
+  return list
+    .filter((d) => Date.parse(d.startsAt) > now && now - Date.parse(d.seenAt) <= DISCOUNT_KEEP_MS)
+    .map((d): FoundDiscount<T> => {
+      const who = normName(d.player);
+      const mine = judged.filter((j) => j.c.league === d.league && normName(j.c.player) === who && Math.abs(Date.parse(j.c.startsAt ?? "") - Date.parse(d.startsAt)) <= SAME_GAME_MS);
+      const known = (mine.find((j) => canonStatKey(j.c.stat) === canonStatKey(d.stat)) ?? mine[0])?.c ?? null;
+      if (d.normal != null && d.line >= d.normal) return { d, p: null, call: { verdict: "no", partner: 1, title: "Skip it: that isn't a discount anymore", why: `PrizePicks' normal number is down to ${d.normal} now.` }, partner: null, known };
+      const p = d.normal == null ? null : discountChance({ ...d, normal: d.normal });
+      const call = p == null ? null : discountCall(p, { bars, payouts, minEv });
+      const partner = call && carriesPair(call) ? partnerFor(judged, { player: d.player, gameKey: known?.gameKey ?? gameKey(d.team, d.opponent, d.startsAt, d.player, d.game) }, call.partner) : null;
+      return { d, p, call, partner, known };
+    })
+    .sort((a, b) => (a.call ? RANK[a.call.verdict] : RANK.no) - (b.call ? RANK[b.call.verdict] : RANK.no) || (b.p ?? 0) - (a.p ?? 0));
+}
+
+/** Opens PrizePicks with the discount filled in, and the pick next to it (see lineupLink). `missing`: that one has to be added by hand. */
+export function discountLink(d: Pick<SeenDiscount, "id" | "line">, partner: PickCandidate | null): { url: string; missing: boolean } {
+  const link = lineupLink<Pick<PickCandidate, "rowId" | "side" | "line">>([{ rowId: `pp_${d.id}`, side: "over", line: d.line }, ...(partner ? [partner] : [])])!;
+  return { url: link.url, missing: link.missing.length > 0 };
 }
 
 /** Tuesday where the reader is: PrizePicks has discounts up all day. */
