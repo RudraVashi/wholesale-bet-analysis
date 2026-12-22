@@ -2,7 +2,7 @@
 
 import { CircleAlert, CircleCheck, Clock3, ExternalLink, Eye, Hand, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { Did, PickWords } from "@/components/simple/pick-row";
+import { Did, PickWords, Standing } from "@/components/simple/pick-row";
 import { AlertsLink, Panel, PricesAsOf } from "@/components/simple/parts";
 import { ChanceMeter } from "@/components/simple/verdict";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -153,6 +153,7 @@ function PickList({ picks, need, className }: { picks: ScoredPick[]; need?: numb
           <div className="min-w-0">
             <div className="text-[16px] font-medium text-[var(--fg)]">{c.player}</div>
             <PickWords pick={c} className="text-[16px] text-[var(--fg-muted)]" />
+            <Standing pick={c} />
             <div className="text-[13px] text-[var(--fg-dim)]">{gameWords(c)}</div>
             <Did pick={c} />
           </div>

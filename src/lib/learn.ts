@@ -5,6 +5,7 @@
  *  - how much of a chance only the cheat sheet gives is real (pricing/trust);
  *  - how much of an early price's lean is still there when the game starts (pricing/trust);
  *  - whether the desk's chances keep coming true, shown on the Track record page.
+ * A fifth is only kept score of: whether it takes too much off a price four or more sportsbooks agree on.
  * The values the desk ships with count as earlier games would, so one odd night moves
  * nothing much. Pure and client-safe; reading and saving live in lib/server/learn.ts.
  */
@@ -12,7 +13,7 @@ import { extraFair, type ExtraPrice, type FinishedProp, type PriceOptions, type 
 import { twoWayOver } from "@/lib/pricing/devig";
 import { fittedSpreads, moveChance, spreadCertainty, spreadFor, type Spread, type SpreadTuning } from "@/lib/pricing/move";
 import { invLogit, logit } from "@/lib/pricing/odds";
-import { fadeAt, fadeShipped, fadeSure, leaning, SHEET_LEAN, type Fades } from "@/lib/pricing/trust";
+import { countedOver, fadeAt, fadeShipped, fadeSure, leaning, SHEET_LEAN, type Fades } from "@/lib/pricing/trust";
 import { basisOf, closingLines, sheetChance, type TrackLine, type TrackObs } from "@/lib/track";
 
 /** The last game day behind the shipped values. Later days teach; days up to it only give tracked lines their close. */
@@ -128,6 +129,75 @@ export interface SpreadLesson {
 }
 
 // ---------------------------------------------------------------------------
+// Is the desk too careful?
+
+/**
+ * Four or more sportsbooks' own chance against the trimmed one the desk counts (countedOver in pricing/trust), at
+ * numbers PrizePicks could hang. Sums by game, since a game's lines rise and fall together.
+ */
+export interface PlainLesson {
+  games: number;
+  /** Numbers looked at. */
+  n: number;
+  /** The log loss of the sportsbooks' own chance less that of the trimmed one: below zero, their own was nearer what happened. */
+  d: number;
+  /** Per game, those two squared and multiplied. */
+  dd: number;
+  dn: number;
+  nn: number;
+}
+
+const NONE: PlainLesson = { games: 0, n: 0, d: 0, dd: 0, dn: 0, nn: 0 };
+const PLAIN_BOOKS = 4;
+/** PrizePicks' number is rarely further than this from the sportsbooks' middle one. */
+const NEAR_MIDDLE = [-1, -0.5, 0, 0.5, 1];
+
+export function plainLesson(props: FinishedProp[]): PlainLesson {
+  const games = new Map<string, { d: number; n: number }>();
+  for (const p of props) {
+    const closes = saneCloses(p);
+    if (closes.length < PLAIN_BOOKS) continue;
+    const middle = closes.map((x) => x.line).sort((a, b) => a - b)[closes.length >> 1]!;
+    const prices = sourced(closes);
+    const spread = spreadFor(p.league, p.stat);
+    const k = p.game ?? `${p.league}|${p.startsAt}`;
+    const g = games.get(k) ?? { d: 0, n: 0 };
+    for (const by of NEAR_MIDDLE) {
+      const line = middle + by;
+      const est = line >= 0.5 && line !== p.score ? extraFair(prices, line, { spread }) : null;
+      if (!est) continue;
+      g.d += logLoss(est.over, p.score > line) - logLoss(countedOver(est.over, est.se), p.score > line);
+      g.n += 1;
+    }
+    if (g.n > 0) games.set(k, g);
+  }
+  const out = { ...NONE, games: games.size };
+  for (const { d, n } of games.values()) {
+    out.n += n;
+    out.d += d;
+    out.dd += d * d;
+    out.dn += d * n;
+    out.nn += n * n;
+  }
+  return out;
+}
+
+const addPlain = (a: PlainLesson, b: PlainLesson): PlainLesson => ({ games: a.games + b.games, n: a.n + b.n, d: a.d + b.d, dd: a.dd + b.dd, dn: a.dn + b.dn, nn: a.nn + b.nn });
+
+/** How far their own chance is ahead, in standard errors. Behind when it's below zero. */
+export function plainAhead(l: PlainLesson): number {
+  if (l.n === 0) return 0;
+  const m = l.d / l.n;
+  const spread = l.dd - 2 * m * l.dn + m * m * l.nn;
+  return spread > 0 ? -l.d / Math.sqrt(spread) : 0;
+}
+
+/** What it takes before the desk stops trimming, set on Dec 22, 2026 before looking at all the games together (they came to 2.7). */
+export const PLAIN_NEEDS = 3;
+/** The games before FIT_THROUGH it was measured on: NBA from January to April 2026, and NBA, NFL and NHL from Dec 2 to 14. */
+const PLAIN_SHIPPED: PlainLesson = { games: 381, n: 132023, d: -10.4119, dd: 16.4324, dn: -4191.95, nn: 52883219 };
+
+// ---------------------------------------------------------------------------
 // One league's game day.
 
 /** Sums over lines: how many, the chances said, and the hits. */
@@ -153,6 +223,8 @@ export interface LearnedDay {
   kept: Check;
   /** Markets where the books took 10% or more: More, at the desk's price. */
   lopsided: Check;
+  /** Missing on days read before Dec 22 2026. */
+  plain?: PlainLesson;
 }
 
 export interface Learned {
@@ -200,6 +272,7 @@ export function lessonsOf(
     fade: { n: 0, lost: 0, most: 0 },
     kept: { n: 0, said: 0, hit: 0 },
     lopsided: { n: 0, said: 0, hit: 0 },
+    plain: plainLesson(props),
   };
   for (const p of props) {
     const shipped = spreadFor(league, p.stat);
@@ -329,6 +402,8 @@ export interface LearnedSummary {
   spreads: { league: string; stat: string; change: number; props: number }[];
   kept: Check;
   lopsided: Check;
+  /** How far four or more sportsbooks' own chance is ahead of the trimmed one (see plainLesson), and over how many games. */
+  plain: { ahead: number; games: number };
 }
 
 export function learnedSummary(learned: Learned): LearnedSummary {
@@ -338,6 +413,7 @@ export function learnedSummary(learned: Learned): LearnedSummary {
   const days = later(learned);
   const t = tuningOf(learned);
   const total = (pick: (d: LearnedDay) => number) => days.reduce((s, d) => s + pick(d), 0);
+  const plain = days.reduce((s, d) => addPlain(s, d.plain ?? NONE), PLAIN_SHIPPED);
   const sum = (pick: (d: LearnedDay) => Check): Check => ({
     n: total((d) => pick(d).n),
     said: total((d) => pick(d).said),
@@ -363,5 +439,6 @@ export function learnedSummary(learned: Learned): LearnedSummary {
       .sort((a, b) => Math.abs(b.change) - Math.abs(a.change)),
     kept: sum((d) => d.kept),
     lopsided: sum((d) => d.lopsided),
+    plain: { ahead: plainAhead(plain), games: plain.games },
   };
 }

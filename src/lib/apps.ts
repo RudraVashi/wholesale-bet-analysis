@@ -17,12 +17,22 @@ import type { GameHint, Side } from "@/lib/types";
 
 export type AppId = "underdog" | "sleeper";
 
-export const APPS: Record<AppId, { name: string; pays: string }> = {
+export const APPS: Record<AppId, { name: string; pays: string; /** What its buttons say. */ press: Record<Side, string> }> = {
   // Its Standard entries, from its help pages (Dec 22, 2026).
-  underdog: { name: "Underdog", pays: "2 picks that both hit pay 3.5 times your money, more or less when a pick shows its own multiplier" },
-  sleeper: { name: "Sleeper", pays: "every pick shows its own multiplier, and an entry pays them multiplied together" },
+  underdog: { name: "Underdog", pays: "2 picks that both hit pay 3.5 times your money, more or less when a pick shows its own multiplier", press: { over: "Higher", under: "Lower" } },
+  sleeper: { name: "Sleeper", pays: "every pick shows its own multiplier, and an entry pays them multiplied together", press: { over: "More", under: "Less" } },
 };
 export const APP_IDS = Object.keys(APPS) as AppId[];
+
+/** Sports with a page of their own in Underdog's Pick'em. */
+const UNDERDOG_PAGES = new Set(["NBA", "NHL", "NFL", "CFB", "CBB", "MLB", "WNBA"]);
+
+/**
+ * Opens an app where its picks are, on a phone that has it. Apple lists every address under /pick-em/ as one of
+ * Underdog's (Dec 22, 2026). It has none that fills picks in, as PrizePicks does, and Sleeper's only open its chats.
+ */
+export const openLink = (app: AppId, league: string): string | null =>
+  app === "underdog" ? `https://app.underdogfantasy.com/pick-em/higher-lower/all/${UNDERDOG_PAGES.has(league) ? league : "home"}` : null;
 
 /** What 2 normal picks pay at Underdog. */
 const UNDERDOG_PAIR = 3.5;

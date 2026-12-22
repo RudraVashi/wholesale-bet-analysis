@@ -1,6 +1,7 @@
 import "server-only";
 import { randomInt } from "node:crypto";
 import { alertsDue, newTopic, TEST_ALERT, type Alert, type AlertInput, type AlertStatus, type SentAlert } from "@/lib/alerts";
+import { APPS } from "@/lib/apps";
 import { readJson, writeJson } from "@/lib/server/cache";
 import { gameDay } from "@/lib/track";
 
@@ -35,13 +36,13 @@ async function readLog(now: number): Promise<Log> {
 }
 
 /** Sends one. What goes wrong is said without the name it was for, which is what keeps it private. */
-async function publish(topic: string, { title, message, url }: Pick<Alert, "title" | "message"> & { url?: string | null }): Promise<void> {
+async function publish(topic: string, { title, message, url, app }: Pick<Alert, "title" | "message" | "app"> & { url?: string | null }): Promise<void> {
   let res: Response;
   try {
     res = await fetch(SERVER, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic, title, message, priority: 4, ...(url ? { click: url, actions: [{ action: "view", label: "Open in PrizePicks", url }] } : {}) }),
+      body: JSON.stringify({ topic, title, message, priority: 4, ...(url ? { click: url, actions: [{ action: "view", label: app ? `Open ${APPS[app].name}` : "Open in PrizePicks", url }] } : {}) }),
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });

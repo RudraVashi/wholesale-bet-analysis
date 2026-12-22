@@ -8,7 +8,7 @@ import {
   inWindow,
   missReason,
   normName,
-  onLikelierSide,
+  sideToShow,
   usableCandidates,
   type MissReason,
   type PickCandidate,
@@ -269,6 +269,42 @@ export function whyVerdict({ c, verdict, reason }: Judged, bars: Bars): string {
   }
 }
 
+/** When it was said: the time, and the day too when that isn't the game's. */
+const saidAt = (at: string, startsAt: string | null) => (dayKey(at) === dayKey(startsAt) ? `at ${timeOfDay(at)}` : `on ${monthDay(at)} at ${timeOfDay(at)}`);
+
+/**
+ * What became of a pick since the desk first showed it, so its side never turns, and its chance never sinks,
+ * without a word. `short` goes next to the pick. Null when there's nothing to say.
+ */
+export function sinceShown(c: PickCandidate): { short: string; why: string } | null {
+  const { shown, mine } = c;
+  if (!shown) return null;
+  const under = countedOf(c) < 0.5;
+  // On one of yours, only what was said of your side matters.
+  const was = mine || (shown.side === c.side && under) ? under && [shown, shown.before].find((s) => s?.side === c.side) : shown.side === c.side ? shown.before : shown;
+  if (!was) return null;
+  const [when, moved, chance] = [saidAt(was.at, c.startsAt), was.line !== c.line, `${inHundred(was.p)} in 100`];
+  if (was.side === c.side) {
+    return {
+      short: `Was ${chance} ${when}${moved ? `, with the number at ${was.line}` : ""}`,
+      why: `It was ${chance} ${when}${moved ? `, when PrizePicks' number was ${was.line}` : ", and the sportsbooks' prices have turned against it since"}. If you've played it, leave it: taking ${pressWord(
+        c.side === "over" ? "under" : "over",
+      )} as well would only cancel it out.`,
+    };
+  }
+  const had = `${pressWord(was.side)}${moved ? ` than ${was.line}` : ""}`;
+  return {
+    short: `Was ${had} ${when}`,
+    why: `The desk had ${had} on this ${when}, at ${chance}. ${moved ? "PrizePicks has changed its number since" : "The sportsbooks' prices have turned since"}. If you played that, don't add this one: the two mostly cancel out.`,
+  };
+}
+
+/** Said next to a pick you're already on. */
+export function mineWords({ mine, side, line }: Pick<PickCandidate, "mine" | "side" | "line">): string | null {
+  if (mine?.side !== side) return null;
+  return `${mine.played ? "You played this" : "On your slip"}${mine.line === line ? "" : ` at ${mine.line}`}`;
+}
+
 /** What each pick of an entry has to hit when they're all alike. */
 const barIn = (e: PayoutEntry, bars: Bars) => (e.picks === 2 ? bars.need : e.entryType === "power" && e.picks === 3 ? bars.trio : e.breakEven);
 
@@ -381,13 +417,13 @@ function numberWords(c: PickCandidate): string {
 // ---------------------------------------------------------------------------
 // The night's picks
 
-/** The likelier side of every line starting in the window, judged. */
+/** Every line starting in the window, judged on the side to show: the likelier one, or the one the desk keeps to (see sideToShow). */
 export function judgeAll<T extends PickCandidate>(candidates: T[], bars: Bars, now: number): Judged<T>[] {
   const best = new Map<string, T>();
   for (const c of candidates) {
     if (!inWindow(c, { now })) continue;
     // The cheat sheet lists one side, and the sportsbooks may like the other.
-    const better = onLikelierSide(c);
+    const better = sideToShow(c);
     const prev = best.get(c.propKey);
     if (!prev || countedOf(better) > countedOf(prev)) best.set(c.propKey, better);
   }

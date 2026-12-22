@@ -8,6 +8,7 @@ import type { AppsSeen } from "@/lib/apps";
 import type { PregameStatus } from "@/lib/pregame";
 import type { Spread } from "@/lib/pricing/move";
 import type { Fades } from "@/lib/pricing/trust";
+import type { Shown } from "@/lib/shown";
 
 export type Side = "over" | "under";
 export type Tier = "standard" | "goblin" | "demon" | "unknown";
@@ -386,6 +387,8 @@ export interface CheatSheetPayload {
   discounts?: Discounts;
   /** What the other pick'em apps have worth playing. Missing when their lines weren't read. */
   apps?: AppsSeen;
+  /** The side of each line the desk has been showing. */
+  shown?: Shown;
 }
 
 export type ExtraSource = "propline" | "sgo" | "oddspapi";

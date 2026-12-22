@@ -1,8 +1,8 @@
-import { APP_IDS, appEntry, APPS, entryWords, type AppEntry, type AppId, type AppPick } from "@/lib/apps";
+import { APP_IDS, appEntry, APPS, entryWords, openLink, type AppEntry, type AppId, type AppPick } from "@/lib/apps";
 import { canPlay, discountLink, foundDiscounts, pairPays, type FoundDiscount } from "@/lib/discount";
 import { gameDay, hourOf, startTime } from "@/lib/format";
 import { countedOf, normName, type PickCandidate, type ScoredPick } from "@/lib/pick";
-import { allHit, atLeast, backOnTen, barsFrom, entryTitle, inHundred, marginFor, often, payWords, plainStat, pressWord, times, tonightCall, worthAt, type Bars, type Call, type CallOptions, type Judged } from "@/lib/plain";
+import { allHit, atLeast, backOnTen, barsFrom, entryTitle, inHundred, marginFor, often, payWords, plainStat, pressWord, sinceShown, times, tonightCall, worthAt, type Bars, type Call, type CallOptions, type Judged } from "@/lib/plain";
 import { justSeen } from "@/lib/pricing/fresh";
 import { lineupLink } from "@/lib/readings";
 import type { SeenDiscount } from "@/lib/types";
@@ -27,7 +27,7 @@ export interface Alert {
   key: string;
   title: string;
   message: string;
-  /** Opens PrizePicks with the picks filled in, as far as they can be. */
+  /** Opens PrizePicks with the picks filled in, as far as they can be, or another app where its picks are. */
   url: string | null;
   /** The players in it. */
   who: string[];
@@ -113,8 +113,8 @@ export function alertsDue({ candidates, judged, discounts, apps, opts, settled, 
 }
 
 const discountKey = (d: Pick<SeenDiscount, "id" | "line">) => `discount|${d.id}|${d.line}`;
-/** "More than 32.5 points + rebounds". */
-const words = (c: Pick<ScoredPick, "side" | "line" | "stat">) => `${pressWord(c.side)} than ${c.line} ${plainStat(c.stat)}`;
+/** "More than 32.5 points + rebounds". `press`: what the app's button says. */
+const words = (c: Pick<ScoredPick, "side" | "line" | "stat">, press = pressWord(c.side)) => `${press} than ${c.line} ${plainStat(c.stat)}`;
 const firstGame = (starts: (string | null)[]) => `First game ${startTime(starts.filter((t) => t != null).sort()[0])}.`;
 /** Said every time: an alert makes a pick look surer than it is. */
 const odds = (p: number) => (p < 0.5 ? ", so it loses more often than it wins" : "");
@@ -149,7 +149,10 @@ export function entryAlert(call: Call, bars: Bars, minEv: number): Alert {
     key: `entry|${picks.map((c) => c.key).sort().join("|")}`,
     title: `Worth playing: a ${entryTitle(entry)}`,
     message: [
-      ...picks.map((c, i) => `${i + 1}. ${c.player}: ${words(c)} (${inHundred(countedOf(c), picks.length > 1 ? undefined : bars.trio)} in 100)`),
+      ...picks.map((c, i) => {
+        const since = sinceShown(c);
+        return `${i + 1}. ${c.player}: ${words(c)} (${inHundred(countedOf(c), picks.length > 1 ? undefined : bars.trio)} in 100)${since ? `. ${since.short}` : ""}`;
+      }),
       `${allHit(picks.length)} ${often(result!.pAll)}${odds(result!.pAll)}. ${power ? "" : `${payWords(entry)} `}Played over and over, ${onAverage(result!.expectedReturn)}.`,
       `${firstGame(picks.map((c) => c.startsAt))} Skip it if the app shows another number${power ? ` or pays less than ${least}` : " or pays less than that"}.`,
     ].join("\n"),
@@ -161,16 +164,18 @@ export function entryAlert(call: Call, bars: Bars, minEv: number): Alert {
 export function appAlert(entry: AppEntry, minEv: number): Alert {
   const { app, picks } = entry;
   const [comes, skip] = entryWords(entry, minEv);
+  const url = openLink(app, picks[0].league);
   return {
     kind: "entry",
     key: `${app}|${picks.map((p) => p.key).sort().join("|")}`,
     title: `Worth playing on ${APPS[app].name}: 2 picks`,
     message: [
-      ...picks.map((p, i) => `${i + 1}. ${p.player}: ${words(p)} (${inHundred(p.chance)} in 100)`),
+      ...picks.map((p, i) => `${i + 1}. ${p.player}: ${words(p, APPS[app].press[p.side])} (${inHundred(p.chance)} in 100)`),
       comes,
       `${firstGame(picks.map((p) => p.startsAt))} ${skip}`,
+      ...(url ? [`Tap to open ${APPS[app].name}, then search for each player.`] : []),
     ].join("\n"),
-    url: null,
+    url,
     who: picks.map((p) => normName(p.player)),
     app,
   };

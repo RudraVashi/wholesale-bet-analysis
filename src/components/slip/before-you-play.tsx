@@ -106,6 +106,13 @@ export function BeforeYouPlay({
         </ul>
       ) : null}
 
+      {ready && check.moving ? (
+        <p className="border-t border-[var(--grid)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--fg-muted)]">
+          Already played it? Then there&apos;s nothing to fix: numbers and prices move both ways after you&apos;re in, and PrizePicks keeps the number you took.{" "}
+          {plain ? "Save it with \u201cI played this\u201d" : "Log it to the ledger"}, and the desk only watches for injuries from then on.
+        </p>
+      ) : null}
+
       {ready && (check.ifOut || check.unknowns.length) ? (
         <div className="space-y-1 border-t border-[var(--grid)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--fg-muted)]">
           {check.ifOut ? (

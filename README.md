@@ -388,6 +388,10 @@ playing. **Settings → Apps you use** leaves one out, from the page and the ale
 - **Don't expect many.** At midday on Dec 22, 2026, one of 1,791 lines was good enough. Their numbers follow the
   sportsbooks closely, and where one looks easy they pay less for it. The desk keeps score of each app apart.
 
+- **Getting them in.** Neither app has a link that fills picks in, as PrizePicks does. A button copies each player's
+  name to paste in the app's search, and Underdog opens where its picks are, from the page and from an alert.
+- **Never against yourself.** The other side of a pick on your slip, or in an entry you saved, is left out.
+
 Whether an app is open to you depends on where you live, and changes. The desk doesn't know, so check there.
 
 ## Tennis
@@ -402,6 +406,14 @@ yours to mark. There's no injury report, so look a player up before you play one
 **Don't expect many good picks from it.** On 838 matches of autumn 2026 (the US Open, Beijing, Shanghai, Wuhan and
 Paris) PrizePicks' number was the sportsbooks' own on 1,200 of 1,201 lines, and two books called a line good 3
 times. The likelier side hit 53 in 100, and a good pick needs 56.
+
+## A pick keeps its side
+
+Sportsbooks' prices cross 50-50 all day and PrizePicks moves its numbers, so the likelier side of a line can turn
+around after you've played it. Following it gains nothing: of 290 lines that crossed in December 2026 the first side
+won 138 and the last one 152. So the desk remembers which side of a player's stat it has shown at 52 in 100 or more
+(`src/lib/shown.ts`), and keeps to it until the other side is good enough to play. When a pick has sunk or turned, it
+says what it was and when. One on your slip, or in an entry you saved, is marked and always shown on your side.
 
 ## Recent games
 
@@ -648,6 +660,10 @@ books or more liked at their own closing numbers said 58.8 and hit 58.7 (3,317 o
 before the start of 69 games this December, the likelier side said 51.4 and hit 51.3 with four or more (4,002 lines), and
 said 52.3 and hit 45.5 with fewer (191). Of the first kind 2 were still good: PrizePicks catches up before the start,
 so a good pick lasts minutes, and most lines are rightly a skip.
+
+To be careful the desk counts a little less than four books say. Over 487 games that was about a point too careful on
+good-looking numbers, but by 2.7 standard errors where 3 was asked for beforehand. So it stays, and each night's games
+are added to the count (`plainLesson` in `src/lib/learn.ts`, shown on Track record).
 
 ## Scripts
 

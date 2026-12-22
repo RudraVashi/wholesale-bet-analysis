@@ -10,15 +10,32 @@ import { candidateSlipLeg } from "@/lib/client/candidates";
 import { MAX_LEGS, type useSlip } from "@/lib/client/desk";
 import { countedOf, type PickCandidate } from "@/lib/pick";
 import { monthDay, timeOfDay, unbroken } from "@/lib/format";
-import { didWords, gameWords, inEntryWords, isGood, oneWayWords, plainStat, pressWord, pricedBy, recentWords, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
+import { didWords, gameWords, inEntryWords, isGood, mineWords, oneWayWords, plainStat, pressWord, pricedBy, recentWords, sinceShown, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
 import type { PayoutEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** "Less than 11.5 points", with the button to press in the app standing out. */
-export function PickWords({ pick, className }: { pick: PickLike; className?: string }) {
+/** "Less than 11.5 points", with the button to press in the app standing out. `press`: what it says, in an app where that's something else. */
+export function PickWords({ pick, press = pressWord(pick.side), className }: { pick: PickLike; press?: string; className?: string }) {
   return (
     <span className={className}>
-      <span className="font-semibold text-[var(--fg)]">{pressWord(pick.side)}</span> than {pick.line} {plainStat(pick.stat)}
+      <span className="font-semibold text-[var(--fg)]">{press}</span> than {pick.line} {plainStat(pick.stat)}
+    </span>
+  );
+}
+
+/** Where a pick stands with you: it's yours already, or it isn't what the desk said before. Nothing for most. */
+export function Standing({ pick, className }: { pick: PickCandidate; className?: string }) {
+  const mine = mineWords(pick);
+  const since = sinceShown(pick);
+  if (!mine && !since) return null;
+  return (
+    <span className={cn("flex flex-wrap items-center gap-x-2 text-[13px] leading-snug text-[var(--fg-muted)]", className)}>
+      {mine ? (
+        <span className="inline-flex items-center gap-1 font-medium text-[var(--fg)]">
+          <Check size={13} className="shrink-0 text-[var(--accent)]" aria-hidden /> {mine}
+        </span>
+      ) : null}
+      {since?.short}
     </span>
   );
 }
@@ -92,6 +109,7 @@ export function PickRow({
             <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/pick:rotate-180" aria-hidden />
           </span>
           <span className="col-span-2 space-y-0.5 sm:col-span-1 sm:col-start-1 sm:row-start-2">
+            <Standing pick={c} />
             {where ? <span className="block text-[13px] leading-snug text-[var(--fg-dim)]">{unbroken(gameWords(c))}</span> : null}
             <Did pick={c} className="block" />
           </span>
@@ -157,9 +175,11 @@ function PickDetail({ judged, bars, slip, inEntry }: { judged: Judged; bars: Bar
   if (verdict !== "started") facts.push(["Priced by", pricedBy(c)]);
   if (verdict !== "started" && c.lineAsOf) facts.push(["PrizePicks", `Had this number at ${timeOfDay(c.lineAsOf)}`]);
   const notes = [oneWayWords(c), tieWords(c)].filter((n) => n != null);
+  const since = verdict === "started" ? null : sinceShown(c);
   return (
     <div className="space-y-3.5 px-4 pb-4 pt-0.5 text-[15px] leading-relaxed">
       <p className="max-w-[62ch] text-[var(--fg)]">{(inEntry && inEntryWords(judged, inEntry, bars)?.why) ?? whyVerdict(judged, bars)}</p>
+      {since ? <p className="max-w-[62ch] text-[var(--fg-muted)]">{since.why}</p> : null}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 text-[14px]">
         {facts.map(([k, v]) => (
           <div key={k} className="contents">

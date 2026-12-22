@@ -12,25 +12,29 @@ import { againDue, rereadGames } from "@/lib/server/extra-books";
 import { noteReadings, readReadings, readWorths, saveWorths } from "@/lib/server/readings";
 import { getPayouts } from "@/lib/server/reference";
 import { savedBoard, savedLeagues, withBooks } from "@/lib/server/saved-board";
+import { saveShown, syncedPicks } from "@/lib/server/shown";
 import { syncedSettings } from "@/lib/server/sync-store";
+import { withSides } from "@/lib/shown";
 import type { CheatSheetPayload } from "@/lib/types";
 
-/** Every line the desk has saved, judged as the pages judge it. Spends nothing. */
+/** Every line the desk has saved, judged as the pages judge it, and which sides that puts in front of you noted. Spends nothing. */
 async function judgeLines(now: number, cheat?: CheatSheetPayload) {
-  const [{ sheets, discounts, apps }, leagues, settings, payouts, health] = await Promise.all([
+  const [{ sheets, discounts, apps, shown }, leagues, settings, payouts, health, yours] = await Promise.all([
     cheat ?? getCheatSheets(),
     savedLeagues(),
     syncedSettings(),
     getPayouts(),
     getAvailability(false),
+    syncedPicks(),
   ]);
   const boards = await Promise.all(leagues.map(async (l) => withBooks(await savedBoard(l.league))));
   const all = gatherLines({ sheets, boards, settings, payouts, now }).candidates;
   const know = availabilityFinder(health.reports);
-  const candidates = withAvailability(all, know);
+  const candidates = withAvailability(withSides(all, shown, yours), know);
   const { minEdge, minEv } = settings;
   const bars = barsFrom(payouts, minEdge, minEv);
   const judged = judgeAll(candidates, bars, now);
+  await saveShown(judged, now);
   return {
     boards,
     candidates,
@@ -63,7 +67,7 @@ export async function judgeFresh(): Promise<Judgement> {
   return (await rereadGames(repricePlan(found.judged, now))) ? judgeSaved(Date.now()) : found;
 }
 
-/** Whether a page about to show these lines should get newer prices for some of them. Reads only what's saved. */
+/** Whether a page about to show these lines should get newer prices for some of them. Reads nothing new. */
 export async function pricesDue(cheat: CheatSheetPayload): Promise<boolean> {
   const now = Date.now();
   return againDue(repricePlan((await judgeLines(now, cheat)).judged, now), now);

@@ -81,8 +81,8 @@ async function run(now: number): Promise<boolean> {
       const key = learnedKey(league, d.day);
       const lines = Object.values(d.lines).filter((l) => l.league === league);
       if ((saved.empty?.[key] ?? 0) >= MAX_EMPTY || lines.length === 0) continue;
-      // A day learned before the desk graded its own lines is gone over again while its games are on file: that's free.
-      if (saved.days[key] && (saved.days[key].fade || !(await finishedProps(league, d.day)))) continue;
+      // A day learned before the desk took all of today's lessons is gone over again while its games are on file: that's free.
+      if (saved.days[key] && ((saved.days[key].fade && saved.days[key].plain) || !(await finishedProps(league, d.day)))) continue;
       const games = new Set(lines.map((l) => [l.team, l.opponent].sort().join("@") + l.startsAt)).size;
       const got = await readFinishedDay(league, d.day, Math.max(games, 8));
       // Out of room, or the source is down: the rest waits too.

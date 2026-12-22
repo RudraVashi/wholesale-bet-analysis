@@ -152,6 +152,9 @@ const ORDER: CheckLevel[] = ["stop", "look", "unknown"];
 
 export type FindingKind = "started" | "sits" | "moved" | "gone" | "fell" | "unpriced" | "old_prices" | "new_number" | "old_line" | "unconfirmed" | "old_report" | "no_report";
 
+/** Findings that stop mattering once the entry is in. */
+const MOVES: ReadonlySet<FindingKind> = new Set<FindingKind>(["moved", "gone", "fell", "new_number", "old_line"]);
+
 export interface Finding {
   kind: FindingKind;
   level: CheckLevel;
@@ -280,6 +283,8 @@ export interface SlipCheck {
   headline: string;
   /** Picks to fix or look at, most serious first. */
   flagged: LegCheck[];
+  /** Something here only matters while the entry isn't in: a number or a price that moved. */
+  moving: boolean;
   /** What couldn't be checked, a line each. */
   unknowns: string[];
   /** What the entry pays if a player in doubt sits. */
@@ -300,6 +305,7 @@ export function checkSlip(checks: LegCheck[], opts: { stage: Stage; entry: strin
     level: flagged[0]?.level ?? (unsure.length ? "unknown" : null),
     headline: headlineOf(flagged, unsure.length, opts.stage),
     flagged,
+    moving: opts.stage === "before" && flagged.some((c) => c.findings.some((f) => MOVES.has(f.kind))),
     unknowns: unknownsOf(checks),
     ifOut: ifTheySit(
       opts.entry,

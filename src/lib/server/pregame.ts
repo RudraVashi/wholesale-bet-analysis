@@ -65,7 +65,9 @@ import { propLineEvery, type PropLineAsk } from "@/lib/server/propline";
 import { noteReadings, readAgain } from "@/lib/server/readings";
 import { getCoverage } from "@/lib/server/reference";
 import { savedRows } from "@/lib/server/saved-board";
+import { syncedPicks } from "@/lib/server/shown";
 import { syncedSettings } from "@/lib/server/sync-store";
+import { against } from "@/lib/shown";
 import { canonStatKey } from "@/lib/research";
 import { TENNIS } from "@/lib/tennis";
 import { gameDay } from "@/lib/track";
@@ -386,7 +388,8 @@ async function look(every: number): Promise<void> {
   night.lookedAt = iso(now);
   night.checked = Math.max(night.checked, call.judged);
   await save(nights);
-  await sendAlerts({ candidates, judged, discounts: found.discounts.map((f) => f.d), apps: found.apps, opts, settled, now });
+  const yours = await syncedPicks();
+  await sendAlerts({ candidates, judged, discounts: found.discounts.map((f) => f.d), apps: found.apps.filter((p) => !against(p, yours)), opts, settled, now });
 }
 
 /** Notes where the sportsbooks closed on the last week's picks, from the finished games the nightly lesson read. */

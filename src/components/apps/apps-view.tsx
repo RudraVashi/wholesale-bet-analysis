@@ -1,18 +1,20 @@
 "use client";
 
-import { CircleCheck, Clock3, Smartphone } from "lucide-react";
+import { CircleCheck, Clock3, ExternalLink, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { AlertsLink, Checking, Heading, Panel } from "@/components/simple/parts";
 import { PickWords } from "@/components/simple/pick-row";
 import { ChanceMeter } from "@/components/simple/verdict";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { CopyButton } from "@/components/ui/copy-button";
 import { PageHead } from "@/components/ui/page-head";
-import { appNeeds, APPS, appsRecord, appsTitle, checkedWords, entryWords, NORMAL_UNDERDOG, type AppNow, type AppPick } from "@/lib/apps";
+import { appNeeds, APPS, appsRecord, appsTitle, checkedWords, entryWords, NORMAL_UNDERDOG, openLink, type AppId, type AppNow, type AppPick } from "@/lib/apps";
 import { useApps } from "@/lib/client/apps";
 import { useDeskLines } from "@/lib/client/desk-lines";
 import { pct, pts, startTime, timeOfDay, unbroken } from "@/lib/format";
 import { matchup } from "@/lib/pick";
-import { gameWords, needInHundred, pressWord, times } from "@/lib/plain";
+import { gameWords, needInHundred, times } from "@/lib/plain";
 
 type Desk = ReturnType<typeof useDeskLines>;
 
@@ -66,12 +68,13 @@ export function SimpleApps() {
         {found.map((a) => (
           <section key={a.app} aria-label={APPS[a.app].name} className="space-y-3">
             <Heading note={seenAt(a)}>{APPS[a.app].name}</Heading>
+            <HowToEnter app={a.app} league={(a.entry?.picks[0] ?? a.good[0]!).league} />
             {a.entry ? (
               <Panel className="overflow-hidden">
                 <h3 className="px-4 pb-1 pt-4 text-[16px] font-semibold text-[var(--fg)]">Play these two together</h3>
                 <ul>
                   {a.entry.picks.map((p) => (
-                    <Row key={p.key} p={p} minEv={minEv} />
+                    <Row key={p.key} p={p} minEv={minEv} copy />
                   ))}
                 </ul>
                 <div className="space-y-1.5 border-t border-[var(--grid)] px-4 py-3.5 text-[15px] leading-relaxed">
@@ -88,7 +91,7 @@ export function SimpleApps() {
                 <h3 className="px-4 pb-1 pt-4 text-[16px] font-semibold text-[var(--fg)]">{a.entry ? "Also good" : a.good.length > 1 ? "Good, but all from one game" : "Good, but nothing to put with it yet"}</h3>
                 <ul>
                   {a.good.map((p) => (
-                    <Row key={p.key} p={p} minEv={minEv} />
+                    <Row key={p.key} p={p} minEv={minEv} copy />
                   ))}
                 </ul>
               </Panel>
@@ -157,14 +160,42 @@ function Record({ desk, apps }: { desk: Desk; apps: AppNow[] }) {
   ) : null;
 }
 
-function Row({ p, minEv, named }: { p: AppPick; minEv: number; /** Say which app it's at. */ named?: boolean }) {
+/** Opens an app where its picks are. Nothing for one without an address that does. */
+function OpenApp({ app, league, className, size }: { app: AppId; league: string; className: string; size: number }) {
+  const link = openLink(app, league);
+  return link ? (
+    <a href={link} target="_blank" rel="noreferrer" className={className}>
+      <ExternalLink size={size} aria-hidden /> Open {APPS[app].name}
+    </a>
+  ) : null;
+}
+
+/** Getting the picks into the app: it can be opened from here, but they have to be looked up there. */
+function HowToEnter({ app, league }: { app: AppId; league: string }) {
+  const { name } = APPS[app];
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+      <p className="max-w-[62ch] flex-1 basis-[260px] text-[14px] leading-relaxed text-[var(--fg-muted)]">
+        {name} has no link that fills picks in for you, the way PrizePicks does. Copy a name below, {openLink(app, league) ? "open the app" : `open ${name}`} and paste it in the search there.
+      </p>
+      <OpenApp app={app} league={league} className={buttonVariants({ variant: "secondary", className: "h-10" })} size={16} />
+    </div>
+  );
+}
+
+function Row({ p, minEv, named, copy }: { p: AppPick; minEv: number; /** Say which app it's at. */ named?: boolean; /** With a button that copies the name. */ copy?: boolean }) {
   /** The multiplier next to it in the app: every pick at Sleeper has one, some at Underdog. */
   const shows = p.app === "sleeper" ? p.share : p.times;
   return (
     <li className="grid items-center gap-x-5 gap-y-1.5 border-t border-[var(--grid)] px-4 py-3.5 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_minmax(150px,230px)]">
       <div className="min-w-0">
-        <div className="text-[16px] font-medium leading-snug text-[var(--fg)]">{p.player}</div>
-        <PickWords pick={p} className="block text-[15px] leading-snug text-[var(--fg-muted)]" />
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[16px] font-medium leading-snug text-[var(--fg)]">{p.player}</div>
+            <PickWords pick={p} press={APPS[p.app].press[p.side]} className="block text-[15px] leading-snug text-[var(--fg-muted)]" />
+          </div>
+          {copy ? <CopyButton text={p.player} label="Copy name" what={`Copy ${p.player}`} className="shrink-0 px-3 text-[14px]" /> : null}
+        </div>
         <div className="mt-0.5 text-[13px] leading-snug text-[var(--fg-dim)]">
           {named ? `${APPS[p.app].name}${shows ? ` at ${times(shows)}` : ""}. ` : ""}
           {unbroken(gameWords(p))}
@@ -199,7 +230,10 @@ export function AppsView() {
           {apps.length ? <p className="max-w-[80ch] text-[14px] text-[var(--fg-muted)]">{looked ? `Checked ${looked}.` : unseen(desk)}</p> : null}
           {found.map((a) => (
             <Card key={a.app}>
-              <h2 className="border-b border-[var(--grid)] px-4 py-3 text-[16px] font-semibold text-[var(--fg)]">{APPS[a.app].name}</h2>
+              <div className="flex items-center justify-between gap-3 border-b border-[var(--grid)] px-4 py-3">
+                <h2 className="text-[16px] font-semibold text-[var(--fg)]">{APPS[a.app].name}</h2>
+                <OpenApp app={a.app} league={(a.entry?.picks[0] ?? a.good[0]!).league} className="link inline-flex items-center gap-1.5 text-[13px]" size={13} />
+              </div>
               <div className="overflow-x-auto">
                 <Table picks={[...(a.entry?.picks ?? []), ...a.good]} together={a.entry ? 2 : 0} minEv={minEv} />
               </div>
@@ -245,7 +279,7 @@ function Table({ picks, together, minEv, named }: { picks: AppPick[]; together: 
               <td className="px-4 py-2.5">
                 <span className="font-medium text-[var(--fg)]">{p.player}</span>{" "}
                 <span className="num text-[var(--fg-muted)]">
-                  {pressWord(p.side)} {p.line} {p.stat}
+                  {APPS[p.app].press[p.side]} {p.line} {p.stat}
                 </span>
                 {i < together ? <span className="ml-2 text-[12px] text-[var(--accent)]">In the 2-pick</span> : null}
                 {named ? <span className="ml-2 text-[12px] text-[var(--fg-dim)]">{APPS[p.app].name}</span> : null}

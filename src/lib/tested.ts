@@ -12,6 +12,10 @@ export interface Tested {
 }
 
 export const TESTED: Tested[] = [
+  { idea: "Stop trimming the chance when four or more sportsbooks agree", found: "To be careful the desk counts a little less than they say. Their own chance was nearer what happened in all three sets of games, about a point on good-looking numbers. That came to 2.7 where 3 was asked for beforehand, so it waits, and the desk adds each night's games to the count.", kept: false, on: "Dec 22, 2026: 487 games, 3 sports" },
+  { idea: "Only count a number three sportsbooks hang themselves", found: "It would leave out 4 in 5 good-looking numbers, and those were no worse: priced from the numbers around them they said 58.9 and hit 60.1. Numbers three or more did hang said 58.4 and hit 58.8.", kept: false, on: "Dec 22, 2026: 317 games, 3 sports" },
+  { idea: "Be more careful with whole numbers", found: "No need. They said 54.3 and hit 54.9, and half numbers 55.4 and 56.0.", kept: false, on: "Dec 22, 2026: 317 games, 3 sports" },
+  { idea: "Go by the middle sportsbook instead of an average", found: "The two are half a point apart and did equally well.", kept: false, on: "Dec 22, 2026: 317 games, 3 sports" },
   { idea: "Check the discount sums against what sportsbooks charge for the lowered number", found: "They agreed within a point. Numbers lowered by 15 to 22% came to 65 in 100 in the NBA and 60 in the NFL, and the sportsbooks' own prices for them said 66 and 61.", kept: true, on: "Dec 22, 2026: one day's NBA and NFL prices" },
   { idea: "Look for picks on Underdog and Sleeper", found: "Their numbers sit about where the sportsbooks' do: of 1,791 lines at midday 1 was good enough. Where a pick looks easy they pay less for it. Kept, because it's free and the desk keeps score.", kept: true, on: "Dec 22, 2026: one midday, 3 sports" },
   { idea: "Take a betting exchange's price at face value", found: "Two exchanges with wide gaps between buying and selling made 49 Underdog lines look good that weren't. The desk now uses the middle of the gap, and nothing when it's wider than 10 points.", kept: false, on: "Dec 22, 2026: one day's NFL lines" },

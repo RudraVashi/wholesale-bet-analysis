@@ -7,6 +7,7 @@ import { BehindBadge } from "@/components/board/behind-badge";
 import { PastBadge, TopMark } from "@/components/good/marks";
 import { Discounts } from "@/components/research/discounts";
 import { PricesAsOf } from "@/components/simple/parts";
+import { Standing } from "@/components/simple/pick-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -204,6 +205,7 @@ function GoodTable({ rows, bars, now, slip, inEntry }: { rows: GoodPick[]; bars:
                   ) : null}
                   {behind ? <BehindBadge b={behind} line={c.line} lineAsOf={c.lineAsOf} pricesAsOf={c.pricesAsOf} now={now} className="max-sm:whitespace-normal" /> : null}
                 </Pick>
+                <Standing pick={c} className="text-[12px]" />
                 <div className="text-[12px] text-[var(--fg-dim)]">
                   {where(c)}
                   {c.lineAsOf ? <span className="md:hidden"> · number seen {unbroken(timeOfDay(c.lineAsOf))}</span> : null}

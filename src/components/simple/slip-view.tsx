@@ -268,10 +268,11 @@ function Answer({
         </dl>
       ) : null}
 
-      {judged && call.verdict !== "fix" ? (
+      {judged ? (
         <PlayedIt
           suggested={stake}
           eager={call.verdict === "play"}
+          already={call.verdict === "fix"}
           title={entryTitle(entry.entry)}
           onLog={(amount) => {
             if (desk.logEntry(entry, amount, asShown)) onLogged(amount);
@@ -342,7 +343,20 @@ function EntryChoice({ desk }: { desk: SlipDesk }) {
 }
 
 /** Saving what was played, so the desk can keep score. Out of the way when it isn't worth playing. */
-function PlayedIt({ suggested, eager, title, onLog }: { suggested: number; eager: boolean; title: string; onLog: (amount: number) => void }) {
+function PlayedIt({
+  suggested,
+  eager,
+  already,
+  title,
+  onLog,
+}: {
+  suggested: number;
+  eager: boolean;
+  /** Something on it has changed, which only matters if it isn't in yet. */
+  already: boolean;
+  title: string;
+  onLog: (amount: number) => void;
+}) {
   const id = useId();
   const [typed, setTyped] = useState<string | null>(null);
   const raw = typed ?? (suggested >= 1 ? String(suggested) : "");
@@ -351,7 +365,7 @@ function PlayedIt({ suggested, eager, title, onLog }: { suggested: number; eager
     <details className="group/played mt-5 border-t border-[var(--grid)] pt-4" open={eager}>
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[15px] text-[var(--fg-muted)] hover:text-[var(--fg)] [&::-webkit-details-marker]:hidden">
         <ChevronRight size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/played:rotate-90" aria-hidden />
-        {eager ? "Played it? Save it here" : "Played it anyway? Save it here"}
+        {eager ? "Played it? Save it here" : already ? "Already played it? Save it here" : "Played it anyway? Save it here"}
       </summary>
       <form
         className="mt-3 flex flex-wrap items-center gap-2.5"

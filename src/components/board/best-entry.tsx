@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BehindBadge } from "@/components/board/behind-badge";
+import { Standing } from "@/components/simple/pick-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { chip } from "@/components/ui/chip";
@@ -217,6 +218,7 @@ export function BestEntry({
                           {behind ? (
                             <BehindBadge b={behind} line={c.line} lineAsOf={c.lineAsOf} pricesAsOf={c.pricesAsOf} now={now} className="ml-1" />
                           ) : null}
+                          <Standing pick={c} className="text-[12px]" />
                           <div className="text-[12px] text-[var(--fg-dim)]">
                             {c.league} · {matchup(c)} · {unbroken(startTime(c.startsAt))}
                             {c.lineAsOf ? (

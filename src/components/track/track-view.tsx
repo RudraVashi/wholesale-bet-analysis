@@ -13,7 +13,7 @@ import { ResultBadge } from "@/components/ui/result-badge";
 import { Select } from "@/components/ui/select";
 import { Term } from "@/components/ui/term";
 import { pct, stamp, startTime, timeOfDay } from "@/lib/format";
-import type { LearnedSummary } from "@/lib/learn";
+import { PLAIN_NEEDS, type LearnedSummary } from "@/lib/learn";
 import { statName } from "@/lib/pricing/move";
 import {
   basisOf,
@@ -414,6 +414,12 @@ function LearnedCard({ l }: { l: LearnedSummary }) {
           ) : (
             "still at the starting values."
           )}
+        </li>
+        <li>
+          <span className="text-[var(--fg)]">Four or more sportsbooks:</span> the desk counts a little less than they say, to be careful. Over{" "}
+          <span className="num">{l.plain.games.toLocaleString()}</span> games their own chance has {l.plain.ahead >= 0 ? "been nearer" : "not been nearer"} what happened, by{" "}
+          <span className="num text-[var(--fg)]">{Math.abs(l.plain.ahead).toFixed(1)}</span> standard errors. {l.plain.ahead >= PLAIN_NEEDS ? "That's past the" : "At"}{" "}
+          <span className="num">{PLAIN_NEEDS}</span> {l.plain.ahead >= PLAIN_NEEDS ? "asked for, so it's time to stop taking that off." : "it's time to stop taking that off."}
         </li>
         <li>
           <span className="text-[var(--fg)]">Lines only the cheat sheet prices:</span> the desk counts{" "}

@@ -142,14 +142,25 @@ describe("alerts on the phone", () => {
     assert.equal(
       a!.message,
       [
-        "1. Fay: Less than 7.5 rebounds (57 in 100)",
-        "2. Gus: Less than 7.5 rebounds (56 in 100)",
+        "1. Fay: Lower than 7.5 rebounds (57 in 100)",
+        "2. Gus: Lower than 7.5 rebounds (56 in 100)",
         "Both hit about 32 times in 100, so it loses more often than it wins. At about 3.5×, every $10 gets back about $11.17 on average.",
         "First game Tue 6:10 PM. Skip it if the app shows another number or pays less than 3.3×.",
+        "Tap to open Underdog, then search for each player.",
       ].join("\n"),
     );
-    assert.equal(a!.url, null);
+    assert.equal(a!.url, "https://app.underdogfantasy.com/pick-em/higher-lower/all/NBA");
     assert.equal(a!.app, "underdog");
+    // Sleeper has no such address, and its buttons say More and Less.
+    const [s] = due([], { apps: [elsewhere("Fay", 0.57, { app: "sleeper", share: 1.9 }), elsewhere("Gus", 0.56, { app: "sleeper", share: 1.9 })] });
+    assert.equal(s!.url, null);
+    assert.match(s!.message, /^1\. Fay: Less than 7\.5 rebounds[^]*pays less than \d\.\d×\.$/);
+  });
+
+  it("says so when a pick was the other side before", () => {
+    const was = { side: "under" as const, p: 0.54, at: "2026-12-22T18:00:00.000Z", line: 20.5 };
+    const [a] = due([cand("Ann", 0.61, { shown: was }), cand("Bob", 0.6)]);
+    assert.match(a!.message, /^1\. Ann: More than 20\.5 points \(61 in 100\)\. Was Less at 12:00 PM\n2\. Bob: More than 20\.5 points \(60 in 100\)\n/);
   });
 
   it("keeps the other apps to today's games, numbers just seen, new players and a few a day", () => {

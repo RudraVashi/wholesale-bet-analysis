@@ -24,6 +24,24 @@ export { normName };
 export type PickSource = "board" | "cheatsheet";
 export type PickConfidence = "high" | "medium" | "low";
 
+/** A side of a player's stat the desk has shown (see lib/shown), with the best it said of it. */
+export interface SideShown {
+  side: Side;
+  /** The best chance counted for it, when, and PrizePicks' number then. */
+  p: number;
+  at: string;
+  line: number;
+}
+
+/** A side you're on. */
+export interface SideTaken {
+  side: Side;
+  /** The number you have it at. */
+  line: number;
+  /** Saved as played, not only on your slip. */
+  played: boolean;
+}
+
 export interface PickCandidate {
   key: string;
   propKey: string;
@@ -80,6 +98,10 @@ export interface PickCandidate {
   injury?: InjuryNote | null;
   /** A goalie's stats: who ESPN has in goal for the team, when it says. */
   goalie?: GoalieCheck | null;
+  /** The side the desk has been showing, and the other one when it showed that before. */
+  shown?: SideShown & { before?: SideShown };
+  /** The side you have on your slip, or in an entry you saved. */
+  mine?: SideTaken;
 }
 
 export type PriceBasis = "books" | "sheet";
@@ -106,8 +128,24 @@ export function otherSide(c: PickCandidate): PickCandidate {
 /** The chance a line is chosen and judged by: its counted chance, or the market's where there's none. */
 export const countedOf = (c: { fair: number; counted?: number | null }): number => c.counted ?? c.fair;
 
-/** A line on its likelier side, unless PrizePicks only offers the other one. */
-export const onLikelierSide = <T extends PickCandidate>(c: T): T => (countedOf(c) < 0.5 && !c.oneWay ? (otherSide(c) as T) : c);
+/**
+ * The side of a line to keep to, if there is one. Prices cross 50-50 all day, and the side a line ends on is no
+ * better than the one it left: of 290 that crossed (Dec 2026), it won 152. So the desk doesn't turn around on a
+ * pick it has shown until the other side is good enough to play, and never on one of yours.
+ */
+function keptSide(c: PickCandidate): Side | null {
+  if (c.oneWay) return null;
+  if (c.mine) return c.mine.side;
+  if (!c.shown) return null;
+  const p = countedOf(c);
+  return (c.side === c.shown.side ? 1 - p : p) >= WORTH ? null : c.shown.side;
+}
+
+/** A line on the side to show: the one to keep to, else the likelier one, unless PrizePicks only offers the other. */
+export function sideToShow<T extends PickCandidate>(c: T): T {
+  const keep = keptSide(c);
+  return (keep ? c.side !== keep : countedOf(c) < 0.5 && !c.oneWay) ? (otherSide(c) as T) : c;
+}
 
 export function propKey(player: string, stat: string, line: number): string {
   return `${normName(player)}|${normName(stat)}|${line}`;
@@ -451,12 +489,15 @@ export function missReason(c: PickCandidate, opts: Omit<PickOptions, "pairMultip
   return null;
 }
 
-/** The cheat sheet lists one side of a line. When the other is likelier, that's the one to go by. */
+/** The cheat sheet lists one side of a line. When the other is the one to show, that's the one to go by. */
 export function likelierSides(candidates: PickCandidate[]): PickCandidate[] {
   const listed = new Set(candidates.map((c) => c.key));
-  return candidates.map((c) => {
-    const better = onLikelierSide(c);
-    return listed.has(better.key) ? c : better;
+  return candidates.flatMap((c) => {
+    const to = sideToShow(c);
+    if (!listed.has(to.key)) return [to];
+    // With both listed each stands for itself, except the one the desk doesn't turn to.
+    const keep = keptSide(c);
+    return keep && c.side !== keep ? [] : [c];
   });
 }
 

@@ -10,6 +10,7 @@ import { allFeeds, extraBooksHealth, extraIndex, readFullBoard, wantedLeagues } 
 import { priceOptions } from "@/lib/server/learn";
 import { PrizePicksApiError, TASK, ppGet } from "@/lib/server/prizepicks-api";
 import { readReadings, readWorths } from "@/lib/server/readings";
+import { readShown } from "@/lib/server/shown";
 import { openPrices, recordSheets } from "@/lib/server/track";
 import { trackKey } from "@/lib/track";
 import type { ApiErrorInfo, CheatRow, CheatSheet, CheatSheetPayload } from "@/lib/types";
@@ -103,9 +104,10 @@ export async function getCheatSheets(fresh = false): Promise<CheatSheetPayload> 
   if (justRead.length) await recordSheets(justRead).catch(() => undefined);
   // Each priced line carries the first price saved for it, so pages can show how the market moved.
   // And what it was worth when the list saw PrizePicks' number, to tell one left behind from one changed since.
-  const [open, worths] = await Promise.all([
+  const [open, worths, shown] = await Promise.all([
     openPrices(priced.flatMap((s) => s.rows)).catch(() => new Map<string, { fair: number; at: string; to: number }>()),
     readWorths(),
+    readShown(now),
   ]);
   const sheets = priced.map((s) => ({
     ...s,
@@ -119,5 +121,5 @@ export async function getCheatSheets(fresh = false): Promise<CheatSheetPayload> 
   const books = await extraBooksHealth(wantedLeagues(rows, now), now).catch(() => undefined);
   const discounts = discountsOn({ board, rows, index, opts, now });
   const apps = index && (await appsSeen(index, opts, now).catch(() => null));
-  return { sheets, attribution: CHEAT_ATTRIBUTION, sourceUrl: CHEAT_SOURCE_URL, ...(books ? { books } : {}), ...(discounts ? { discounts } : {}), ...(apps ? { apps } : {}) };
+  return { sheets, attribution: CHEAT_ATTRIBUTION, sourceUrl: CHEAT_SOURCE_URL, ...(books ? { books } : {}), ...(discounts ? { discounts } : {}), ...(apps ? { apps } : {}), shown };
 }

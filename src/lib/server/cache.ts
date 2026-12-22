@@ -10,10 +10,10 @@ const CACHE_DIR = path.join(process.cwd(), ".cache");
  * Two desks on one PC (this one and the phone's) use the same API keys. With DESK_SHARED_DIR set to
  * the other's .cache folder, what comes out of a monthly allowance is kept there, along with its
  * locks, so nothing is bought or read twice: the credit count, bought lines and what's been seen of
- * them since, PrizePicks' whole board, the sportsbooks' prices, the check before games and the alerts it sends. The slip,
- * bets, settings and track record stay each desk's own.
+ * them since, PrizePicks' whole board, the sportsbooks' prices, the check before games and the alerts it sends. So is the
+ * side of each line the desks have shown. The slip, bets, settings and track record stay each desk's own.
  */
-const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "books-propline", "fullboard", "pregame", "readings", "alerts"];
+const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "books-propline", "fullboard", "pregame", "readings", "alerts", "shown"];
 
 function dirFor(key: string): string {
   const shared = process.env.DESK_SHARED_DIR?.trim();
