@@ -17,7 +17,7 @@ const KEY_NAME: Record<ExtraSourceHealth["source"], string> = {
 
 const PLAN: Record<ExtraSourceHealth["source"], string> = {
   sgo: "Free plan: 2,500 objects a month (each game in an answer counts once), prices updated every 10 minutes. Up to a quarter of a day's share goes to last night's finished games, which teach the desk (see Track record).",
-  oddspapi: "Free plan: 250 requests a month; one request reads Pinnacle for every league at once.",
+  oddspapi: "Free plan: 250 requests a month; one request reads Pinnacle for every league at once, right after PrizePicks' board.",
 };
 
 function SourceBlock({ s, now }: { s: ExtraSourceHealth; now: number }) {
@@ -46,6 +46,7 @@ function SourceBlock({ s, now }: { s: ExtraSourceHealth; now: number }) {
           {s.leagues.map((l) => (
             <li key={l.league}>
               {l.league}: {l.props} player props, read {now ? ago(ageSeconds(l.fetchedAt, now)) : "—"} ({clock(l.fetchedAt)})
+              {now && l.oldestAt && l.oldestAt !== l.fetchedAt ? `, the oldest ${ago(ageSeconds(l.oldestAt, now))}` : ""}
             </li>
           ))}
         </ul>
@@ -104,8 +105,9 @@ export function ExtraBooksCard({ now }: { now: number }) {
         <p className="text-[var(--fg-muted)]">
           Sportsbooks for the same PrizePicks lines: six US books from SportsGameOdds and Pinnacle (the sharpest book) from OddsPapi. They set the
           price of every cheat-sheet line they cover, and join the venues on loaded boards, weighted by the venue weights above. A price at another
-          number is moved to PrizePicks&apos;, and a read counts for 30 minutes to 3 hours, less as the game nears. The desk reads a league only while it has lines for its games in the next 12 hours, and paces reads so each month&apos;s free
-          allowance lasts; both plans stop at their limit and never charge.
+          number is moved to PrizePicks&apos;, and a read counts for 30 minutes to 3 hours, less as the game nears. Each game is read by itself: first when it starts soon and
+          PrizePicks&apos; board was just read, then when its prices have run out. Reads are paced so each month&apos;s free allowance lasts; both
+          plans stop at their limit and never charge.
         </p>
         {health ? (
           <div className="space-y-3">

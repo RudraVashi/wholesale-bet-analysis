@@ -8,9 +8,6 @@ import {
   flipName,
   gamesAgain,
   indexFeeds,
-  MIN_GAP_MS,
-  nextReadAt,
-  CLOSE_MS,
   oddsPapiProps,
   openedPrice,
   playerKey,
@@ -19,6 +16,7 @@ import {
   quotedRow,
   sgoEventProps,
   sgoFinishedProps,
+  sgoGame,
   sgoOddIds,
   usableFor,
   withExtraQuotes,
@@ -247,6 +245,17 @@ describe("SportsGameOdds", () => {
     assert.ok(ids.includes("points-PLAYER_ID-game-ou-over"));
     assert.ok(ids.includes("points-PLAYER_ID-game-yn-yes"));
     assert.ok(ids.every((id) => id.includes("-PLAYER_ID-game-")));
+  });
+});
+
+describe("one game in a SportsGameOdds answer", () => {
+  it("is known before any player prices are up, and goes once it's off or under way", () => {
+    const ev = { ...sgoEvent({}), eventID: "g1" };
+    assert.deepEqual(sgoGame(ev, "NBA", "basketball"), { id: "g1", startsAt: START, props: [] });
+    for (const status of [{ started: true }, { cancelled: true }, { ended: true }]) {
+      assert.deepEqual(sgoGame({ ...ev, status: { startsAt: START, ...status } }, "NBA", "basketball"), { id: "g1", startsAt: null, props: [] });
+    }
+    assert.equal(sgoGame({ status: { startsAt: START } }, "NBA", "basketball"), null);
   });
 });
 
@@ -562,51 +571,6 @@ describe("adding books to a board row", () => {
     assert.ok(priceRow(row, DEFAULT_SETTINGS, FALLBACK_PAYOUTS, NOW).fair!.books.includes("pinnacle"));
     const later = priceRow(row, DEFAULT_SETTINGS, FALLBACK_PAYOUTS, Date.parse(START) - H);
     assert.deepEqual(later.fair!.books, ["fanduel"]);
-  });
-});
-
-describe("pacing reads", () => {
-  const base = {
-    now: NOW,
-    fetchedAt: NOW - 2 * H,
-    firstStart: NOW + 6 * H,
-    remaining: 2000,
-    spentToday: 0,
-    resetsAt: Date.parse("2027-01-01T00:00:00.000Z"),
-    cost: 15,
-  };
-
-  it("reads when the last read stops being usable for the next game", () => {
-    assert.equal(nextReadAt(base), base.fetchedAt + usableFor(base.fetchedAt, base.firstStart));
-    assert.equal(nextReadAt({ ...base, fetchedAt: null }), NOW);
-    // Close to the start a read holds for 30 minutes, and reads are never closer than MIN_GAP_MS.
-    assert.equal(nextReadAt({ ...base, firstStart: NOW + 40 * 60_000, fetchedAt: NOW - 5 * 60_000 }), NOW + 25 * 60_000);
-    assert.ok(MIN_GAP_MS <= 30 * 60_000);
-  });
-
-  it("stops when nothing is coming up or the allowance is spent", () => {
-    assert.equal(nextReadAt({ ...base, firstStart: null }), null);
-    assert.equal(nextReadAt({ ...base, firstStart: NOW - 1 }), null);
-    assert.equal(nextReadAt({ ...base, remaining: 10 }), null);
-    // 2000 left over ~17 days is ~115 a day, and a busy day may use half as much again.
-    assert.equal(nextReadAt({ ...base, spentToday: 180 }), null);
-    assert.notEqual(nextReadAt({ ...base, spentToday: 130 }), null);
-    // Never past what's left of the month.
-    assert.equal(nextReadAt({ ...base, remaining: 14, resetsAt: NOW + H }), null);
-    // Unknown usage never blocks.
-    assert.notEqual(nextReadAt({ ...base, remaining: null }), null);
-  });
-
-  it("keeps half of the day's share for the last two hours before the games", () => {
-    const twoHoursBefore = base.firstStart - CLOSE_MS;
-    // About 115 a day: 60 spent is past half, so the next one waits, though the last has run out.
-    const run = { ...base, fetchedAt: NOW - 4 * H, spentToday: 60 };
-    assert.equal(nextReadAt(run), twoHoursBefore);
-    assert.equal(nextReadAt({ ...run, fetchedAt: null }), twoHoursBefore);
-    assert.ok(nextReadAt({ ...run, spentToday: 20 })! <= NOW);
-    // Then it may use the rest.
-    assert.ok(nextReadAt({ ...run, now: twoHoursBefore })! <= twoHoursBefore);
-    assert.equal(nextReadAt({ ...run, now: twoHoursBefore, spentToday: 180 }), null);
   });
 });
 

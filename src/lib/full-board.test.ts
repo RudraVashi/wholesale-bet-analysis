@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compactCatalogue, sgoEventProps, type ExtraFeed } from "@/lib/extra-books";
-import { boardDue, boardForPage, boardOffers, boardReadings, namesIn, teamIndex, withBoard, type FullBoard } from "@/lib/full-board";
+import { BOARD_LEAD_MS, boardDue, boardForPage, boardOffers, boardReadings, namesIn, nextBoardAt, teamIndex, withBoard, type FullBoard } from "@/lib/full-board";
 import type { CheatRow, CheatSheet, PropRow } from "@/lib/types";
 
 const NOW = Date.parse("2026-12-21T22:28:00.000Z");
@@ -259,6 +259,15 @@ describe("when to read it", () => {
     assert.equal(boardDue({ starts, last: null, left: 3, now: NOW }), true);
     assert.equal(boardDue({ starts, last: null, left: 2, now: NOW }), false);
     assert.equal(boardDue({ starts: [at(24), at(120), at(200)], last: null, left: 2, now: NOW }), true);
+  });
+
+  it("can say when the next read is due", () => {
+    assert.equal(nextBoardAt([at(200), at(120)], null, NOW), at(120) - BOARD_LEAD_MS);
+    // Games the last read covers don't need another; one that's already close is due now.
+    assert.equal(nextBoardAt([at(40), at(200)], at(-5), NOW), at(200) - BOARD_LEAD_MS);
+    assert.equal(nextBoardAt([at(40)], null, NOW), NOW);
+    assert.equal(nextBoardAt([at(40)], at(-5), NOW), null);
+    assert.equal(nextBoardAt([at(5)], null, NOW), null);
   });
 });
 

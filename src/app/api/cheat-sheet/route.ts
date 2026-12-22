@@ -30,7 +30,8 @@ export async function GET(req: NextRequest) {
     after(async () => {
       // PrizePicks' numbers first: only prices read after a number went up say how good it is.
       if (board) await readBoard();
-      if (due) await refreshExtraBooks(wanted);
+      // A new board makes its games' prices due as well.
+      if (due || board) await refreshExtraBooks(wanted);
       if (tennis) await refreshTennis(lines);
       if (reads) await judgeFresh();
       await learnFromFinished();

@@ -12,6 +12,17 @@ export interface Tested {
 }
 
 export const TESTED: Tested[] = [
+  { idea: "Read each game's prices when PrizePicks' board is read", found: "Half of the NBA lines in their last hour and a half had no price that still counted, so they could only be skips. By each game's own clock, on the same free allowance, it finds 45 good lines where it found 36, worth as much by the start.", kept: true, on: "Dec 22, 2026: 326 NBA games" },
+  { idea: "Read Pinnacle right after PrizePicks' board", found: "81 in 100 games had a Pinnacle price when the board was read, where 44 did before.", kept: true, on: "Dec 22, 2026: 49 nights" },
+  { idea: "Read every game three times in its last 80 minutes", found: "It looked better in the last hour. Over the whole evening it found fewer good lines with a page open, 36 where there had been 44.", kept: false, on: "Dec 22, 2026: 326 NBA games" },
+  { idea: "Have an open page leave a read of the board for every later start", found: "It found 280 good-looking lines, and 282 without.", kept: false, on: "Dec 22, 2026: 326 NBA games" },
+  { idea: "Take four sportsbooks' prices as they are", found: "On PrizePicks' numbers four or more said 51.4 and hit 51.3 (4,002 lines). One to three said 52.3 and hit 45.5 (191). At the sportsbooks' own numbers the lines four or more liked said 58.8 and hit 58.9 (4,767).", kept: true, on: "Dec 22, 2026: 292 NBA games" },
+  { idea: "Wait for the last minute", found: "PrizePicks has caught up by then: of 4,001 lines priced by four or more sportsbooks, 2 were still good.", kept: false, on: "Dec 22, 2026: 69 NBA games" },
+  { idea: "Lean toward Less, on last season's games too", found: "Players did go over less often than priced: by 1.8 points where one or two sportsbooks had the line, by 1.3 with four or more. The second is short of the proof asked for beforehand, and picks came out no better (59.1 for 58.9).", kept: false, on: "Dec 22, 2026: 988 NBA games" },
+  { idea: "Make up for players who leave early", found: "PrizePicks takes a pick off when an NBA player leaves in the first half. That was 1 line in 100, worth half a point to More, which costs too much to begin with.", kept: false, on: "Dec 22, 2026: 424 NBA games" },
+  { idea: "Skip good lines that turn up late", found: "In the last hour they said 54.8 and hit 51.7. That's within luck, and it got no worse toward the start.", kept: false, on: "Dec 22, 2026: 412 NBA games" },
+  { idea: "Follow the sportsbook that moved last", found: "It knew no more than the other one.", kept: false, on: "Dec 22, 2026: 424 NBA games" },
+  { idea: "Count Pinnacle for less", found: "Against BetMGM it earned 64 to 75% of the say. It gets 75.", kept: false, on: "Dec 22, 2026: 424 NBA games" },
   { idea: "Make a number newer than the prices wait", found: "By half-hour-old prices, good-looking lines hit 51 in 100 (1,731 of them) where PrizePicks had changed the number since, and 54 (619) where it hadn't. By new prices 3 in 10 of the first kind were still good.", kept: true, on: "Dec 21, 2026: 424 NBA games" },
   { idea: "Give a new number a few minutes to settle", found: "No need. Good-looking lines priced a minute after the change said 56.3 and were worth 55.9 by the start (129 of them). Waiting longer made them no better.", kept: false, on: "Dec 21, 2026: 424 NBA games" },
   { idea: "Take PrizePicks' own changes as a hint", found: "The side it moved away from hit 52 in 100 (5,192 lines), just as the sportsbooks' prices said.", kept: false, on: "Dec 21, 2026: 424 NBA games" },

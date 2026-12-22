@@ -41,6 +41,7 @@ import {
   extraIndex,
   finishedProps,
   fullBoardDue,
+  pricedStarts,
   readFullBoard,
   refreshExtraBooks,
   refreshFullBoard,
@@ -116,11 +117,6 @@ const save = (nights: Night[]) => writeJson(NIGHTS, nights.slice(-KEEP_NIGHTS));
 
 /** The board covers the US leagues. Tennis lines come from their own read (see refreshTennis), so tennis starts don't call for it. */
 const covered = (league: string) => league.toUpperCase() !== TENNIS;
-
-/** Starts of the games the board covers, from the sportsbooks' prices. */
-const coveredStarts = (index: ReadonlyMap<string, { game?: string | null; startsAt: string | null }[]>): number[] => [
-  ...new Map([...index].filter(([key]) => covered(key.split("|")[0]!)).flatMap(([, all]) => all.map((e) => [e.game ?? e.startsAt, Date.parse(e.startsAt ?? "")] as const))).values(),
-];
 
 /** Reads the board, and lays what it shows over the lines bought before. */
 export async function readBoard(): Promise<boolean> {
@@ -199,8 +195,7 @@ async function spend<T>(nights: Night[], night: Night, ask: () => Promise<T>): P
  */
 async function maybeBuy(nights: Night[], now: number): Promise<{ bought: { page: StatPage; note: NightPage } | null; done: boolean }> {
   const night = tonight(nights, now);
-  const [a, index, opts, board] = await Promise.all([allowance(night, now, await creditsLeft(now)), extraIndex(now), priceOptions(), readFullBoard(now)]);
-  const starts = coveredStarts(index);
+  const [a, index, starts, opts, board] = await Promise.all([allowance(night, now, await creditsLeft(now)), extraIndex(now), pricedStarts(now), priceOptions(), readFullBoard(now)]);
   const begun = shareBegun(starts, now);
   // Close to the last games there's no time left to come back to an entry: the credit held for that buys a page too.
   const hold = !night.rereads?.length && starts.some((t) => t > now + HOLD_MS);
@@ -279,14 +274,16 @@ async function look(): Promise<void> {
 
   const listed = (await getCheatSheets()).sheets.flatMap((s) => s.rows);
   const wanted = wantedLeagues(listed);
-  const boardIsDue = async () => fullBoardDue(coveredStarts(await extraIndex()).filter(Number.isFinite));
   // PrizePicks' numbers first: only prices read after a number went up say how good it is.
-  const first = await boardIsDue();
-  if (first) await readBoard();
-  if (await extraBooksDue(wanted)) await refreshExtraBooks(wanted);
+  const read = async () => {
+    const board = await fullBoardDue(await pricedStarts());
+    if (board) await readBoard();
+    if (await extraBooksDue(wanted)) await refreshExtraBooks(wanted);
+    return board;
+  };
+  // The day's first prices are what say which games there are, and so whether the board is due.
+  if (!(await read())) await read();
   if (await tennisDue(listed)) await refreshTennis(listed);
-  // The day's first prices are what say which games there are.
-  if (!first && (await boardIsDue())) await readBoard();
 
   night.unread = undefined;
   let found = await settle(nights, await judgeFresh(), false);

@@ -230,14 +230,32 @@ their quotes to its own (marked SGO or OddsPapi in a row's prices) and counts th
 never offers them as straight bets, since they're read every 30 minutes to 3 hours; a book the PrizePicks
 API already quotes for the row (FanDuel) keeps the API's price.
 
-**When they're read.** When a page asks, or the check before games does, only leagues with
-cheat-sheet lines for games in the next 12 hours, and only when the last read has gone stale: a read counts
-for a third of the time left before the game, between 30 minutes and 3 hours. Reads are at least 20
-minutes apart, one at a time, and paced so the month lasts: each day gets an even share of what's left,
-half of it kept for the two hours before the games, and a busy day may take half as much again, with a
-reserve (100 SportsGameOdds objects, 10 OddsPapi requests) held back. Up to a quarter of a day's
-SportsGameOdds share goes to the nightly lesson, one object per finished game. **One game by itself** is read again,
-for one object, when a line in it would be good but PrizePicks' number is newer than the prices, or when a good
+**When they're read.** When a page asks, or the check before games does, and only for leagues with cheat-sheet
+lines for games in the next 12 hours. A price counts for a third of the time left before the game, between 30
+minutes and 3 hours.
+
+SportsGameOdds counts games, so each goes by its own clock (`src/lib/game-reads.ts`). A league's games are looked
+up once, and again when PrizePicks lists one the desk doesn't know. After that each is read by itself, for one
+object: first the ones PrizePicks' board was just read for, since that's when the desk sees every number and
+good ones are mostly gone within minutes; then the ones whose prices have run out, the soonest first, with a read
+kept back for each game still to come today. Pinnacle's prices for every league take one OddsPapi request, right after the board's.
+
+Until Dec 22, 2026 a whole league was read again as often as its first game needed, and on a busy night the
+day's share was gone before most games came close. From Dec 16 to 21, 453 of the 931 NBA lines the desk looked
+at in their last hour and a half had no price that still counted, so they could only be skips. Replaying the 49
+nights from Nov 1 to Dec 19 on the same allowances, 97 to 99% of the games on a board now have prices (72 to 80%
+before) and 71 to 81% have Pinnacle's (34 to 44%). In 326 of those NBA games, with two sportsbooks standing
+in for the seven, that's 45 good lines where there were 36 with no page open, 38 for 29 with four visits a day
+and 30 for 27 with a page open all day, worth as much by the start as before. That says how many turn up, not how
+good they are: what only two sportsbooks like hits less than they say, whichever way it's read, which is why a pick takes four.
+Run through the whole desk, Dec 1 to 14 comes to 193 good picks where there were 153, on 1,090 objects instead of
+1,244: they said 58.7 and hit 60.9 (184 scored), and 58.8 and 62.8 before (148). An entry turned up on 13 of the 14
+nights either way. The prices between the open and the close are made up there, so it shows how the reading works, not what it wins.
+
+Reads are one at a time and paced so the month lasts: each day gets an even share of what's left, and a busy day
+may take half as much again, with a reserve (100 SportsGameOdds objects, 10 OddsPapi requests) held back. Up to a
+quarter of a day's SportsGameOdds share goes to the nightly lesson, one object per finished game. **A pick's own game**
+is read again, for one object, when a line in it would be good but PrizePicks' number is newer than the prices, or when a good
 pick's prices are halfway to too old for its game (15 minutes, in the last hour and a half). That's up to 4 at once
 and 30 a day, half of them kept for the last two hours before a game, and none twice within 5 minutes. Six in ten of a day's OddsPapi
 requests go to PrizePicks' whole board and the rest to Pinnacle; on days with tennis it's four in ten each for
@@ -556,6 +574,12 @@ them (`src/lib/evidence.ts`, `src/lib/proof.ts`):
 The first nights (Dec 16 to 20, 2026, by the older rules): 20 of 35 good picks hit where their chances said 19.7,
 none of 4 entries did, which happens 46 times in 100, and the picks closed at 54.7 where they'd said 56.3. That's
 why picks now need four books, a fresh number and a point to spare.
+
+Four books held up on Dec 22. In 214 NBA games of last season that had no part in choosing the rule, the lines four
+books or more liked at their own closing numbers said 58.8 and hit 58.7 (3,317 of them). At PrizePicks' numbers, a minute
+before the start of 69 games this December, the likelier side said 51.4 and hit 51.3 with four or more (4,002 lines), and
+said 52.3 and hit 45.5 with fewer (191). Of the first kind 2 were still good: PrizePicks catches up before the start,
+so a good pick lasts minutes, and most lines are rightly a skip.
 
 ## Scripts
 

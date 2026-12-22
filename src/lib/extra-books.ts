@@ -4,6 +4,7 @@
  * then priced at PrizePicks' number. Pure and client-safe; reading, caching and
  * the monthly budgets live in lib/server/extra-books.ts.
  */
+import type { GameRead } from "@/lib/game-reads";
 import { believable, fairAtLine, fairPoints, type FairEstimate } from "@/lib/pricing/fair";
 import { usableFor } from "@/lib/pricing/fresh";
 import { spreadFor, type Spread, type SpreadTuning } from "@/lib/pricing/move";
@@ -58,6 +59,8 @@ export interface ExtraFeed {
   /** When this server read it: the prices stood like this then. */
   fetchedAt: string;
   props: ExtraProp[];
+  /** SportsGameOdds: the games it has, with or without player prices yet, and when each was last read (see lib/game-reads). */
+  games?: { id: string; startsAt: string; readAt: string }[];
 }
 
 export interface SourcedPrice extends ExtraPrice {
@@ -404,6 +407,14 @@ function pairedProps(
   return [...props.values()];
 }
 
+/** What a SportsGameOdds answer says about one game (see lib/game-reads). No start: it's off, or under way. */
+export function sgoGame(raw: unknown, league: string, sport: Sport): GameRead | null {
+  const ev = raw as SgoEvent;
+  if (!ev?.eventID) return null;
+  const over = ev.status?.cancelled || ev.status?.started || ev.status?.ended;
+  return { id: ev.eventID, startsAt: over ? null : (ev.status?.startsAt ?? null), props: sgoEventProps(raw, league, sport) };
+}
+
 /** Player props in one SportsGameOdds event still to start: full game, both sides from the same book at the same number. */
 export function sgoEventProps(raw: unknown, league: string, sport: Sport): ExtraProp[] {
   const ev = raw as SgoEvent;
@@ -669,6 +680,8 @@ export function gamesAgain(index: ExtraIndex, lines: Again[], now: number): Agai
   return [...out.values()];
 }
 
+/** Half of a day's games read again for one of their lines are kept until this close to the start: that's when prices move, and a pick is played. */
+const CLOSE_MS = 2 * 3600_000;
 /** One game's prices can be read again by themselves, for one unit: this many games at once, and in a day. */
 const AGAIN_AT_ONCE = 4;
 const AGAIN_A_DAY = 30;
@@ -834,59 +847,6 @@ export function priceSheetRow(row: CheatRow, all: SourcedPrice[], opts: PriceOpt
     },
     pricesAsOf: asOf,
   };
-}
-
-// ---------------------------------------------------------------------------
-// Budgets: when to read again.
-
-export interface PaceInput {
-  now: number;
-  /** Last successful read, ms. */
-  fetchedAt: number | null;
-  /** Soonest game the desk has lines for in this league, ms. */
-  firstStart: number | null;
-  /** Units left this month above the reserve; null when unknown. */
-  remaining: number | null;
-  /** Units spent today (US Eastern day). */
-  spentToday: number;
-  /** When the month's allowance resets, ms. */
-  resetsAt: number;
-  /** Units one read is expected to cost. */
-  cost: number;
-}
-
-/** Never read one source more often than this. */
-export const MIN_GAP_MS = 20 * 60_000;
-
-/** Half of each day's share waits until the soonest game is this close: that's when prices move, and when the desk looks for picks. */
-export const CLOSE_MS = 2 * 3600_000;
-const EARLY_SHARE = 0.5;
-/**
- * A day full of games may spend this many times its share of the month; quiet days leave enough over.
- * Held to its share, a 25-game night ran out before most of its games: replaying Dec 1 to 14, 2026,
- * this found 242 good picks (58.8% hit) instead of 194 (56.5%).
- */
-const BUSY_DAY = 1.5;
-
-/**
- * When the next automatic read is due (ms), or null for none: nothing is coming up, or
- * the month's or today's share of the allowance is spent. A read is due when the last one
- * stops being usable for the soonest game. A day's share is what's left divided by the days
- * left, so a quiet day leaves more for the rest of the month and a busy one can go past its own.
- */
-export function nextReadAt(p: PaceInput): number | null {
-  if (p.firstStart == null || !(p.firstStart > p.now)) return null;
-  const cost = Math.max(1, p.cost);
-  const due = p.fetchedAt == null ? p.now : p.fetchedAt + Math.max(MIN_GAP_MS, usableFor(p.fetchedAt, p.firstStart));
-  if (p.remaining != null) {
-    if (p.remaining < cost) return null;
-    const daysLeft = Math.max(1, (p.resetsAt - p.now) / 86_400_000);
-    const today = (p.remaining + p.spentToday) / daysLeft;
-    if (p.spentToday + cost > today * BUSY_DAY) return null;
-    const close = p.firstStart - CLOSE_MS;
-    if (p.now < close && p.spentToday + cost > today * EARLY_SHARE) return Math.max(due, close);
-  }
-  return due;
 }
 
 // ---------------------------------------------------------------------------

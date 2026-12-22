@@ -355,7 +355,8 @@ export interface ExtraSourceHealth {
   configured: boolean;
   /** Last successful read of any league. */
   fetchedAt: string | null;
-  leagues: { league: string; fetchedAt: string; props: number }[];
+  /** Each league's last read, and its oldest among the games still to come: they're read one at a time. */
+  leagues: { league: string; fetchedAt: string; oldestAt?: string; props: number }[];
   books: string[];
   used: number | null;
   limit: number | null;

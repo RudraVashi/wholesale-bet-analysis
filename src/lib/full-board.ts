@@ -237,9 +237,9 @@ export const BOARD_LEAD_MS = 50 * MIN;
 /** With fewer reads left than waves of games, each waits for its first game to be this close, and covers more of them. */
 const TIGHT_LEAD_MS = 25 * MIN;
 /** A game within this of the start is too late to read for. */
-const TOO_LATE_MS = 8 * MIN;
+export const TOO_LATE_MS = 8 * MIN;
 /** A read this long before a game covers it. */
-const COVERS_MS = 75 * MIN;
+export const COVERS_MS = 75 * MIN;
 /** Starts this far apart are separate waves: one read can't serve both well. */
 const WAVE_MS = 45 * MIN;
 
@@ -275,4 +275,10 @@ export function boardDue({ starts, last, left, now }: { starts: Iterable<number>
     from = t;
   }
   return open[0]! - now <= (left < waves ? TIGHT_LEAD_MS : BOARD_LEAD_MS);
+}
+
+/** When the first of these games without a read of the board is due one, ms: null when they've all had theirs. */
+export function nextBoardAt(starts: Iterable<number>, last: number | null, now: number): number | null {
+  const next = Math.min(Infinity, ...[...starts].filter((t) => t > now + TOO_LATE_MS && (last == null || last < t - COVERS_MS)));
+  return next === Infinity ? null : Math.max(now, next - BOARD_LEAD_MS);
 }

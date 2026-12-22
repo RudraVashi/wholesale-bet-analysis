@@ -297,7 +297,7 @@ export default function GuidePage() {
         </p>
         <p>
           Prices expire. One a book hasn&apos;t been seen offering for a third of the time left before the game (30 minutes at least, 3 hours at most) stops counting,
-          and the line&apos;s details mark it too old.
+          and the line&apos;s details mark it too old. So each game&apos;s prices are read again right after PrizePicks&apos; board, about 50 minutes before it starts.
         </p>
         <p>
           Overnight the desk reads how the games finished, scores every line it priced and adjusts how it prices. <To href="/track">Track record</To> shows what it
