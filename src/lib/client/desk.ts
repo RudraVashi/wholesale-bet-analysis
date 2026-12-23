@@ -228,7 +228,7 @@ const SHEET_EVERY_MS = 10 * 60_000;
 const askEvery = (looks: number | null | undefined): number => (looks == null ? SHEET_EVERY_MS : Math.min(SHEET_EVERY_MS, Math.max(60_000, looks / 2)));
 
 /**
- * Extra books (PropLine, SportsGameOdds, OddsPapi): how they stand (GET spends nothing) and "Read now",
+ * Extra books (PropLine, ParlayAPI, SportsGameOdds, OddsPapi): how they stand (GET spends nothing) and "Read now",
  * which spends from their free allowances.
  */
 export function useExtraBooks() {

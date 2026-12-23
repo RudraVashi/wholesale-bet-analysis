@@ -20,6 +20,7 @@ type Sport = "basketball" | "football" | "hockey";
 
 export const SOURCE_LABEL: Record<ExtraSource, string> = {
   propline: "PropLine",
+  parlay: "ParlayAPI",
   sgo: "SportsGameOdds",
   oddspapi: "OddsPapi",
 };
@@ -53,6 +54,8 @@ export interface ExtraProp {
   prices: ExtraPrice[];
   /** When its game was read again by itself, after the rest of the league. */
   fetchedAt?: string;
+  /** Who read it then, when that wasn't the source of the rest: the spare fills in for PropLine a game at a time (see lib/parlay). */
+  source?: ExtraSource;
 }
 
 /** A book's own number, when it hangs several: the one priced closest to even. */
@@ -588,7 +591,7 @@ export function indexFeeds(feeds: ExtraFeed[], now: number): ExtraIndex {
         const fetchedAt = x.seenAt ?? p.fetchedAt ?? f.fetchedAt;
         const read = Date.parse(fetchedAt);
         const usable = Number.isFinite(read) && read <= now + 60_000 && now - read <= usableFor(read, Number.isFinite(start) ? start : null);
-        return usable ? [{ ...x, source: f.source, fetchedAt }] : [];
+        return usable ? [{ ...x, source: p.source ?? f.source, fetchedAt }] : [];
       });
       if (prices.length === 0) continue;
       const k = extraKey(p.league, p.player, p.stat);

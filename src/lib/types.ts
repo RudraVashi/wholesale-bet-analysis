@@ -391,7 +391,7 @@ export interface CheatSheetPayload {
   shown?: Shown;
 }
 
-export type ExtraSource = "propline" | "sgo" | "oddspapi";
+export type ExtraSource = "propline" | "parlay" | "sgo" | "oddspapi";
 
 export interface ExtraSourceHealth {
   source: ExtraSource;
@@ -404,10 +404,12 @@ export interface ExtraSourceHealth {
   books: string[];
   used: number | null;
   limit: number | null;
-  unit: "objects" | "requests";
+  unit: "objects" | "requests" | "credits";
   resetsAt: string | null;
   /** Next automatic read, when one is planned. */
   nextAt: string | null;
+  /** Only asked when another source doesn't answer, and that one does. */
+  standingBy?: boolean;
   error: ApiErrorInfo | null;
 }
 

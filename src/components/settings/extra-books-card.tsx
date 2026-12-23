@@ -12,6 +12,7 @@ import { bookLabel, type ExtraSourceHealth } from "@/lib/types";
 
 const KEY_NAME: Record<ExtraSourceHealth["source"], string> = {
   propline: "PROPLINE_API_KEY",
+  parlay: "PARLAY_API_KEY",
   sgo: "SPORTSGAMEODDS_API_KEY",
   oddspapi: "ODDSPAPI_API_KEY",
 };
@@ -19,12 +20,15 @@ const KEY_NAME: Record<ExtraSourceHealth["source"], string> = {
 const PLAN: Record<ExtraSourceHealth["source"], string> = {
   propline:
     "Free plan: 1,000 requests a day. One reads a league's prices at every book, with PrizePicks' whole board and its discounts: every 2 minutes from an hour and a half before a game, every 3 earlier in the day and every 20 at night. On days with a lot of games the earlier hours get fewer.",
+  parlay:
+    "Free plan: 1,000 credits a month. PrizePicks' lines and the sportsbooks' prices on one game take 3: every 10 minutes from an hour and 40 minutes before it, once an hour earlier, and less often when a day would take more than a third of what's left. Not for college football.",
   sgo: "Free plan: 2,500 objects a month (each game in an answer counts once), prices updated every 10 minutes. Up to a quarter of a day's share goes to last night's finished games, which teach the desk (see Track record).",
   oddspapi: "Free plan: 250 requests a month; one request reads Pinnacle for every league at once, right after PrizePicks' board.",
 };
 
-/** What the monthly sources still do while PropLine has the prices. */
+/** What the others still do while PropLine has the prices. */
 const STANDING_BY: Partial<Record<ExtraSourceHealth["source"], string>> = {
+  parlay: "Standing by. It fills in for PropLine when that hasn't answered for 5 minutes, or is out of requests for the day.",
   sgo: "Standing by while PropLine answers. It's only asked where the sportsbooks opened, once for each game.",
   oddspapi: "Standing by while PropLine answers. It's only read for tennis.",
 };
@@ -81,6 +85,7 @@ export function ExtraBooksCard({ now }: { now: number }) {
   const failed = configured.some((s) => s.error);
   const propLine = health?.sources.find((s) => s.source === "propline");
   const answers = propLine?.configured && !propLine.error && propLine.leagues.length > 0;
+  const standingBy = (s: ExtraSourceHealth) => (answers || s.standingBy ? STANDING_BY[s.source] : undefined);
 
   async function onRead() {
     setMsg(null);
@@ -115,15 +120,15 @@ export function ExtraBooksCard({ now }: { now: number }) {
       <CardBody className="space-y-3 text-[13px]">
         <p className="text-[var(--fg-muted)]">
           Sportsbooks for the same PrizePicks lines. PropLine has ten US books and exchanges, with PrizePicks&apos; whole board from the same minute.
-          SportsGameOdds (six US books) and OddsPapi (Pinnacle, the sharpest) take over when it doesn&apos;t answer. They set the price of every line
-          they cover, and join the venues on loaded boards, weighted by the venue weights above. A price at another number is moved to
-          PrizePicks&apos;, and one counts for 30 minutes to 3 hours after it was last seen, less as the game nears. Reads are paced so the free
-          allowances last; all three plans stop at their limit and never charge.
+          When it doesn&apos;t answer, ParlayAPI fills in with the same for the NBA, NFL and NHL, and SportsGameOdds (six US books) and OddsPapi
+          (Pinnacle, the sharpest) do the rest. They set the price of every line they cover, and join the venues on loaded boards, weighted by the
+          venue weights above. A price at another number is moved to PrizePicks&apos;, and one counts for 30 minutes to 3 hours after it was last
+          seen, less as the game nears. Reads are paced so the free allowances last; all four plans stop at their limit and never charge.
         </p>
         {health ? (
           <div className="space-y-3">
             {health.sources.map((s) => (
-              <SourceBlock key={s.source} s={s} now={now} standingBy={answers ? STANDING_BY[s.source] : undefined} />
+              <SourceBlock key={s.source} s={s} now={now} standingBy={standingBy(s)} />
             ))}
           </div>
         ) : (

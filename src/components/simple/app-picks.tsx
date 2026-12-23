@@ -135,7 +135,7 @@ export function unseen(desk: Desk): string {
   const source = desk.cheat.data?.books?.sources.find((s) => s.source === "propline");
   return source && !source.configured
     ? "The numbers come with a free PropLine key, and this desk doesn't have one yet."
-    : "The desk hasn't read the numbers in the last half hour. It reads them again when there are games in the next 12 hours.";
+    : "The desk hasn't been able to read the numbers in the last half hour. It keeps trying while there are games in the next 12 hours.";
 }
 
 /** The page when no other app is chosen. */

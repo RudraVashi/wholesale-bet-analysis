@@ -1,7 +1,9 @@
 import "server-only";
 import type { AppLine } from "@/lib/apps";
 import { SOURCE_LABEL, type ExtraFeed } from "@/lib/extra-books";
-import type { FullBoard } from "@/lib/full-board";
+import { withGameReads, type FullBoard } from "@/lib/full-board";
+import { withGames } from "@/lib/game-reads";
+import { inAnswer, PARLAY_LEAGUES } from "@/lib/parlay";
 import { PICK_DEFAULTS } from "@/lib/pick";
 import {
   boardOf,
@@ -20,7 +22,9 @@ import {
   type PropLinePart,
   type ReadPlan,
 } from "@/lib/propline";
+import { canonStatKey } from "@/lib/research";
 import { readBig, readJson, withLock, writeJson } from "@/lib/server/cache";
+import { parlayDue, parlayHealth, parlayOn, readParlay, type Gap } from "@/lib/server/parlay";
 import { askSource, lost, SourceError } from "@/lib/server/source-error";
 import type { ApiErrorInfo, ExtraSourceHealth } from "@/lib/types";
 
@@ -28,8 +32,9 @@ import type { ApiErrorInfo, ExtraSourceHealth } from "@/lib/types";
  * PropLine, read on the server: the sportsbooks' prices, PrizePicks' board and the other apps' lines, a
  * league to a request (see lib/propline for what's in one and how often it's asked for). While it answers
  * it's where the desk's prices come from, and the two monthly sources only do what it can't. When it
- * doesn't, for five minutes or because a day's requests are gone, they take over again. The key stays on
- * the server and out of logs.
+ * doesn't, for five minutes or because a day's requests are gone, ParlayAPI fills in a game at a time (see
+ * lib/server/parlay): what it says of one is saved here, in place of what PropLine last had. The monthly
+ * sources take over from both. The key stays on the server and out of logs.
  */
 
 const BASE = "https://api.prop-line.com/v1";
@@ -41,8 +46,8 @@ const LOCK = "books-propline-read";
 const DAY_LIMIT = 1000;
 const TIMEOUT_S = 60;
 const MIN = 60_000;
-/** A lock older than this is a crashed run's: every league is read at once, and none takes longer than two timeouts. */
-const STALE_MS = 3 * MIN;
+/** A lock older than this is a crashed run's: every league is read at once, and none takes longer than two timeouts. The spare goes before them. */
+const STALE_MS = 5 * MIN;
 /**
  * A league that takes PropLine too long is asked for in two shares of the stats, or in four when those do too, for the
  * next two hours. On Dec 23, 2026, with 15 NBA games on, everything in one was 110 MB: mostly 13 to 15 seconds, but
@@ -59,6 +64,8 @@ const GIVE_UP_MS = 5 * MIN;
 const LEAST_MS = MIN;
 /** A league read this recently has PropLine's prices to go by. In the quietest hours it's read every 20 minutes. */
 const COVERS_MS = 25 * MIN;
+/** Or the spare's, which reads a game once an hour until it's close. */
+const SPARE_COVERS_MS = 75 * MIN;
 /** The other apps' lines by themselves: a page waits for them, so not for long, and not for ones this new. */
 const LINES_TIMEOUT_S = 4;
 const LINES_LEAST_MS = 45_000;
@@ -71,14 +78,17 @@ interface State {
   limit: number | null;
   resetsAt: string | null;
   lastAttemptAt: string | null;
-  /** The first of the tries that have failed since one last worked. */
+  /** The first of the tries that have failed since one last worked, for any league and for each one that's failing. */
   failingSince: string | null;
+  failing: Record<string, string>;
+  /** When the spare last had prices for each league. */
+  spare: Record<string, string>;
   retryAfter: string | null;
   error: ApiErrorInfo | null;
   /** The leagues asked for in shares, how many, and until when. */
   shares: Record<string, { of: number; until: string }>;
 }
-const EMPTY: State = { read: {}, used: null, limit: null, resetsAt: null, lastAttemptAt: null, failingSince: null, retryAfter: null, error: null, shares: {} };
+const EMPTY: State = { read: {}, used: null, limit: null, resetsAt: null, lastAttemptAt: null, failingSince: null, failing: {}, spare: {}, retryAfter: null, error: null, shares: {} };
 
 const iso = (t: number) => new Date(t).toISOString();
 const ms = (at: string | null | undefined) => {
@@ -113,14 +123,26 @@ const planOf = (st: State, starts: Starts, now: number, watched?: boolean): Read
 
 const answering = (st: State, now: number) => leftToday(st, now) > RESERVE && !(st.failingSince && now - ms(st.failingSince)! >= GIVE_UP_MS);
 
+/** Whether this league is the spare's for now. */
+const givenUp = (st: State, league: string, now: number) => !answering(st, now) || now - (ms(st.failing[league]) ?? now) >= GIVE_UP_MS;
+
 /** Whether PropLine is where prices come from now. */
 export const propLineOn = async (now = Date.now()): Promise<boolean> => keyOf() != null && answering(await readState(), now);
 
-/** The leagues it has prices for now: the other sources needn't read those again. */
+/** The leagues whose PrizePicks board comes along with the prices now, PropLine's or the spare's. Null when neither answers. */
+export async function boardsAlong(now = Date.now()): Promise<ReadonlySet<string> | null> {
+  const from = (await propLineOn(now)) ? PROPLINE_LEAGUES : keyOf() && (await parlayOn(now)) ? PARLAY_LEAGUES : null;
+  return from && new Set(from.map((l) => l.league));
+}
+
+/** The leagues it has prices for now, or its spare: the other sources needn't read those again. */
 export async function propLineCovers(now = Date.now()): Promise<Set<string>> {
   const st = await readState();
-  if (!keyOf() || !answering(st, now)) return new Set();
-  return new Set(Object.entries(st.read).flatMap(([league, at]) => (now - (ms(at) ?? 0) <= COVERS_MS ? [league] : [])));
+  if (!keyOf()) return new Set();
+  const own = answering(st, now) ? Object.entries(st.read).filter(([, at]) => now - (ms(at) ?? 0) <= COVERS_MS).map(([league]) => league) : [];
+  const last = (league: string) => Math.max(ms(st.read[league]) ?? 0, ms(st.spare[league]) ?? 0);
+  const spare = (await parlayOn(now)) ? PARLAY_LEAGUES.filter(({ league, enough }) => enough && givenUp(st, league, now) && now - last(league) <= SPARE_COVERS_MS).map((l) => l.league) : [];
+  return new Set([...own, ...spare]);
 }
 
 export interface PropLineAsk {
@@ -142,9 +164,19 @@ function toRead(st: State, starts: Starts, now: number, ask: PropLineAsk): PropL
   return PROPLINE_LEAGUES.filter((l) => due.has(l.league));
 }
 
-/** Whether a read is due now. Reads only the saved state. */
+/** Whether a read is due now, its own or the spare's. Reads only the saved state. */
 export async function propLineDue(starts: Starts, ask: PropLineAsk = {}, now = Date.now()): Promise<boolean> {
-  return keyOf() != null && !inflight && toRead(await readState(), starts, now, ask).length > 0;
+  if (!keyOf() || inflight) return false;
+  const st = await readState();
+  return toRead(st, starts, now, ask).length > 0 || parlayDue(await gapsIn(st, starts, now), now);
+}
+
+/** What there is for the spare to fill in now: the leagues with games that PropLine has been given up on. */
+async function gapsIn(st: State, starts: Starts, now: number): Promise<Gap[]> {
+  const open = PARLAY_LEAGUES.filter(({ league }) => starts.has(league) && givenUp(st, league, now));
+  if (open.length === 0) return [];
+  const [feeds, board, apps] = await Promise.all([propLineFeeds(), propLineBoard(), propLineApps()]);
+  return open.map((l) => ({ l, starts: starts.get(l.league)!, before: { feed: feeds.find((f) => f.league === l.league), offers: board[l.league]?.offers ?? [], apps: apps[l.league]?.lines ?? [] } }));
 }
 
 /** How often the soonest game's league is read now, ms. Null when no game is near enough, or PropLine isn't answering. */
@@ -156,8 +188,9 @@ export async function propLineEvery(starts: Starts, now = Date.now()): Promise<n
 let inflight: Promise<boolean> | null = null;
 
 /**
- * Reads the leagues that are due, all at once. True when any was read. One read at a time across requests
- * and desks: a second call joins the first, and one that finds another desk reading does nothing.
+ * Reads the leagues that are due, all at once, and from the spare what PropLine can't. True when any was read. One
+ * read at a time across requests and desks: a second call joins the first, and one that finds another desk reading does
+ * nothing.
  */
 export function refreshPropLine(starts: Starts, ask: PropLineAsk = {}): Promise<boolean> {
   const key = keyOf();
@@ -172,10 +205,12 @@ export function refreshPropLine(starts: Starts, ask: PropLineAsk = {}): Promise<
 }
 
 async function readDue(key: string, starts: Starts, ask: PropLineAsk): Promise<boolean> {
-  const now = Date.now();
   const st = await readState();
+  // The spare first: PropLine can take a minute to fail once more.
+  const filled = await fillIn(st, starts);
+  const now = Date.now();
   const leagues = toRead(st, starts, now, ask);
-  if (leagues.length === 0) return false;
+  if (leagues.length === 0) return filled;
   const at = iso(now);
   st.lastAttemptAt = at;
   const answers = await Promise.allSettled(leagues.map((l) => readLeague(l, key, st, now)));
@@ -186,12 +221,44 @@ async function readDue(key: string, starts: Starts, ask: PropLineAsk): Promise<b
   st.error = why?.info ?? null;
   st.retryAfter = why?.status === 429 ? iso(now + (why.retryAfterMs ?? RETRY_MS)) : null;
   st.failingSince = read.length ? null : (st.failingSince ?? at);
+  const well = new Set<string>(read.map((r) => r.league));
+  st.failing = Object.fromEntries([...Object.entries(st.failing), ...leagues.flatMap(({ league }) => (st.failing[league] ? [] : [[league, at] as const]))].filter(([league]) => !well.has(league)));
   if (read.length) {
     await save(read, at);
     for (const { league } of read) st.read[league] = at;
   }
   await writeJson(STATE, st);
-  return read.length > 0;
+  return filled || read.length > 0;
+}
+
+/** Reads what PropLine can't from the spare, and saves each game in place of what PropLine last had on it. */
+async function fillIn(st: State, starts: Starts): Promise<boolean> {
+  const now = Date.now();
+  const gaps = await gapsIn(st, starts, now);
+  const got = gaps.length ? await readParlay(gaps, now) : [];
+  if (got.length === 0) return false;
+  const at = iso(now);
+  const [feeds, board, apps] = await Promise.all([propLineFeeds(), propLineBoard(), propLineApps()]);
+  const lines: SavedApps = {};
+  for (const { l, before } of gaps) {
+    const own = got.filter((x) => x.g.league === l.league);
+    if (own.length === 0) continue;
+    const had = before.feed ?? { source: "propline", league: l.league, fetchedAt: at, props: [] };
+    const read = own.map(({ g, game }) => ({ id: g.mine, startsAt: game.startsAt, readAt: at }));
+    // An answer without any prices doesn't take away the ones there were: they run out by themselves.
+    const answer = own.flatMap(({ g, game }) => (game.props.length ? [{ id: g.mine, startsAt: game.startsAt, props: game.props.map((p) => ({ ...p, source: "parlay" as const })) }] : []));
+    feeds.splice(0, feeds.length, ...feeds.filter((f) => f.league !== l.league), withGames({ ...had, games: [...(had.games ?? []), ...read] }, answer, [], at));
+    const priced = before.offers.flatMap((o) => (o.unpriced ? [] : [canonStatKey(o.stat)]));
+    const reads = own.flatMap(({ g, game }) => {
+      const read = boardOf([game], priced);
+      return read ? [{ id: g.mine, read }] : [];
+    });
+    if (reads.length) board[l.league] = withGameReads(board[l.league], reads);
+    lines[l.league] = { at, lines: [...(apps[l.league]?.lines ?? []).filter((a) => !own.some(({ g, game }) => inAnswer(a, g, game))), ...own.flatMap(({ game }) => game.apps)] };
+    if (answer.length) st.spare = { ...st.spare, [l.league]: at };
+  }
+  await Promise.all([writeJson(FEEDS, feeds), writeJson(BOARD, board), saveApps(lines), writeJson(STATE, st)]);
+  return true;
 }
 
 let reading: Promise<boolean> | null = null;
@@ -336,7 +403,8 @@ export const propLineApps = async (): Promise<SavedApps> => (await readBig<Saved
 /** How it stands, for the Settings page. */
 export async function propLineHealth(starts: Starts, now = Date.now()): Promise<ExtraSourceHealth> {
   const st = await readState();
-  const feeds = await propLineFeeds();
+  // What the spare has filled in since is its own.
+  const feeds = (await propLineFeeds()).map((f) => ({ ...f, props: f.props.filter((p) => !p.source) })).filter((f) => f.props.length);
   const configured = keyOf() != null;
   const next = configured ? nextRead(planOf(st, starts, now)) : null;
   const wait = Math.max(ms(st.retryAfter) ?? 0, st.error ? (ms(st.lastAttemptAt) ?? 0) + RETRY_MS : 0);
@@ -354,4 +422,15 @@ export async function propLineHealth(starts: Starts, now = Date.now()): Promise<
     nextAt: next == null ? null : iso(Math.max(next, wait)),
     error: st.error,
   };
+}
+
+/** The same for the spare: the games it filled in are saved with PropLine's own. */
+export async function spareHealth(starts: Starts, now = Date.now()): Promise<ExtraSourceHealth> {
+  const st = await readState();
+  const leagues = (await propLineFeeds()).flatMap((f) => {
+    const own = f.props.filter((p) => p.source === "parlay");
+    const reads = own.flatMap((p) => p.fetchedAt ?? []).sort();
+    return reads.length ? [{ league: f.league, fetchedAt: reads.at(-1)!, oldestAt: reads[0]!, props: own.length }] : [];
+  });
+  return parlayHealth(keyOf() ? await gapsIn(st, starts, now) : [], leagues, now);
 }

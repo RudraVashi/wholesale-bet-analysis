@@ -100,6 +100,29 @@ describe("reading the sportsbooks and PrizePicks' board through an evening", { c
     assert.equal(e.priced, e.onBoard);
   });
 
+  it("has the spare fill in for the leagues PropLine can't read, a game at a time", async () => {
+    const e = await evening("live-spare");
+    const spare = e.asked.filter((a) => a.what.startsWith("parlay"));
+    const games = (at: string) => spare.filter((a) => a.at === at && a.what.startsWith("parlay game")).map((a) => a.what.slice(12)).join(" ");
+    // Its lists of games once PropLine has had five minutes to come back. What that said last counts for ten.
+    assert.deepEqual(spare.slice(0, 2).map((a) => `${a.at} ${a.what}`), ["18:06 parlay NBA", "18:06 parlay NHL"]);
+    assert.equal(games("18:06"), "");
+    assert.equal(games("18:08"), "n1 n2 n3 n4 n-late-listed h1 h2 h3");
+    assert.equal(games("18:18"), "n1 n2 n3 n4 n-late-listed h1 h2 h3");
+    // The NHL is back at 6:20. The 8 PM game comes within 100 minutes then, and the one at 10:30 isn't due yet.
+    assert.equal(games("18:20"), "n-eight");
+    assert.equal(games("18:28"), "n1 n2 n3 n4 n-late-listed");
+    assert.equal(games("18:30"), "n-eight");
+    assert.equal(e.asked.find((a) => a.at >= "18:00" && a.what === "propline NHL")?.at, "18:20");
+    // The spare goes first, so the look that finds PropLine back at 6:40 still asked it for the game that was due.
+    assert.equal(e.asked.find((a) => a.at >= "18:00" && a.what === "propline NBA")?.at, "18:40");
+    assert.equal(spare.filter((a) => a.at > "18:40").length, 0);
+    // The NBA needs nobody else meanwhile, and neither does PrizePicks' board. The NHL has SportsGameOdds as well.
+    const others = e.asked.filter((a) => a.at > "18:00" && !/^propline|^parlay|^sgo league/.test(a.what)).map((a) => a.what);
+    assert.ok(others.every((w) => w.startsWith("sgo") && !/ n/.test(w)), others.join("; "));
+    assert.equal(e.priced, e.onBoard);
+  });
+
   it("asks for less at once when a league takes PropLine too long", async () => {
     const e = await evening("live-slow");
     const nba = e.asked.filter((a) => /^propline (NBA|too slow)/.test(a.what));

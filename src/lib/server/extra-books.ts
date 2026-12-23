@@ -24,22 +24,22 @@ import {
   type OddsPapiCatalogue,
   type PriceOptions,
 } from "@/lib/extra-books";
-import { boardDue, boardOffers, nextBoardAt, type FullBoard } from "@/lib/full-board";
+import { boardDue, boardOffers, newestOf, nextBoardAt, type FullBoard } from "@/lib/full-board";
 import { BUSY_DAY, gamesIn, gamesToFind, gamesToRead, HORIZON_MS, leftToday, nextGameRead, wholeLeague, withGames, type GameClock, type MonthLeft, type Stretch } from "@/lib/game-reads";
 import { justSeen } from "@/lib/pricing/fresh";
 import { isFullGame } from "@/lib/pricing/price-row";
 import { listKeys, readBig, readJson, removeJson, withLock, writeJson } from "@/lib/server/cache";
-import { propLineBoard, propLineConfigured, propLineCovers, propLineDue, propLineFeeds, propLineHealth, propLineOn, refreshPropLine, type PropLineAsk } from "@/lib/server/propline";
+import { boardsAlong, propLineBoard, propLineConfigured, propLineCovers, propLineDue, propLineFeeds, propLineHealth, propLineOn, refreshPropLine, spareHealth, type PropLineAsk } from "@/lib/server/propline";
 import { askSource, SourceError } from "@/lib/server/source-error";
 import { joinProps, TENNIS, TENNIS_SPORT, tennisCatalogue, tennisFixtures, tennisOffers, tennisProps, type TennisCatalogue } from "@/lib/tennis";
 import { gameDay } from "@/lib/track";
 import type { ApiErrorInfo, ExtraBooksHealth, ExtraSource, ExtraSourceHealth, PropRow } from "@/lib/types";
 
 /**
- * Extra books, read on the server: PropLine (see lib/server/propline), SportsGameOdds (six US
- * sportsbooks) and OddsPapi (Pinnacle). While PropLine answers it has every price the desk
- * needs, minutes old at most: SportsGameOdds is then only asked where the books opened, once
- * for each game, and OddsPapi for tennis. When it doesn't, they're the desk's prices.
+ * Extra books, read on the server: PropLine with ParlayAPI as its spare (see lib/server/propline),
+ * SportsGameOdds (six US sportsbooks) and OddsPapi (Pinnacle). While PropLine or the spare answers
+ * it has every price the desk needs, minutes old at most: SportsGameOdds is then only asked where the
+ * books opened, once for each game, and OddsPapi for tennis. When neither does, they're the desk's prices.
  *
  * Both of their free plans are monthly allowances, so reads are paced, and nothing is read
  * past a day's share of what's left this month. SportsGameOdds counts games: a league's
@@ -52,7 +52,7 @@ const SGO_BASE = "https://api.sportsgameodds.com/v2";
 const OP_BASE = "https://api.oddspapi.io/v4";
 
 /** The sources with a monthly allowance. */
-type Monthly = Exclude<ExtraSource, "propline">;
+type Monthly = Exclude<ExtraSource, "propline" | "parlay">;
 
 /** Kept back from automatic reads so "Read now" still works late in the month. */
 const RESERVE: Record<Monthly, number> = { sgo: 100, oddspapi: 10 };
@@ -666,8 +666,9 @@ export async function readFullBoard(now = Date.now()): Promise<FullBoard> {
   const out: FullBoard = {};
   for (const saved of [await propLineBoard(), (await readBig<FullBoard>(BOARD_KEY)) ?? {}]) {
     for (const [league, read] of Object.entries(saved)) {
-      if (now - Date.parse(read.at) > BOARD_KEEP_MS || (out[league] && out[league].at >= read.at)) continue;
-      const ahead = <T extends { startsAt: string }>(xs: T[]) => xs.filter((x) => Date.parse(x.startsAt) > now);
+      const newest = newestOf(read);
+      if (now - Date.parse(newest) > BOARD_KEEP_MS || (out[league] && newestOf(out[league]) >= newest)) continue;
+      const ahead = <T extends { startsAt: string; at?: string }>(xs: T[]) => xs.filter((x) => Date.parse(x.startsAt) > now && now - Date.parse(x.at ?? read.at) <= BOARD_KEEP_MS);
       out[league] = { ...read, offers: ahead(read.offers), ...(read.promos ? { promos: ahead(read.promos) } : {}) };
     }
   }
@@ -675,13 +676,14 @@ export async function readFullBoard(now = Date.now()): Promise<FullBoard> {
 }
 
 /**
- * Times the board may still be read today, and when it last was. `live`: PropLine has it, read along with the
- * prices, so there's no counting. Reads only the saved state.
+ * Times the board may still be read today, and when it last was. `live`: PropLine or its spare has it for these
+ * leagues, read along with the prices, so there's no counting. Reads only the saved state.
  */
-export async function boardAllowance(now = Date.now()): Promise<{ left: number; last: number | null; live?: boolean }> {
-  if (await propLineOn(now)) {
-    const reads = Object.values(await propLineBoard()).map((b) => Date.parse(b.at));
-    return { left: Infinity, last: reads.length ? Math.max(...reads) : null, live: true };
+export async function boardAllowance(now = Date.now()): Promise<{ left: number; last: number | null; live?: ReadonlySet<string> }> {
+  const live = await boardsAlong(now);
+  if (live) {
+    const reads = Object.values(await propLineBoard()).map((b) => Date.parse(newestOf(b)));
+    return { left: Infinity, last: reads.length ? Math.max(...reads) : null, live };
   }
   if (!keyFor("oddspapi")) return { left: 0, last: null };
   const st = (await readState()).oddspapi;
@@ -699,10 +701,12 @@ export async function fullBoardDue(starts: Iterable<number>, now = Date.now()): 
 
 /**
  * Reads PrizePicks' board, without a PrizePicks credit: these leagues' from PropLine, or else every league's
- * at once with one OddsPapi request. True when it was read just now, by this desk or another one sharing the folder.
+ * at once with one OddsPapi request. The spare goes by its own clock, so there's none to be had from it here. True when
+ * it was read just now, by this desk or another one sharing the folder.
  */
 export async function refreshFullBoard(leagues: Iterable<string> = []): Promise<boolean> {
   if (await propLineOn()) return refreshPropLine(new Map(), { now: new Map([...leagues].map((l) => [l.toUpperCase(), 0])) });
+  if (await boardsAlong()) return false;
   const key = keyFor("oddspapi");
   if (!key) return false;
   await inflight;
@@ -1023,7 +1027,7 @@ export async function pricedStarts(now = Date.now()): Promise<number[]> {
 export async function extraBooksHealth(wanted: Wanted = new Map(), now = Date.now()): Promise<ExtraBooksHealth> {
   const state = await readState();
   const rest = { wanted, covered: await propLineCovers(now) };
-  const sources: ExtraSourceHealth[] = [await propLineHealth(wanted, now)];
+  const sources: ExtraSourceHealth[] = await Promise.all([propLineHealth(wanted, now), spareHealth(wanted, now)]);
   for (const source of ["sgo", "oddspapi"] as const) {
     const st = state[source];
     roll(st, now);

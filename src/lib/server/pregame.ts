@@ -35,7 +35,7 @@ import { entryKey } from "@/lib/pricing/pickem";
 import { settledBy } from "@/lib/readings";
 import { rereadPlan } from "@/lib/reread";
 import { extraKey } from "@/lib/extra-books";
-import { boardForPage, boardReadings, type FullBoard } from "@/lib/full-board";
+import { boardForPage, boardReadings, oldestOf, type FullBoard } from "@/lib/full-board";
 import { alertStatus, sendAlerts, sendResults } from "@/lib/server/alerts";
 import { readJson, withLock, writeJson } from "@/lib/server/cache";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
@@ -60,7 +60,6 @@ import { judgeFresh, type Judgement } from "@/lib/server/judge";
 import { learnFromFinished, priceOptions } from "@/lib/server/learn";
 import { buyPage } from "@/lib/server/pages";
 import { apiConfigured, PrizePicksApiError, readUsage } from "@/lib/server/prizepicks-api";
-import { PROPLINE_LEAGUES } from "@/lib/propline";
 import { propLineEvery, type PropLineAsk } from "@/lib/server/propline";
 import { noteReadings, readAgain } from "@/lib/server/readings";
 import { getCoverage } from "@/lib/server/reference";
@@ -98,9 +97,6 @@ const KEEP_APP_PICKS = 20;
 const SCORE_BACK_MS = 7 * 86_400_000;
 /** How often to see whether an entry you played has finished. */
 const RESULTS_EVERY_MS = 5 * MIN;
-
-/** The leagues PropLine has PrizePicks' board for. */
-const PROPLINE_COVERS: ReadonlySet<string> = new Set(PROPLINE_LEAGUES.map((l) => l.league));
 
 const switchedOff = () => process.env.DESK_PREGAME === "off";
 const iso = (t: number) => new Date(t).toISOString();
@@ -164,8 +160,8 @@ export async function pageWantsBoard(lines: { league: string; startsAt: string |
   return !live && boardForPage({ starts: gameStarts(lines.filter((l) => covered(l.league))), last, left, now });
 }
 
-/** Whether the board can say if PrizePicks still has this pick's number: OddsPapi's leaves out whole ones, PropLine's only has some leagues. */
-const onBoard = (c: PickCandidate, live = false) => (live ? PROPLINE_COVERS.has(c.league.toUpperCase()) : covered(c.league) && !Number.isInteger(c.line));
+/** Whether the board can say if PrizePicks still has this pick's number: OddsPapi's leaves out whole ones, and the one that's `live` only has some leagues. */
+const onBoard = (c: PickCandidate, live?: ReadonlySet<string>) => (live ? live.has(c.league.toUpperCase()) : covered(c.league) && !Number.isInteger(c.line));
 
 /** Whether an entry's numbers can still be checked before it's shown: by the board, or with a credit. */
 const canCheck = async (a: Allowance): Promise<boolean> => canReread(a) || (await boardAllowance(a.now)).left > 0;
@@ -225,7 +221,7 @@ async function spend<T>(nights: Night[], night: Night, ask: () => Promise<T>): P
  * it. `done`: none will be bought with what's left of today's games.
  */
 async function maybeBuy(nights: Night[], now: number): Promise<{ bought: { page: StatPage; note: NightPage } | null; done: boolean }> {
-  // PropLine's board has everything a page would show.
+  // PropLine's board has everything a page would show, and so does its spare's.
   if ((await boardAllowance(now)).live) return { bought: null, done: false };
   const night = tonight(nights, now);
   const [a, index, starts, opts, board] = await Promise.all([allowance(night, now, await creditsLeft(now)), extraIndex(now), pricedStarts(now), priceOptions(), readFullBoard(now)]);
@@ -279,7 +275,7 @@ async function settle(nights: Night[], was: Judgement, late: boolean): Promise<J
       await save(nights);
       continue;
     }
-    // The next look has it a minute or two from now, for nothing.
+    // The next look has it, for nothing.
     if (live && plan.some((c) => onBoard(c, live))) return seen;
     if (!canReread(await allowance(night, now, await creditsLeft(now)))) return seen;
     const got = await spend(nights, night, () => readAgain(plan));
@@ -523,9 +519,9 @@ export function startPregame(): void {
 /** PrizePicks' board as the pages put it: the leagues read within half an hour of the newest, as of the first of them. One whose next game is days off is read less. */
 function boardSeen(board: FullBoard): PregameStatus["board"] {
   const reads = Object.entries(board).flatMap(([league, r]) => (covered(league) ? [r] : []));
-  const newest = Math.max(...reads.map((r) => Date.parse(r.at)));
-  const recent = reads.filter((r) => newest - Date.parse(r.at) <= 30 * 60_000);
-  return recent.length ? { at: recent.map((r) => r.at).sort()[0]!, lines: recent.reduce((n, r) => n + r.offers.length, 0), whole: recent.every((r) => r.whole) } : null;
+  const newest = Math.max(...reads.map((r) => Date.parse(oldestOf(r))));
+  const recent = reads.filter((r) => newest - Date.parse(oldestOf(r)) <= 30 * 60_000);
+  return recent.length ? { at: recent.map(oldestOf).sort()[0]!, lines: recent.reduce((n, r) => n + r.offers.length, 0), whole: recent.every((r) => r.whole) } : null;
 }
 
 /** How the check stands, given when the games the desk has lines for start. Spends nothing. */

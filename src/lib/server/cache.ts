@@ -13,7 +13,7 @@ const CACHE_DIR = path.join(process.cwd(), ".cache");
  * them since, PrizePicks' whole board, the sportsbooks' prices, the check before games and the alerts it sends. So is the
  * side of each line the desks have shown. The slip, bets, settings and track record stay each desk's own.
  */
-const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "books-propline", "fullboard", "pregame", "readings", "alerts", "shown"];
+const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "books-propline", "books-parlay", "fullboard", "pregame", "readings", "alerts", "shown"];
 
 /** The other desk's folder, when this one uses it. */
 function sharedDir(): string | null {

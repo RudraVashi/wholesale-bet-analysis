@@ -177,8 +177,8 @@ npm run dev                  # http://127.0.0.1:43127
 
 The key is read only on the server (`src/lib/server/prizepicks-api.ts`, guarded by
 `server-only`). It never reaches the browser, the cache or logs. `.env.local` is
-gitignored. The optional keys (`PROPLINE_API_KEY`, `SPORTSGAMEODDS_API_KEY`, `ODDSPAPI_API_KEY`, the AI
-analyst's) follow the same rules.
+gitignored. The optional keys (`PROPLINE_API_KEY`, `PARLAY_API_KEY`, `SPORTSGAMEODDS_API_KEY`, `ODDSPAPI_API_KEY`,
+the AI analyst's) follow the same rules.
 
 ## On your phone
 
@@ -233,16 +233,17 @@ private: anyone who has it can read them. Settings makes a new one when you want
 
 ## Extra books (optional, free keys)
 
-The free cheat sheet usually prices a line with one or two books, and its chances run high. Three free APIs
-price the same PrizePicks lines properly. **PropLine is the one to have**: with it the other two mostly stand by.
+The free cheat sheet usually prices a line with one or two books, and its chances run high. Four free APIs
+price the same PrizePicks lines properly. **PropLine is the one to have**: with it the others mostly stand by.
 
 | Source | Key | Books | Free plan |
 |--------|-----|-------|-----------|
 | [PropLine](https://prop-line.com) | `PROPLINE_API_KEY` | DraftKings, FanDuel, BetMGM, BetRivers, Fanatics, theScore Bet (once ESPN BET), Hard Rock, Bovada, Pinnacle, Novig and ProphetX, with PrizePicks' whole board, its discounts, Underdog, Sleeper and Dabble | 1,000 requests a day; one reads a league, as of the last minute or two |
+| [ParlayAPI](https://parlay-api.com) | `PARLAY_API_KEY` | PropLine's spare: DraftKings, FanDuel, BetMGM, Caesars, BetRivers, Fanatics, Hard Rock, Bovada and ProphetX, with PrizePicks' normal lines, Underdog and Sleeper | 1,000 credits a month; one game takes 3, as of the last few minutes |
 | [SportsGameOdds](https://sportsgameodds.com) | `SPORTSGAMEODDS_API_KEY` | DraftKings, FanDuel, Caesars, BetMGM, ESPN BET, Bovada | 2,500 objects a month (each game in an answer counts once), prices updated every 10 minutes |
 | [OddsPapi](https://oddspapi.io) | `ODDSPAPI_API_KEY` | Pinnacle (the sharpest book), PrizePicks' whole board, and tennis | 250 requests a month; one request reads every league |
 
-Add the keys to `.env.local` and restart. All three plans stop at their limit and never charge.
+Add the keys to `.env.local` and restart. All four plans stop at their limit and never charge.
 
 **How they're used.** NBA, NFL, NHL and college football props (PropLine and SportsGameOdds), and NBA, NFL, NHL and
 college basketball (OddsPapi; Pinnacle rarely prices college props). A book's price counts when it quotes
@@ -283,9 +284,25 @@ FanDuel does from the night before, BetRivers from 7 to 11 hours ahead. Hard Roc
 On 122 games kept aside the numbers those two made look good said 57.8 and hit 55.2 (79 of 143), and were worth 57.2 at
 the start. ESPN's play-by-play scores them.
 
-When PropLine doesn't answer, or its day is used up, the other two take over as before, and what follows is how they
-go. While it does answer, SportsGameOdds is only asked where the sportsbooks opened, once a game, and OddsPapi only
-for tennis.
+**ParlayAPI** (`src/lib/parlay.ts`, `src/lib/server/parlay.ts`) fills in when PropLine hasn't answered for 5 minutes, for
+one league or for all of them, or is out of requests for the day. It's asked for one game at a time, since a whole league
+in one answer comes back cut short: every 10 minutes from 100 minutes before the start and once an hour earlier in the
+day, while a page is open or the check before games runs. What it says of a game takes the place of what PropLine last had
+on it, with its own time, and PropLine's next read takes the place of all of it. A day may take a third of what's left of
+the month; when that won't cover every game, the last 100 minutes come first and all of them are read a little less often.
+It doesn't say which sides PrizePicks takes, and has no ids for its lines, so those stay as PropLine last had them. A
+number that changed in the meantime counts from when it was first seen.
+
+Checked on Dec 23, 2026 against PropLine in the same second. On an NBA game it had 174 of 175 normal lines, all with the
+same number (the other had just moved), 59 of them with four sportsbooks where PropLine had 62, and chances 0.2 points
+apart in the middle and 1.6 at most. On an NFL game 30 hours ahead it had every line, but only 14 with four
+sportsbooks where PropLine had 36, so there SportsGameOdds is asked as well. The NHL had no games to check, and goes the same
+way. College football isn't asked for: it has some of those games twice, under other names. Kalshi and Polymarket are among
+its books too and are never asked for. Its terms: your own use, one account a person, prices kept 90 days at most (the
+desk keeps only the last read), and 21 or older when it's for betting.
+
+When neither answers, the other two take over, and what follows is how they go. While one does, SportsGameOdds is mostly
+only asked where the sportsbooks opened, once a game, and OddsPapi only for tennis.
 
 SportsGameOdds counts games, so each goes by its own clock (`src/lib/game-reads.ts`). A league's games are looked
 up once, and again when PrizePicks lists one the desk doesn't know. After that each is read by itself, for one
@@ -332,16 +349,16 @@ free cheat sheet. The desk looks for them by itself, with no page open, for as l
 
 - **When.** With a PropLine key, after every read of it: every 2 minutes from an hour and a half before a game, every
   3 minutes earlier in the day and every 20 at night. That needs no credits and nothing below about boards and pages: PrizePicks'
-  numbers and the sportsbooks' prices come together. Without it, every 10 minutes from 90 minutes before a game until
-  it starts, for the NBA, NFL, NHL and college football. Between times it only reads the free cheat sheet once an hour,
+  numbers and the sportsbooks' prices come together. Without it, or while its spare fills in, every 10 minutes from 90
+  minutes before a game until it starts, for the NBA, NFL, NHL and college football. Between times it only reads the free cheat sheet once an hour,
   to learn when the next games are.
 - **What it reads.** The cheat sheet (free), the extra books when their last prices are running out, the injury
   report, and **PrizePicks' whole board**: with the OddsPapi key, one free request brings every normal line with a
   half-point number in five leagues, about 1,600 on a full night where the sheet has 200 (`src/lib/full-board.ts`).
   It's read about 50 minutes before each wave of games, again when an entry's numbers need checking, and when
   someone opens a page in the last 90 minutes and the last read is over 10 minutes old.
-- **What credits are for.** PropLine's board has every normal line, so none are spent while it answers. OddsPapi's
-  leaves out whole numbers and a few stats, and up to 3 PrizePicks credits a day fill that in. A page costs 1 credit
+- **What credits are for.** PropLine's board has every normal line, and so has its spare's, so none are spent while one of
+  them answers. OddsPapi's leaves out whole numbers and a few stats, and up to 3 PrizePicks credits a day fill that in. A page costs 1 credit
   and is 100 standard lines of one stat for games that start close together: the one where the books' prices have
   moved the most since they opened, on lines the board didn't have, and only when that should turn up a good pick in
   at least one game.

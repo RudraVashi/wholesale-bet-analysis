@@ -12,6 +12,7 @@ export interface Tested {
 }
 
 export const TESTED: Tested[] = [
+  { idea: "Look for goblins and demons PrizePicks has priced wrong", found: "It gives them nearly the chance the sportsbooks do. Of 169 that should hit 30 times in 100 or more, half were within 1.2 points and none was off by more than 5.5. The best was 6% likelier than PrizePicks says, and an entry takes 12% on every pick to break even.", kept: false, on: "Dec 23, 2026: 300 NBA lines" },
   { idea: "Look for picks in first-quarter points", found: "FanDuel and BetRivers both price them. On 122 games kept aside for the test the numbers they made look good said 57.8 and hit 55.2, 79 of 143, and were still worth 57.2 at the start. At the desk's own pace that's about two more good picks on a night of ten games, and six in ten of those are gone within 3 minutes.", kept: true, on: "Dec 23, 2026: 154 NBA games" },
   { idea: "Look on PrizePicks' other quarter, half and soccer boards", found: "There's nothing to judge them by. Of its 34,600 lines 3 in 10 were soccer, where sportsbooks price one side only, and for the other quarters and halves one sportsbook or none has both.", kept: false, on: "Dec 22, 2026: one night's boards" },
   { idea: "Look at football days before the game", found: "Of 28 good numbers in 44 games the desk's usual hours find 17, and looking every half hour from three days ahead finds 20. A third more was asked for beforehand, for 133 more requests a week.", kept: false, on: "Dec 23, 2026: 44 NFL games" },

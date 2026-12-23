@@ -3,10 +3,11 @@
  * with pretend sources, a pretend clock and a folder of its own. Nothing goes out. Prints what was asked for and
  * what came of it, for extra-books.test.ts.
  *
- *   node --conditions=react-server --import tsx src/lib/server/extra-books.evening.ts [page | fresh | outdated | live | live-down | live-short | live-slow]
+ *   node --conditions=react-server --import tsx src/lib/server/extra-books.evening.ts [page | fresh | outdated | live | live-down | live-spare | live-short | live-slow]
  *
  * page: someone has a page open all day. fresh: nothing was ever read. outdated: the saved list of markets no longer fits.
  * live: with a PropLine key. live-down: PropLine doesn't answer from 6 PM, breaks off halfway from 6:30, and is back at 6:40.
+ * live-spare: with a ParlayAPI key too, and PropLine doesn't answer from 6 PM, for the NHL until 6:20 and for the NBA until 6:40.
  * live-short: hardly any of its requests are left until the next ones at 7 PM. live-slow: from 6 PM the NBA in one answer
  * takes it too long, and from 6:30 half of it does too.
  */
@@ -27,7 +28,7 @@ const iso = (t: number) => new Date(t).toISOString();
 const clockOf = (t: number) => iso(t - 5 * HOUR).slice(11, 16);
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "desk-evening-"));
-Object.assign(process.env, { DESK_SHARED_DIR: dir, SPORTSGAMEODDS_API_KEY: "pretend", ODDSPAPI_API_KEY: "pretend", PROPLINE_API_KEY: live ? "pretend" : "" });
+Object.assign(process.env, { DESK_SHARED_DIR: dir, SPORTSGAMEODDS_API_KEY: "pretend", ODDSPAPI_API_KEY: "pretend", PROPLINE_API_KEY: live ? "pretend" : "", PARLAY_API_KEY: how === "live-spare" ? "pretend" : "" });
 
 let clock = at(10);
 Date.now = () => clock;
@@ -173,7 +174,8 @@ function propLine(url: URL): Response {
   const today = iso(clock).slice(0, 10);
   if (requests.day !== today) Object.assign(requests, { used: 0, day: today });
   requests.used += 1;
-  if (how === "live-down" && clock >= at(18) && clock < at(18, 30)) {
+  const downUntil = how === "live-down" ? at(18, 30) : how === "live-spare" ? at(18, league === "NBA" ? 40 : 20) : 0;
+  if (clock >= at(18) && clock < downUntil) {
     note("propline fails");
     return answer({ detail: "server trouble" }, 503);
   }
@@ -207,9 +209,30 @@ function propLine(url: URL): Response {
   });
 }
 
+/** Credits used this month. Its lists of games are free. */
+let credits = 100;
+
+function parlay(url: URL): Response {
+  const league = url.pathname.includes("basketball_nba") ? "NBA" : "NHL";
+  const list = url.pathname.endsWith("/events");
+  const cost = list ? 0 : 3;
+  credits += cost;
+  const headers = { "x-requests-used": String(credits), "x-requests-remaining": String(1000 - credits), "x-requests-last": String(cost) };
+  const games = GAMES.filter((g) => g.league === league && g.start > clock && on(g));
+  if (list) {
+    note(`parlay ${league}`);
+    return answer(games.map((g) => ({ id: `a-${g.id}`, home_team: `${g.id} home`, away_team: `${g.id} away`, commence_time: iso(g.start) })), 200, headers);
+  }
+  const g = games.find((x) => `a-${x.id}` === url.searchParams.get("eventId"))!;
+  note(`parlay game ${g.id}`);
+  const row = (bookmaker: string, price: number, extra: object = {}) => ({ event_id: `a-${g.id}`, bookmaker, player: playerOf(g), market_key: "player_points", period: "FULL", line: 20.5, over_price: price, under_price: price, last_update: iso(clock - MIN), ...extra });
+  return answer([...["draftkings", "fanduel", "betmgm", "caesars"].map((b) => row(b, -110)), row("prizepicks", 100, { odds_type: "standard" })], 200, headers);
+}
+
 globalThis.fetch = (async (input: string | URL) => {
   const url = new URL(String(input));
   if (url.host === "api.prop-line.com" && live) return propLine(url);
+  if (url.host === "parlay-api.com" && how === "live-spare") return parlay(url);
   if (url.host === "api.sportsgameodds.com") return sportsGameOdds(url);
   if (url.host === "api.oddspapi.io") return oddsPapi(url);
   throw new Error(`asked ${url.host}`);
@@ -260,7 +283,7 @@ async function evening() {
       const has = (source: string) =>
         prices.some((p) => p.startsAt === iso(g.start) && (p.game == null || p.game === g.id || p.game === `p-${g.id}`) && p.prices.some((x) => x.source === source && clock - Date.parse(x.fetchedAt) <= usableFor(Date.parse(x.fetchedAt), g.start)));
       out.onBoard += 1;
-      if (has("propline") || has("sgo")) out.priced += 1;
+      if (has("propline") || has("parlay") || has("sgo")) out.priced += 1;
       if (has("oddspapi")) out.pinnacle += 1;
     }
   }

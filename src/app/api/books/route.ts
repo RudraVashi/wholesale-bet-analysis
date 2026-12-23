@@ -5,7 +5,7 @@ import { readPrices } from "@/lib/server/pregame";
 import { isSameOrigin } from "@/lib/server/same-origin";
 
 /**
- * Extra books (PropLine, SportsGameOdds, OddsPapi): GET reports how they stand and spends nothing.
+ * Extra books (PropLine, ParlayAPI, SportsGameOdds, OddsPapi): GET reports how they stand and spends nothing.
  * POST reads every league the desk has lines for in the next 12 hours that wasn't just read, from
  * their allowances; this app's own pages only.
  */

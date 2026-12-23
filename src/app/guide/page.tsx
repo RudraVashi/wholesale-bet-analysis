@@ -399,8 +399,8 @@ export default function GuidePage() {
         </p>
         <p>
           One thing can spend by itself: <To href="/settings#evening">the check before games</To>, up to 3 credits a day, or fewer if you say so in Settings. While
-          PropLine answers it needs none: that has PrizePicks&apos; whole board. Without it the board comes through the free OddsPapi key, which leaves out whole
-          numbers and a few stats. Then one credit is kept to read an entry&apos;s whole numbers again before it&apos;s shown, and costs nothing when PrizePicks has
+          PropLine or its spare answers it needs none: they have PrizePicks&apos; whole board. Without them it comes through the free OddsPapi key, which leaves out
+          whole numbers and a few stats. Then one credit is kept to read an entry&apos;s whole numbers again before it&apos;s shown, and costs nothing when PrizePicks has
           taken one down. The others each load 100 lines the board didn&apos;t have, of the stat where the sportsbooks&apos; prices have moved the most.
         </p>
         <p>
@@ -410,9 +410,10 @@ export default function GuidePage() {
           sends them in its own order, so one read can be nearly all one game&apos;s; <B>Next 100 · 1 cr</B> reads further.
         </p>
         <p>
-          Three optional free keys add the sportsbooks. PropLine is the one to have: ten US books and exchanges, PrizePicks&apos; board with its discounts, Underdog,
-          Sleeper and Dabble, all from the same minute, 1,000 reads a day. SportsGameOdds and OddsPapi (Pinnacle, the sharpest, and tennis) have monthly allowances and
-          take over when it doesn&apos;t answer. The desk paces all three.{" "}
+          Four optional free keys add the sportsbooks. PropLine is the one to have: ten US books and exchanges, PrizePicks&apos; board with its discounts, Underdog,
+          Sleeper and Dabble, all from the same minute, 1,000 reads a day. ParlayAPI is its spare: when PropLine hasn&apos;t answered for 5 minutes it has the same for
+          an NBA, NFL or NHL game at a time, about 330 games a month. SportsGameOdds and OddsPapi (Pinnacle, the sharpest, and tennis) have monthly allowances too and
+          do the rest. The desk paces all four.{" "}
           <B>+10 books</B> next to the prices shows when they were read, and <To href="/settings">Settings</To> what&apos;s left. Books copy each other, so ten that
           agree aren&apos;t ten opinions.
         </p>

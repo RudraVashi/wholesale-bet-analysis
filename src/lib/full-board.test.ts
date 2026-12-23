@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compactCatalogue, sgoEventProps, type ExtraFeed } from "@/lib/extra-books";
-import { BOARD_LEAD_MS, boardDue, boardForPage, boardOffers, boardReadings, namesIn, nextBoardAt, teamIndex, withBoard, type FullBoard } from "@/lib/full-board";
+import { BOARD_LEAD_MS, boardDue, boardForPage, boardOffers, boardReadings, namesIn, nextBoardAt, teamIndex, withBoard, withGameReads, type FullBoard } from "@/lib/full-board";
 import type { CheatRow, CheatSheet, PropRow } from "@/lib/types";
 
 const NOW = Date.parse("2026-12-21T22:28:00.000Z");
@@ -224,6 +224,47 @@ describe("what it says about lines saved from elsewhere", () => {
     assert.equal(reads(saved({ tier: "goblin" })), undefined);
     // A line read since then knows better.
     assert.equal(reads(saved({ observedAt: "2026-12-21T22:30:00.000Z" })), undefined);
+  });
+});
+
+describe("a game read by itself, after the rest of the league", () => {
+  const at = "2026-12-21T22:40:00.000Z";
+  const teams: [string, string] = ["PHI", "MIN"];
+  const whole = { ...board([offer({ game: "7", teams }), offer({ game: "7", teams, player: "Tyrese Maxey", line: 27.5 }), offer({ game: "7", teams, player: "Tyrese Maxey", stat: "1Q Points", line: 7.5 }), offer({ game: "8", teams: ["LAL", "BOS"], player: "Jaylen Brown", line: 24 })]).NBA!, whole: true };
+  const read = withGameReads(whole, [{ id: "7", read: { at, offers: [offer({ game: "7", teams, line: 17.5, since: at }), offer({ id: "", game: "7", teams, player: "Jaden McDaniels", line: 11.5 })] } }]);
+
+  it("takes the place of what that game had, with its own time", () => {
+    assert.equal(read.at, whole.at);
+    assert.deepEqual(
+      read.offers.map((o) => [o.player, o.stat, o.line, o.at ?? null]),
+      [
+        // It had nothing on first quarters, so nothing's known about those.
+        ["Tyrese Maxey", "1Q Points", 7.5, null],
+        ["Jaylen Brown", "Points", 24, null],
+        ["Naz Reid", "Points", 17.5, at],
+        ["Jaden McDaniels", "Points", 11.5, at],
+      ],
+    );
+  });
+
+  it("says when each number was seen, and what's down in that game only", () => {
+    // The free list is newer than the league's last read, and older than the game's.
+    const list = sheet([listed(), listed({ player: "Tyrese Maxey", team: "PHI", opponent: "MIN", line: 27.5 }), listed({ player: "Derrick White", team: "BOS", opponent: "LAL", line: 15.5 })], "2026-12-21T22:35:00.000Z");
+    const rows = withBoard(list, { NBA: read }, none, none, NOW).rows;
+    const by = Object.fromEntries(rows.filter((r) => r.stat === "Points").map((r) => [r.player, [r.line, r.seenAt ?? null, r.id ?? null]]));
+    assert.deepEqual(by, {
+      "Naz Reid": [17.5, at, "pp_18361437"],
+      "Derrick White": [15.5, null, null],
+      "Jaylen Brown": [24, whole.at, "pp_18361437"],
+      // Nobody has said what its id is.
+      "Jaden McDaniels": [11.5, at, null],
+    });
+  });
+
+  it("starts a league that was never read", () => {
+    const only = withGameReads(undefined, [{ id: "7", read: { at, offers: [offer({ game: "7", teams })] } }]);
+    const rows = withBoard(sheet([listed({ player: "Derrick White", team: "BOS", opponent: "LAL" })]), { NBA: only }, none, none, NOW).rows;
+    assert.deepEqual(rows.map((r) => [r.player, r.seenAt ?? null]), [["Derrick White", null], ["Naz Reid", at]]);
   });
 });
 

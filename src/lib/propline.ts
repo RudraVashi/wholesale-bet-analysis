@@ -47,6 +47,8 @@ export const PROPLINE_BOOKS: Record<string, BookId> = {
   novig: "novig",
   prophetx: "prophetx",
 };
+/** With Caesars, which PropLine doesn't have. The spare does, and its answers are read the same way (see lib/parlay). */
+const BOOKS: Record<string, BookId> = { ...PROPLINE_BOOKS, caesars: "caesars" };
 const PRIZEPICKS = "prizepicks";
 /** The other pick'em apps it has. Their prices are what they pay, never a sportsbook's opinion. */
 const APPS: ReadonlySet<string> = new Set(["underdog", "sleeper", "dabble"] satisfies AppId[]);
@@ -129,7 +131,7 @@ const codes = (s: string) => new Map(s.split("|").map((x) => [x.slice(0, x.lastI
 /** PrizePicks' short code for each team, by its full name. College teams have no shared codes: those come from the free list. */
 const TEAMS: Record<string, Map<string, string>> = {
   NBA: codes(
-    "Atlanta Hawks ATL|Boston Celtics BOS|Brooklyn Nets BKN|Charlotte Hornets CHA|Chicago Bulls CHI|Cleveland Cavaliers CLE|Dallas Mavericks DAL|Denver Nuggets DEN|Detroit Pistons DET|Golden State Warriors GSW|Houston Rockets HOU|Indiana Pacers IND|Los Angeles Clippers LAC|Los Angeles Lakers LAL|Memphis Grizzlies MEM|Miami Heat MIA|Milwaukee Bucks MIL|Minnesota Timberwolves MIN|New Orleans Pelicans NOP|New York Knicks NYK|Oklahoma City Thunder OKC|Orlando Magic ORL|Philadelphia 76ers PHI|Phoenix Suns PHX|Portland Trail Blazers POR|Sacramento Kings SAC|San Antonio Spurs SAS|Toronto Raptors TOR|Utah Jazz UTA|Washington Wizards WAS",
+    "Atlanta Hawks ATL|Boston Celtics BOS|Brooklyn Nets BKN|Charlotte Hornets CHA|Chicago Bulls CHI|Cleveland Cavaliers CLE|Dallas Mavericks DAL|Denver Nuggets DEN|Detroit Pistons DET|Golden State Warriors GSW|Houston Rockets HOU|Indiana Pacers IND|Los Angeles Clippers LAC|LA Clippers LAC|Los Angeles Lakers LAL|Memphis Grizzlies MEM|Miami Heat MIA|Milwaukee Bucks MIL|Minnesota Timberwolves MIN|New Orleans Pelicans NOP|New York Knicks NYK|Oklahoma City Thunder OKC|Orlando Magic ORL|Philadelphia 76ers PHI|Phoenix Suns PHX|Portland Trail Blazers POR|Sacramento Kings SAC|San Antonio Spurs SAS|Toronto Raptors TOR|Utah Jazz UTA|Washington Wizards WAS",
   ),
   NHL: codes(
     "Anaheim Ducks ANA|Boston Bruins BOS|Buffalo Sabres BUF|Calgary Flames CGY|Carolina Hurricanes CAR|Chicago Blackhawks CHI|Colorado Avalanche COL|Columbus Blue Jackets CBJ|Dallas Stars DAL|Detroit Red Wings DET|Edmonton Oilers EDM|Florida Panthers FLA|Los Angeles Kings LA|Minnesota Wild MIN|Montreal Canadiens MTL|Nashville Predators NSH|New Jersey Devils NJ|New York Islanders NYI|New York Rangers NYR|Ottawa Senators OTT|Philadelphia Flyers PHI|Pittsburgh Penguins PIT|San Jose Sharks SJ|Seattle Kraken SEA|St. Louis Blues STL|Tampa Bay Lightning TB|Toronto Maple Leafs TOR|Utah Mammoth UTA|Vancouver Canucks VAN|Vegas Golden Knights VGK|Washington Capitals WSH|Winnipeg Jets WPG",
@@ -139,8 +141,11 @@ const TEAMS: Record<string, Map<string, string>> = {
   ),
 };
 
+/** PrizePicks' code for a team, or its name in a league without those. */
+export const teamCode = (league: string, name: string): string => TEAMS[league]?.get(name) ?? name;
+
 /** A price its book hasn't been seen offering for this long is left out of the answer. */
-const MAX_AGE_S = 15 * 60;
+export const MAX_AGE_S = 15 * 60;
 
 /** Less than everything of a league. */
 export interface PropLinePart {
@@ -323,7 +328,7 @@ export function propLineGame(raw: unknown, { league, sport }: Pick<PropLineLeagu
   const promos: (BoardPromo & { player_: string })[] = [];
   const apps: (AppLine & { player_: string })[] = [];
   for (const b of ev.bookmakers ?? []) {
-    const book = PROPLINE_BOOKS[b.key ?? ""];
+    const book = BOOKS[b.key ?? ""];
     const app = APPS.has(b.key ?? "") ? (b.key as AppId) : null;
     if (!book && !app && b.key !== PRIZEPICKS) continue;
     for (const m of b.markets ?? []) {
@@ -380,8 +385,7 @@ export function propLineGame(raw: unknown, { league, sport }: Pick<PropLineLeagu
   };
   const known = <T extends { player: string; player_: string }>({ player_, ...x }: T): Omit<T, "player_"> => ({ ...x, player: spelled.get(player_) ?? x.player, ...(sideOf(player_) ?? {}) });
   // By their codes, so a player nobody places is in the same game as one who is.
-  const code = (name: string) => TEAMS[league]?.get(name) ?? name;
-  const both = ev.away_team && ev.home_team ? ([code(ev.away_team), code(ev.home_team)] as [string, string]) : null;
+  const both = ev.away_team && ev.home_team ? ([teamCode(league, ev.away_team), teamCode(league, ev.home_team)] as [string, string]) : null;
 
   /** The numbers anyone but the sportsbooks has for a prop. */
   const wanted = new Map<string, Set<number>>();
@@ -441,11 +445,11 @@ export function namedAs(lines: AppLine[], was: AppLine[]): AppLine[] {
   });
 }
 
-/** PrizePicks' board for a league, from its games: null when the answer had none of it, which says nothing about what's up. */
-export function boardOf(games: PropLineGame[]): BoardRead | null {
+/** PrizePicks' board for a league, from its games: null when the answer had none of it, which says nothing about what's up. `known`: stats sportsbooks price, whether or not these games show it. */
+export function boardOf(games: PropLineGame[], known: Iterable<string> = []): BoardRead | null {
   const at = games.reduce<string | null>((a, g) => latest(a, g.boardAt), null);
   if (!at) return null;
-  const priced = new Set(games.flatMap((g) => g.props.map((p) => p.stat)));
+  const priced = new Set([...known, ...games.flatMap((g) => g.props.map((p) => p.stat))]);
   return {
     at: new Date(ms(at)).toISOString(),
     whole: true,
@@ -475,7 +479,7 @@ export function usefulPrices(prices: ExtraPrice[], wanted: Iterable<number>): Ex
 // An answer as it arrives.
 
 /**
- * Cuts a JSON list into its entries as the text arrives. An answer is 15 to 45 MB: this way only one game of it
+ * Cuts a JSON list into its entries as the text arrives. An answer can be over 100 MB: this way only one game of it
  * is in memory at a time. `whole`: the list has ended, so nothing's missing.
  */
 export function listSplitter(): { push: (chunk: string) => unknown[]; whole: () => boolean } {
