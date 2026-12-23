@@ -38,9 +38,12 @@ describe("how a slip is doing", () => {
   });
 
   it("explains a pick that didn't count", () => {
-    assert.deepEqual(says("power-3", "hit", "hit", "void"), ["2 of 2 hit", "It pays 3× your money. One doesn't count, so it pays as a smaller entry."]);
-    assert.match(says("flex-5", "hit", "hit", "hit", "void", "push")[1]!, / Two don't count, so it pays as a smaller entry\.$/);
-    assert.equal(says("power-3", "hit", "void", "open")[1], "Still alive: it pays 3× if the last one hits. One doesn't count, so it pays as a smaller entry.");
-    assert.equal(says("power-2", "void", "void")[0], "None of these counted");
+    assert.deepEqual(says("power-3", "hit", "hit", "void"), ["2 of 2 hit", "It pays 3× your money. One didn't count, so it's scored as a 2-pick."]);
+    assert.match(says("flex-5", "hit", "hit", "hit", "void", "push")[1]!, / Two didn't count, so it's scored as a 3-pick\.$/);
+    assert.equal(says("power-3", "hit", "void", "open")[1], "Still alive: it pays 3× if the last one hits. One didn't count, so it's scored as a 2-pick.");
+    // A losing one isn't said to pay anything.
+    assert.deepEqual(says("flex-6", "miss", "miss", "void", "miss", "hit", "hit"), ["2 of 5 hit", "It pays nothing. One didn't count, so it's scored as a 5-pick."]);
+    assert.deepEqual(says("power-2", "void", "void"), ["None of these counted", "You get your money back."]);
+    for (const last of ["open", "miss"] as const) assert.equal(says("power-2", "void", last)[1], "One didn't count, and that leaves too few for an entry, so you get your money back.");
   });
 });

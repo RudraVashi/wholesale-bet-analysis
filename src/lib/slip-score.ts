@@ -33,8 +33,11 @@ export function scoreTitle({ hits, misses, out, open }: SlipScore): string {
 
 /** Under it: what that comes to. */
 export function scoreLine({ hits, misses, out, open, pays }: SlipScore, power: boolean): string {
-  const smaller = out ? ` ${out === 1 ? "One doesn't" : `${countWord(out).replace(/^./, (c) => c.toUpperCase())} don't`} count, so it pays as a smaller entry.` : "";
   if (pays == null) return "Each pick is scored once its game is over.";
+  const left = hits + misses + open;
+  const didnt = `${out === 1 ? "One" : countWord(out).replace(/^./, (c) => c.toUpperCase())} didn't count`;
+  if (out && left === 1) return `${didnt}, and that leaves too few for an entry, so you get your money back.`;
+  const smaller = out && left ? ` ${didnt}, so it's scored as a ${left}-pick.` : "";
   if (open === 0) return `${pays === 0 ? "It pays nothing." : pays === 1 ? "You get your money back." : `It pays ${times(pays)} your money.`}${smaller}`;
   if (pays === 0) return `It has already lost: ${power ? "one miss ends a Power Play" : "that's too many misses for a Flex Play"}.`;
   if (hits + misses + out === 0) return `It pays ${times(pays)} if they all hit. Each is scored once its game is over.`;

@@ -72,7 +72,7 @@ export function SlipResults(p: SlipResultsProps) {
   const back = paid ?? pay?.multiplier ?? null;
 
   let headline: string;
-  if (allDone) headline = `${hits} of ${hits + misses} hit${out ? ` (${out} void or push, so it pays as a smaller entry)` : ""}`;
+  if (allDone) headline = `${hits} of ${hits + misses} hit${out ? ` (${out} void or push${hits + misses > 1 ? `, so it's scored as a ${hits + misses}-pick` : ""})` : ""}`;
   else if (finishedLegs === 0) headline = playing ? `${playing} game${playing === 1 ? "" : "s"} under way; nothing graded yet` : "Waiting on the first results";
   else headline = `${hits} hit, ${misses} missed so far · ${open} still to ${playing ? "finish" : "play"}`;
 
