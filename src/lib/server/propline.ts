@@ -2,10 +2,13 @@ import "server-only";
 import type { AppLine } from "@/lib/apps";
 import { SOURCE_LABEL, type ExtraFeed } from "@/lib/extra-books";
 import type { FullBoard } from "@/lib/full-board";
+import { PICK_DEFAULTS } from "@/lib/pick";
 import {
   boardOf,
+  joinShares,
   leaguesDue,
   listSplitter,
+  namedAs,
   nextRead,
   PROPLINE_LEAGUES,
   propLineGame,
@@ -14,6 +17,7 @@ import {
   RESERVE,
   type PropLineGame,
   type PropLineLeague,
+  type PropLinePart,
   type ReadPlan,
 } from "@/lib/propline";
 import { readBig, readJson, withLock, writeJson } from "@/lib/server/cache";
@@ -37,8 +41,16 @@ const LOCK = "books-propline-read";
 const DAY_LIMIT = 1000;
 const TIMEOUT_S = 60;
 const MIN = 60_000;
-/** A lock older than this is a crashed run's: every league is read at once, and none takes longer than the timeout. */
+/** A lock older than this is a crashed run's: every league is read at once, and none takes longer than two timeouts. */
 const STALE_MS = 3 * MIN;
+/**
+ * A league that takes PropLine too long is asked for in two shares of the stats, or in four when those do too, for the
+ * next two hours. On Dec 23, 2026, with 15 NBA games on, everything in one was 110 MB: mostly 13 to 15 seconds, but
+ * from 12:10 to 12:13 PM it failed after 40, twice. Two halves asked for together took 7 and 10.
+ */
+const MOST_SHARES = 4;
+const SHARES_MS = 120 * MIN;
+const SHARE_GAP_MS = 400;
 /** After a try that failed, it's not asked again for this long. */
 const RETRY_MS = MIN;
 /** With nothing but failures for this long, the other sources take over. */
@@ -47,6 +59,9 @@ const GIVE_UP_MS = 5 * MIN;
 const LEAST_MS = MIN;
 /** A league read this recently has PropLine's prices to go by. In the quietest hours it's read every 20 minutes. */
 const COVERS_MS = 25 * MIN;
+/** The other apps' lines by themselves: a page waits for them, so not for long, and not for ones this new. */
+const LINES_TIMEOUT_S = 4;
+const LINES_LEAST_MS = 45_000;
 
 interface State {
   /** When each league was last read. */
@@ -60,8 +75,10 @@ interface State {
   failingSince: string | null;
   retryAfter: string | null;
   error: ApiErrorInfo | null;
+  /** The leagues asked for in shares, how many, and until when. */
+  shares: Record<string, { of: number; until: string }>;
 }
-const EMPTY: State = { read: {}, used: null, limit: null, resetsAt: null, lastAttemptAt: null, failingSince: null, retryAfter: null, error: null };
+const EMPTY: State = { read: {}, used: null, limit: null, resetsAt: null, lastAttemptAt: null, failingSince: null, retryAfter: null, error: null, shares: {} };
 
 const iso = (t: number) => new Date(t).toISOString();
 const ms = (at: string | null | undefined) => {
@@ -82,6 +99,8 @@ const leftToday = (st: State, now: number) => (st.limit ?? DAY_LIMIT) - ((ms(st.
 /** When each league's games ahead start, ms. */
 export type Starts = ReadonlyMap<string, readonly number[]>;
 
+const sharesOf = (st: State, league: string, now: number): number => ((ms(st.shares[league]?.until) ?? 0) > now ? st.shares[league]!.of : 1);
+
 const planOf = (st: State, starts: Starts, now: number, watched?: boolean): ReadPlan => ({
   now,
   starts,
@@ -89,6 +108,7 @@ const planOf = (st: State, starts: Starts, now: number, watched?: boolean): Read
   left: leftToday(st, now),
   resetsAt: Math.max(ms(st.resetsAt) ?? 0, 0) > now ? ms(st.resetsAt)! : nextDay(now),
   watched,
+  requests: Object.fromEntries(Object.keys(st.shares).map((l) => [l, sharesOf(st, l, now)])),
 });
 
 const answering = (st: State, now: number) => leftToday(st, now) > RESERVE && !(st.failingSince && now - ms(st.failingSince)! >= GIVE_UP_MS);
@@ -174,11 +194,79 @@ async function readDue(key: string, starts: Starts, ask: PropLineAsk): Promise<b
   return read.length > 0;
 }
 
-/** One league's games, each taken out of the answer as it arrives. */
+let reading: Promise<boolean> | null = null;
+
+/**
+ * Reads only the other apps' lines, in these leagues: for someone who has just opened a page. An app moves a good
+ * number within minutes, and what the last whole read saw is up to five minutes old. A request a league, and half a
+ * second. True when there are new ones; when it fails, what was read before stands.
+ */
+export function refreshAppLines(leagues: Iterable<string>): Promise<boolean> {
+  const key = keyOf();
+  if (!key) return Promise.resolve(false);
+  const wanted = new Set(leagues);
+  reading ??= withLock(`${APPS}-read`, MIN, () => readLines(key, wanted))
+    .then((read) => read === true)
+    .catch(() => false)
+    .finally(() => {
+      reading = null;
+    });
+  return reading;
+}
+
+async function readLines(key: string, wanted: ReadonlySet<string>): Promise<boolean> {
+  const now = Date.now();
+  const [st, saved] = [await readState(), await propLineApps()];
+  if (!answering(st, now)) return false;
+  const ahead = ({ startsAt }: AppLine) => Date.parse(startsAt) > now && Date.parse(startsAt) - now <= PICK_DEFAULTS.horizonHours * 3_600_000;
+  const due = PROPLINE_LEAGUES.filter(({ league }) => wanted.has(league) && saved[league]?.lines.some(ahead) && now - (ms(saved[league].at) ?? 0) >= LINES_LEAST_MS);
+  // Its count of the day's requests comes with the next whole read as well, so it isn't saved from here.
+  const answers = await Promise.allSettled(due.map(async (l) => [l.league, await ask(l, key, st, now, { appsOnly: true })] as const));
+  const read = answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : []));
+  if (read.length) await saveApps(Object.fromEntries(read.map(([league, games]) => [league, { at: iso(now), lines: namedAs(games.flatMap((g) => g.apps), saved[league]!.lines) }])));
+  return read.length > 0;
+}
+
+/** Saves the apps' lines, a league at a time. The two kinds of reads can end together, so each waits its turn, and a whole one that began first doesn't put older lines back. */
+async function saveApps(read: SavedApps): Promise<void> {
+  const save = async () => {
+    const had = await propLineApps();
+    await writeJson(APPS, { ...had, ...Object.fromEntries(Object.entries(read).filter(([league, { at }]) => !((had[league]?.at ?? "") > at))) });
+    return true;
+  };
+  for (let i = 0; i < 40; i += 1) {
+    if (await withLock(`${APPS}-save`, 10_000, save)) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+/** It didn't get everything together in time, or not all of it across: less at once may make it. */
+const tooMuch = (err: unknown) => err instanceof SourceError && (err.status === 504 || err.status === 524 || err.info.code === "timeout" || err.info.code === "cut_short");
+
+/** One league's games, with everything on them. */
 async function readLeague(l: PropLineLeague, key: string, st: State, now: number): Promise<PropLineGame[]> {
+  // PropLine takes ten requests at once and then five a second, and the other leagues are being read too.
+  const share = async (at: number, of: number) => {
+    await new Promise((r) => setTimeout(r, at * SHARE_GAP_MS));
+    return ask(l, key, st, now, { share: { at, of } });
+  };
+  const inShares = async (of: number) => (of === 1 ? ask(l, key, st, now) : joinShares(await Promise.all(Array.from({ length: of }, (_, at) => share(at, of)))));
+  const of = sharesOf(st, l.league, now);
+  try {
+    return await inShares(of);
+  } catch (err) {
+    if (!tooMuch(err) || of >= MOST_SHARES) throw err;
+    st.shares = { ...st.shares, [l.league]: { of: of * 2, until: iso(now + SHARES_MS) } };
+    return inShares(of * 2);
+  }
+}
+
+/** One answer's games, each taken out of it as it arrives. */
+async function ask(l: PropLineLeague, key: string, st: State, now: number, part: PropLinePart = {}): Promise<PropLineGame[]> {
+  const timeout = part.appsOnly ? LINES_TIMEOUT_S : TIMEOUT_S;
   let res: Response;
   try {
-    res = await askSource("propline", `${BASE}${propLineQuery(l)}`, key, { "x-api-key": key }, TIMEOUT_S);
+    res = await askSource("propline", `${BASE}${propLineQuery(l, part)}`, key, { "x-api-key": key }, timeout);
   } catch (err) {
     // Out of requests for the day: it says when there are more.
     if (err instanceof SourceError && err.status === 429 && (err.retryAfterMs ?? 0) > 10 * MIN) {
@@ -194,12 +282,12 @@ async function readLeague(l: PropLineLeague, key: string, st: State, now: number
   try {
     for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
       for (const raw of list.push(text.decode(chunk, { stream: true }))) {
-        const game = propLineGame(raw, l, now);
+        const game = propLineGame(raw, l, now, part.appsOnly);
         if (game) games.push(game);
       }
     }
   } catch (err) {
-    throw lost("propline", err, TIMEOUT_S);
+    throw lost("propline", err, timeout);
   }
   if (!list.whole()) throw new SourceError({ code: "cut_short", message: `${SOURCE_LABEL.propline}: the answer broke off` }, 0, null);
   return games;
@@ -233,7 +321,7 @@ async function save(read: { league: string; games: PropLineGame[] }[], at: strin
   await Promise.all([
     writeJson(FEEDS, [...(await propLineFeeds()).filter((f) => !fresh.has(f.league)), ...feeds]),
     writeJson(BOARD, { ...(await readBig<FullBoard>(BOARD)), ...Object.fromEntries(boards) }),
-    writeJson(APPS, { ...(await readBig<SavedApps>(APPS)), ...Object.fromEntries(read.map(({ league, games }) => [league, { at, lines: games.flatMap((g) => g.apps) }])) }),
+    saveApps(Object.fromEntries(read.map(({ league, games }) => [league, { at, lines: games.flatMap((g) => g.apps) }]))),
   ]);
 }
 

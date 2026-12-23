@@ -142,18 +142,27 @@ const TEAMS: Record<string, Map<string, string>> = {
 /** A price its book hasn't been seen offering for this long is left out of the answer. */
 const MAX_AGE_S = 15 * 60;
 
+/** Less than everything of a league. */
+export interface PropLinePart {
+  /** Just the other apps' lines, which take half a second where everything takes fifteen. */
+  appsOnly?: boolean;
+  /** One share of the stats out of so many, about as heavy as the others. */
+  share?: { at: number; of: number };
+}
+
 /** What to ask for: every mapped stat, from the books, PrizePicks and the other apps. Its base address and the key are the server's. */
-export function propLineQuery(l: PropLineLeague): string {
+export function propLineQuery(l: PropLineLeague, { appsOnly, share }: PropLinePart = {}): string {
+  const stats = Object.keys(STATS[l.sport]).filter((_, i) => !share || i % share.of === share.at);
   const q = new URLSearchParams({
-    markets: Object.keys(STATS[l.sport]).join(","),
-    bookmakers: [...Object.keys(PROPLINE_BOOKS), PRIZEPICKS, ...APPS].join(","),
+    markets: stats.join(","),
+    bookmakers: (appsOnly ? [...APPS] : [...Object.keys(PROPLINE_BOOKS), PRIZEPICKS, ...APPS]).join(","),
     // PrizePicks' and the apps' own ids for their lines, and which sides PrizePicks takes.
     includeBookIds: "true",
     includeRestricted: "true",
     max_age: String(MAX_AGE_S),
     // Whole games are all it sends unless asked, and there's no asking for those and one quarter: only for everything.
     // In the NBA that makes the answer a tenth bigger, and it's still one request.
-    ...(l.league === "NBA" ? { period: "all" } : {}),
+    ...(l.league === "NBA" && !appsOnly && stats.includes("player_points") ? { period: "all" } : {}),
   });
   return `/sports/${l.key}/odds?${q}`;
 }
@@ -260,9 +269,9 @@ const round = (d: number) => Math.round(d * 1000) / 1000;
 
 /**
  * A game's lines from one event of an answer. Null once it's under way. A price counts from when its book was
- * last seen offering it, not from when PropLine was asked.
+ * last seen offering it, not from when PropLine was asked. `appsOnly`: that's all the answer has (see propLineQuery).
  */
-export function propLineGame(raw: unknown, { league, sport }: Pick<PropLineLeague, "league" | "sport">, now: number): PropLineGame | null {
+export function propLineGame(raw: unknown, { league, sport }: Pick<PropLineLeague, "league" | "sport">, now: number, appsOnly = false): PropLineGame | null {
   const ev = raw as PropLineEvent;
   const start = ms(ev?.commence_time);
   if (!ev?.id || ev.live || start <= now) return null;
@@ -359,6 +368,9 @@ export function propLineGame(raw: unknown, { league, sport }: Pick<PropLineLeagu
     }
   }
 
+  // Who PrizePicks doesn't have goes by the sportsbooks' spelling: an app's line is looked up in their prices by name.
+  for (const p of booked.values()) if (!spelled.has(p.player)) spelled.set(p.player, p.name);
+
   // PrizePicks' spelling of a player, and its code for the team, on everything.
   const sideOf = (player: string): { team: string; opponent: string } | null => {
     const own = teams.get(player);
@@ -393,12 +405,40 @@ export function propLineGame(raw: unknown, { league, sport }: Pick<PropLineLeagu
     boardAt: boardAt ? new Date(boardAt).toISOString() : null,
     offers: [...offers.values()].map((o) => ({ ...known(o), ...(both ? { teams: both } : {}) })),
     promos: promos.map((o) => ({ ...known(o), ...(both ? { teams: both } : {}) })),
-    // A line no sportsbook prices can't be judged, whichever app it's on.
-    apps: apps.filter((a) => booked.has(`${a.player_}|${a.stat}`)).map((a) => {
-      const line = known(a);
+    // A line no sportsbook prices can't be judged, whichever app it's on. Without the sportsbooks there's no telling which those are.
+    apps: apps.filter((a) => appsOnly || booked.has(`${a.player_}|${a.stat}`)).map((a) => {
+      const line = writtenAs({ ...known(a), who: a.player_ }, a.player);
       return line.team ? line : { ...line, game: { id: ev.id!, teams: both } };
     }),
   };
+}
+
+/** One league's games out of several answers, each with its own share of the stats. */
+export const joinShares = (shares: PropLineGame[][]): PropLineGame[] =>
+  [...Map.groupBy(shares.flat(), (g) => g.id).values()].map((own) => ({
+    ...own[0]!,
+    props: own.flatMap((g) => g.props),
+    boardAt: own.reduce<string | null>((at, g) => latest(at, g.boardAt), null),
+    offers: own.flatMap((g) => g.offers),
+    promos: own.flatMap((g) => g.promos),
+    apps: own.flatMap((g) => g.apps),
+  }));
+
+/** Keeps how the app writes the name, when that isn't the name it goes by here. */
+const writtenAs = (l: AppLine, name: string): AppLine => (l.player === name ? l : { ...l, as: name });
+
+/**
+ * The apps' lines from an answer with only those in it, under the names the last whole one had (`was`): PrizePicks'
+ * spelling of a player, and what every book says about who plays where.
+ */
+export function namedAs(lines: AppLine[], was: AppLine[]): AppLine[] {
+  const knew = new Map(was.flatMap((l) => (l.who ? [[l.who, l] as const] : [])));
+  return lines.map((l) => {
+    const k = knew.get(l.who ?? "");
+    if (!k) return l;
+    const { game, ...line } = l;
+    return writtenAs({ ...line, player: k.player, ...(k.team ? { team: k.team, opponent: k.opponent } : game ? { game } : {}) }, l.player);
+  });
 }
 
 /** PrizePicks' board for a league, from its games: null when the answer had none of it, which says nothing about what's up. */
@@ -524,13 +564,15 @@ export interface ReadPlan {
   resetsAt: number;
   /** Someone has a page open. */
   watched?: boolean;
+  /** How many requests a read of a league takes, where that's more than one. */
+  requests?: Readonly<Record<string, number>>;
 }
 
 /**
  * How often each league with a game in the next 12 hours is read now, ms, the soonest game's first. A day short on
  * requests keeps them for the last 100 minutes before games: the rest of the day is read less often, and only then those.
  */
-export function readEvery({ now, starts, left, resetsAt, watched }: Omit<ReadPlan, "read">): { league: PropLineLeague; every: number; next: number }[] {
+export function readEvery({ now, starts, left, resetsAt, watched, requests }: Omit<ReadPlan, "read">): { league: PropLineLeague; every: number; next: number }[] {
   const open = PROPLINE_LEAGUES.flatMap((league) => {
     const ahead = (starts.get(league.league) ?? []).filter((t) => t > now && t <= now + 12 * HOUR);
     return ahead.length ? [{ league, ahead, next: Math.min(...ahead), last: Math.max(...ahead) }] : [];
@@ -548,7 +590,7 @@ export function readEvery({ now, starts, left, resetsAt, watched }: Omit<ReadPla
     // What's left has to last until the last game starts, or until there's more.
     const spare = Math.max(0, left - RESERVE) * SHARE;
     const time = { fast: 0, day: 0, slow: 0 };
-    for (const o of open) for (let t = now; t < Math.min(resetsAt, o.last); t += STEP_MS) time[paceAt(o, t)] += STEP_MS;
+    for (const o of open) for (let t = now; t < Math.min(resetsAt, o.last); t += STEP_MS) time[paceAt(o, t)] += STEP_MS * (requests?.[o.league.league] ?? 1);
     const set = time.fast / FAST_MS + time.slow / SLOW_MS;
     if (time.day) every.day = Math.min(SLOW_MS, Math.max(DAY_MS, time.day / Math.max(1, spare - set)));
     stretch = Math.max(1, (set + time.day / every.day) / spare);

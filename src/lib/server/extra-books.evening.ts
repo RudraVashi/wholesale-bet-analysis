@@ -3,11 +3,12 @@
  * with pretend sources, a pretend clock and a folder of its own. Nothing goes out. Prints what was asked for and
  * what came of it, for extra-books.test.ts.
  *
- *   node --conditions=react-server --import tsx src/lib/server/extra-books.evening.ts [page | fresh | outdated | live | live-down | live-short]
+ *   node --conditions=react-server --import tsx src/lib/server/extra-books.evening.ts [page | fresh | outdated | live | live-down | live-short | live-slow]
  *
  * page: someone has a page open all day. fresh: nothing was ever read. outdated: the saved list of markets no longer fits.
  * live: with a PropLine key. live-down: PropLine doesn't answer from 6 PM, breaks off halfway from 6:30, and is back at 6:40.
- * live-short: hardly any of its requests are left until the next ones at 7 PM.
+ * live-short: hardly any of its requests are left until the next ones at 7 PM. live-slow: from 6 PM the NBA in one answer
+ * takes it too long, and from 6:30 half of it does too.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -176,6 +177,11 @@ function propLine(url: URL): Response {
     note("propline fails");
     return answer({ detail: "server trouble" }, 503);
   }
+  const stats = url.searchParams.get("markets")!.split(",");
+  if (how === "live-slow" && league === "NBA" && stats.length > (clock >= at(18, 30) ? 6 : clock >= at(18) ? 11 : 22)) {
+    note("propline too slow");
+    return answer({ detail: "Request timed out" }, 504);
+  }
   const market = (g: Game, price: number, extra: object = {}) => ({
     key: "player_points",
     last_update: iso(clock),
@@ -186,10 +192,12 @@ function propLine(url: URL): Response {
     home_team: `${g.id} home`,
     away_team: `${g.id} away`,
     commence_time: iso(g.start),
-    bookmakers: [
-      ...["draftkings", "fanduel", "betmgm", "pinnacle"].map((key) => ({ key, markets: clock >= (g.pricedFrom ?? 0) ? [market(g, -110)] : [] })),
-      { key: "prizepicks", markets: [market(g, 100, { dfs_odds_type: "standard", book_outcome_id: `pp-${g.id}` })] },
-    ],
+    bookmakers: stats.includes("player_points")
+      ? [
+          ...["draftkings", "fanduel", "betmgm", "pinnacle"].map((key) => ({ key, markets: clock >= (g.pricedFrom ?? 0) ? [market(g, -110)] : [] })),
+          { key: "prizepicks", markets: [market(g, 100, { dfs_odds_type: "standard", book_outcome_id: `pp-${g.id}` })] },
+        ]
+      : [],
   }));
   const body = JSON.stringify(games);
   const cut = how === "live-down" && clock >= at(18, 30) && clock < at(18, 40);

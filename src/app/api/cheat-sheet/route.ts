@@ -1,4 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
+import { lookAgain } from "@/lib/server/apps";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
 import { extraBooksDue, refreshTennis, tennisDue, wantedLeagues } from "@/lib/server/extra-books";
 import { judgeFresh, pricesDue } from "@/lib/server/judge";
@@ -9,6 +10,8 @@ import { isSameOrigin } from "@/lib/server/same-origin";
 /**
  * The API's free public cheat sheet, every sport. Keyless: spends no credits.
  * ?fresh=1 (the "Check again" button) reads past the 10-minute cache, at most once a minute.
+ * ?now=1 (a page just opened, or come back to) first reads the other apps' lines again where they have picks: a good
+ * one is often gone within minutes.
  * When extra books are set up and a read is due, PrizePicks' whole board is worth another one for
  * whoever's looking, or good-looking picks hang on prices too old for them, it runs after this answer
  * is sent; `books.refreshing` tells the page to ask again shortly. Then last night's finished games are
@@ -17,12 +20,14 @@ import { isSameOrigin } from "@/lib/server/same-origin";
  */
 export async function GET(req: NextRequest) {
   const fresh = req.nextUrl.searchParams.get("fresh") === "1";
+  // Only the desk's own pages start a read: another site can't spend the allowances.
+  const own = isSameOrigin(req);
+  if (own && req.nextUrl.searchParams.get("now") === "1") await lookAgain();
   const payload = await getCheatSheets(fresh);
   const lines = payload.sheets.flatMap((s) => s.rows);
   startPregame();
   payload.pregame = await pregameStatus(lines);
-  // Only the desk's own pages start a read: another site can't spend the monthly allowance.
-  if (isSameOrigin(req) && payload.books) {
+  if (own && payload.books) {
     const wanted = wantedLeagues(lines);
     const [due, board, tennis, again] = await Promise.all([extraBooksDue(wanted, { watched: true }), pageWantsBoard(lines), tennisDue(lines), pricesDue(payload)]);
     const reads = due || board || tennis || again;

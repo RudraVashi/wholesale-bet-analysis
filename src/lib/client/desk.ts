@@ -131,13 +131,18 @@ export interface SheetCheck {
   failed: boolean;
 }
 
+/** Away from the page for this long, what it shows is looked at again when you're back. */
+const AWAY_MS = 30_000;
+
 /**
  * The free cheat sheet. reload(true) is "Check again": it reads past the
  * server's 10-minute cache and reports whether newer prices came back.
+ * `again`: you're back on the page, and the other apps' numbers are being read again.
  */
 export function useCheatSheet() {
   const [data, setData] = useState<CheatSheetPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [again, setAgain] = useState(false);
   const [lastCheck, setLastCheck] = useState<SheetCheck | null>(null);
   const current = useRef<CheatSheetPayload | null>(null);
   const lastAsked = useRef(0);
@@ -146,7 +151,7 @@ export function useCheatSheet() {
     lastAsked.current = Date.now();
     const before = newestSheetPrices(current.current);
     try {
-      const res = await fetch(fresh ? "/api/cheat-sheet?fresh=1" : "/api/cheat-sheet", { cache: "no-store" });
+      const res = await fetch(`/api/cheat-sheet?now=1${fresh ? "&fresh=1" : ""}`, { cache: "no-store" });
       const next = (await res.json()) as CheatSheetPayload;
       current.current = next;
       setData(next);
@@ -188,29 +193,33 @@ export function useCheatSheet() {
     return () => clearTimeout(t);
   }, [data]);
   // The sheet is free and rebuilt every few minutes: while the page is in view, ask again quietly
-  // once the server's 10-minute copy has run out, and on coming back to the tab after that.
+  // once the server's 10-minute copy has run out. Back on it from an app, sooner: the numbers there move within minutes.
   useEffect(() => {
-    const quiet = async () => {
-      if (document.visibilityState !== "visible" || Date.now() - lastAsked.current < askEvery(current.current?.pregame?.every)) return;
+    const ask = async (after: number, back: boolean) => {
+      if (document.visibilityState !== "visible" || Date.now() - lastAsked.current < after) return;
       lastAsked.current = Date.now();
+      setAgain(back);
       try {
-        const res = await fetch("/api/cheat-sheet", { cache: "no-store" });
+        const res = await fetch(back ? "/api/cheat-sheet?now=1" : "/api/cheat-sheet", { cache: "no-store" });
         if (!res.ok) return;
         const next = (await res.json()) as CheatSheetPayload;
         current.current = next;
         setData(next);
       } catch {
         // Keep what's shown.
+      } finally {
+        setAgain(false);
       }
     };
-    const t = setInterval(quiet, 30_000);
-    document.addEventListener("visibilitychange", quiet);
+    const t = setInterval(() => void ask(askEvery(current.current?.pregame?.every), false), 30_000);
+    const back = () => void ask(AWAY_MS, true);
+    document.addEventListener("visibilitychange", back);
     return () => {
       clearInterval(t);
-      document.removeEventListener("visibilitychange", quiet);
+      document.removeEventListener("visibilitychange", back);
     };
   }, []);
-  return { data, loading, reload, lastCheck };
+  return { data, loading, reload, lastCheck, again };
 }
 
 /** How often an open page asks for the free sheet again: the server keeps its copy this long. */

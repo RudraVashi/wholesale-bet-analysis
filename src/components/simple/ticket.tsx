@@ -74,11 +74,11 @@ export function HitBar({ p, need, className }: { p: number; need?: number | null
 }
 
 /** Who, and where to find them: under the name when the two don't fit next to each other. `copy`: they have to be looked up in the app, so the name can be copied. */
-function Who({ leg, now, small, copy }: { leg: Pick<PlayLeg, "player" | "team" | "opponent" | "game" | "league" | "startsAt" | "stat">; now: number; small?: boolean; copy?: boolean }) {
+function Who({ leg, now, small, copy }: { leg: Pick<PlayLeg, "player" | "as" | "team" | "opponent" | "game" | "league" | "startsAt" | "stat">; now: number; small?: boolean; copy?: boolean }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-2.5">
       <h3 className={cn("min-w-0 font-bold", small ? "text-[17px] leading-[22px]" : "text-[18px] leading-[23px] lg:text-[20px] lg:leading-[26px]")}>
-        {copy ? <CopyName name={leg.player} /> : leg.player}
+        {copy ? <CopyName name={leg.player} as={leg.as} /> : leg.player}
       </h3>
       <span className="min-w-0 text-[14px] text-[var(--fg-dim)] lg:text-[15px]">{whereWords(leg, now)}</span>
     </div>
@@ -118,7 +118,7 @@ export function SmallLeg({
   copy,
   end,
 }: {
-  leg: Pick<PlayLeg, "player" | "team" | "opponent" | "game" | "league" | "startsAt" | "side" | "press" | "line" | "stat">;
+  leg: Pick<PlayLeg, "player" | "as" | "team" | "opponent" | "game" | "league" | "startsAt" | "side" | "press" | "line" | "stat">;
   now: number;
   note?: React.ReactNode;
   size?: 21 | 25;

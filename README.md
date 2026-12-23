@@ -269,8 +269,12 @@ thirds first showed up more than 100 minutes ahead, hardly any before 8 AM, and 
 1,000 requests cover that most days. When they don't, on a football Sunday or a holiday, the last 100 minutes keep
 their 2 and the hours before get what's left: every 5 to 7 minutes on average on the busiest days of the next two weeks'
 schedules, and 17 at the most. One answer has the sportsbooks' prices and PrizePicks' numbers from the same minute, so a
-number that just moved is judged by prices that saw it move. It's 0.5 to 4 MB, so a busy day comes to 2 to 3 of the 5
-GB the plan allows. Kalshi is one of its books and is never asked for: its terms don't allow this use. On Dec 22, 2026 all but one of 1,146 PrizePicks lines matched the board OddsPapi had three
+number that just moved is judged by prices that saw it move. It's 0.5 to 8 MB as sent (8 for 15 NBA games), so a busy
+day comes to 2 to 4 of the 5 GB the plan allows. Unpacked those 15 games are 110 MB, nearly half of it one-sided ladders
+the desk can't use and can't leave out, and putting that together takes PropLine 13 to 15 seconds. On Dec 23, 2026 it
+gave up after 40, twice in a row, and the desk went nine minutes without NBA prices. So a league that takes too long is
+asked for again at once in two shares of the stats, or in four when those do too, and stays that way for two hours; the
+day's plan counts the extra requests. Two shares together took 9 seconds and came to the same prices. Kalshi is one of its books and is never asked for: its terms don't allow this use. On Dec 22, 2026 all but one of 1,146 PrizePicks lines matched the board OddsPapi had three
 minutes earlier, and that one had just moved.
 
 **First-quarter points** (`src/lib/first-quarter.ts`) come in the NBA's answer, from PrizePicks' NBA1Q board, FanDuel and
@@ -418,8 +422,15 @@ and the alerts.
 - **Dabble has more.** That midday 22 of its 883 lines were good enough for a 2-pick, and by the sportsbooks' evening
   prices 53 of 61 looked at again still were. That night's 33 with a result hit 17 times where the desk said 14, which
   proves nothing yet. The desk keeps score of each app apart.
-- **Getting them in.** None of them has a link that fills picks in, as PrizePicks does. Tap a player's name to copy it
-  for the app's search. Underdog and Dabble open from the page and from an alert.
+- **They move fast.** At 11:50 AM on Dec 23, 2026 the desk had less than 18.5 points for a player on Underdog, and at
+  11:52 Underdog went to 17.5. Of the 16 it had noted there that morning, 7 had another number or were gone by noon. So
+  a page that's opened, or come back to after half a minute, has those lines read again first (`refreshAppLines`): the
+  apps by themselves are half a second and one request a league, only for leagues with a good or nearly good pick, and
+  not when they're under 45 seconds old. PropLine itself is a minute or two behind the app.
+- **Getting them in.** None of them has a link that fills picks in, as PrizePicks does. The button on a ticket copies one
+  player's name and opens the app, and has the next name when you're back; a tap on any name copies it. It's the name as
+  that app writes it, since its search doesn't find another spelling. Underdog and Dabble open from the page and from an
+  alert.
 - **Never against yourself.** The other side of a pick on your slip, or in an entry you saved, is left out.
 
 Whether an app is open to you depends on where you live, and changes. The desk doesn't know, so check there.

@@ -8,8 +8,10 @@ import {
   DAY_MS,
   FAST_LEAD_MS,
   FAST_MS,
+  joinShares,
   leaguesDue,
   listSplitter,
+  namedAs,
   nextRead,
   PROPLINE_BOOKS,
   PROPLINE_LEAGUES,
@@ -232,6 +234,69 @@ describe("PropLine: one game", () => {
     assert.deepEqual(g.props[0]!.prices.map((p) => p.book), ["draftkings"]);
   });
 
+  it("takes an answer with only the apps in it, under the names it knows them by", () => {
+    const line = (player: string, id: string, point: number, extra: Outcome = {}): Line => ({ player, id, point, over: -122, under: -122, extra });
+    const bet = (player: string, id: string): Line => ({ player, id, point: 20.5, over: -110, under: -110 });
+    const whole = game([
+      { key: "draftkings", markets: [market("player_points", [bet("Luguentz Dort", "1"), bet("Bea", "2")])] },
+      { key: "prizepicks", markets: [market("player_points", [pp("Luguentz Dort", 20.5, "p1"), pp("Bea", 20.5, "p2")].map((l, i) => ({ ...l, id: String(i + 1) })))] },
+      { key: "underdog", markets: [market("player_points", [line("Lu Dort", "1", 18.5), line("Bea", "2", 9.5)])] },
+    ]);
+    // The name to show, and the one to look for in the app where that's another.
+    assert.deepEqual(whole.apps.map((a) => [a.player, a.as, a.line, a.team]), [["Luguentz Dort", "Lu Dort", 18.5, "BOS"], ["Bea", undefined, 9.5, "BOS"]]);
+    const only = event([{ key: "underdog", markets: [market("player_points", [line("Lu Dort", "1", 17.5, { player_team: null }), line("New Guy", "3", 5.5)])] }]);
+    assert.equal(propLineGame(only, NBA, NOW)!.apps.length, 0, "no sportsbook in it, so none it can be judged by");
+    const read = propLineGame(only, NBA, NOW, true)!.apps;
+    assert.deepEqual(read.map((a) => [a.player, a.line, a.team]), [["Lu Dort", 17.5, undefined], ["New Guy", 5.5, "BOS"]]);
+    const named = namedAs(read, whole.apps);
+    assert.deepEqual(named.map((a) => [a.player, a.as, a.line, a.team, a.opponent, a.game]), [["Luguentz Dort", "Lu Dort", 17.5, "BOS", "MIA", undefined], ["New Guy", undefined, 5.5, "BOS", "MIA", undefined]]);
+    // The next one goes by those again.
+    assert.deepEqual(namedAs(read, named), named);
+  });
+
+  const asked = (...a: Parameters<typeof propLineQuery>) => new URL(`https://x${propLineQuery(...a)}`).searchParams;
+
+  it("asks for only the other apps' lines", () => {
+    const q = asked(NBA, { appsOnly: true });
+    assert.equal(q.get("bookmakers"), "underdog,sleeper,dabble");
+    assert.equal(q.get("period"), null);
+    assert.equal(q.get("markets"), asked(NBA).get("markets"));
+  });
+
+  it("asks for a league in shares that come to the same as all of it", () => {
+    for (const l of PROPLINE_LEAGUES)
+      for (const of of [2, 4]) {
+        const shares = Array.from({ length: of }, (_, at) => asked(l, { share: { at, of } }));
+        assert.deepEqual(shares.flatMap((q) => q.get("markets")!.split(",")).sort(), asked(l).get("markets")!.split(",").sort());
+        // Quarters come with everything on them, so they're only asked for with the one stat they're read for.
+        assert.deepEqual(shares.map((q) => q.get("period")), shares.map((q) => (l.league === "NBA" && q.get("markets")!.split(",").includes("player_points") ? "all" : null)));
+      }
+  });
+
+  it("puts a league's games back together from its shares", () => {
+    const books = (key: string, i: number): { key: string; markets: unknown[] }[] => [
+      { key: "draftkings", markets: [market(key, [{ player: "A", point: 20.5, over: -110, under: -110 }])] },
+      { key: "prizepicks", markets: [market(key, [pp("A", 20.5, `p${i}`, {}, 40 - 10 * i)])] },
+      { key: "underdog", markets: [market(key, [{ player: "A", point: 19.5, over: -122, under: -122 }])] },
+    ];
+    const keys = ["player_points", "player_rebounds"];
+    const [joined, ...more] = joinShares(keys.map((key, i) => [game(books(key, i))]));
+    assert.equal(more.length, 0);
+    const whole = game(["draftkings", "prizepicks", "underdog"].map((k) => ({ key: k, markets: keys.flatMap((key, i) => books(key, i).find((b) => b.key === k)!.markets) })));
+    assert.deepEqual(joined, whole);
+    // One that only one of them had.
+    assert.deepEqual(joinShares([[game(books(keys[0]!, 0))], []]).length, 1);
+  });
+
+  it("goes by the sportsbooks' spelling of someone PrizePicks doesn't have", () => {
+    const line = (player: string): Line => ({ player, id: "1", point: 20.5, over: -110, under: -110 });
+    const g = game([
+      { key: "underdog", markets: [market("player_points", [line("Lu Dort")])] },
+      { key: "draftkings", markets: [market("player_points", [line("Luguentz Dort")])] },
+    ]);
+    assert.deepEqual([g.props[0]!.player, g.apps[0]!.player, g.apps[0]!.as], ["Luguentz Dort", "Luguentz Dort", "Lu Dort"]);
+  });
+
   it("puts a player nobody places in the same game as one who is", () => {
     const lines: Line[] = [
       { player: "Placed", point: 20.5, over: -110, under: -110 },
@@ -340,6 +405,16 @@ describe("PropLine: when it's read", () => {
     assert.ok(between > DAY_MS / MIN && between < 20, String(between));
     assert.deepEqual(leaguesDue({ ...short, left: RESERVE }), []);
     assert.equal(nextRead({ ...short, left: RESERVE }), short.resetsAt);
+  });
+
+  it("counts what a league asked for in shares takes", () => {
+    const starts = new Map([["NBA", [NOW + 5 * HOUR]], ["NHL", [NOW + 5 * HOUR]]]);
+    const p = plan({ starts, left: 240, resetsAt: NOW + 9 * HOUR });
+    // 180 to use: the 100 minutes before the games take 50 for each league, and by day it's every 3 minutes.
+    assert.deepEqual(every(p), { NBA: 5, NHL: 5 });
+    const more = every({ ...p, requests: { NBA: 2 } });
+    assert.ok(more.NBA! > 5 && more.NBA === more.NHL, JSON.stringify(more));
+    assert.deepEqual(every({ ...p, left: 900, requests: { NBA: 2 } }), { NBA: 3, NHL: 3 });
   });
 
   it("gets through the busiest day on its requests", () => {

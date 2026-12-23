@@ -1,26 +1,40 @@
 "use client";
 
+import { useState } from "react";
 import { DiscountRules } from "@/components/research/discount-check";
 import { Fold, Headline } from "@/components/simple/parts";
 import { Did, LastGames } from "@/components/simple/pick-row";
 import { PlayedIt } from "@/components/simple/played-it";
 import { Buttons, ComesTo, legNote, SmallLeg, Stub, Tear, Ticket, TicketLeg } from "@/components/simple/ticket";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { copyNow, copyText } from "@/lib/client/copy";
 import type { useDeskLines } from "@/lib/client/desk-lines";
 import { useOpened } from "@/lib/client/opened";
 import { usePlayed } from "@/lib/client/plays";
 import type { PickCandidate } from "@/lib/pick";
 import { backOnTen, pricedBy, stakeWords, times, togetherWords } from "@/lib/plain";
-import { appName, byHandWords, comesTo, leansOn, leaveWords, moreTitle, playLine, playTitle, type Play, type PlayLeg } from "@/lib/plays";
+import { byHandWords, comesTo, leansOn, leaveWords, moreTitle, openWords, playLine, playTitle, type Play, type PlayLeg } from "@/lib/plays";
 import { cn } from "@/lib/utils";
 
 type Desk = ReturnType<typeof useDeskLines>;
 
-/** Opens the app the play goes in, with the picks filled in where it can. Nothing for one that has no address for it. */
-export function OpenIt({ play: { app, link }, quiet, onOpen, className }: { play: Pick<Play, "app" | "link">; quiet?: boolean; onOpen?: () => void; className?: string }) {
-  return link ? (
-    <a href={link.url} target="_blank" rel="noreferrer" onClick={onOpen} className={buttonVariants({ variant: quiet ? "secondary" : "default", size: quiet ? "mid" : "big", className: cn("w-full", className) })}>
-      Open in {appName(app)}
+/**
+ * Opens the app the play goes in, with the picks filled in where it can. Where it can't, it copies the first name for the
+ * search there, and the next one each time you're back. Nothing for an app that has no address for it.
+ */
+export function OpenIt({ play, quiet, onOpen, className }: { play: Pick<Play, "app" | "link">; quiet?: boolean; onOpen?: () => void; className?: string }) {
+  const [at, setAt] = useState(0);
+  const { says, copies } = openWords(play, at);
+  const go = () => {
+    if (copies) {
+      if (!copyNow(copies)) void copyText(copies);
+      setAt(at + 1);
+    }
+    onOpen?.();
+  };
+  return play.link ? (
+    <a href={play.link.url} target="_blank" rel="noreferrer" onClick={go} className={buttonVariants({ variant: quiet ? "secondary" : "default", size: quiet ? "mid" : "big", className: cn("w-full", className) })}>
+      {says}
     </a>
   ) : null;
 }
@@ -75,7 +89,7 @@ export function PlayTop({
   return (
     <section aria-labelledby="answer">
       <Headline id="answer" title={playTitle(play, saved != null, again)}>
-        {playLine(play, now, saved != null)}
+        {playLine(play, now, saved != null, desk.cheat.again)}
       </Headline>
       <Ticket className="mt-3.5 lg:mt-6">
         <ol>

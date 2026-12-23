@@ -78,6 +78,10 @@ export interface AppLine {
   app: AppId;
   league: string;
   player: string;
+  /** How the app itself writes the name, where PrizePicks has it another way: its search finds "Lu Dort", not "Luguentz Dort". */
+  as?: string;
+  /** How PropLine tells the player from others: the same in every answer, however a name is spelled. */
+  who?: string;
   team?: string;
   opponent?: string;
   /** Its game, where nobody says which of the teams the player is on. */
@@ -100,6 +104,8 @@ export interface AppPick {
   key: string;
   league: string;
   player: string;
+  /** The name as the app writes it, where that's another way. */
+  as?: string;
   team: string | null;
   opponent: string | null;
   game?: GameHint;
@@ -221,6 +227,7 @@ export function judgeApps(all: Iterable<AppLine>, index: ExtraIndex, opts: Price
         key: [l.app, l.league, normName(l.player), l.stat, l.line, side].join("|"),
         league: l.league,
         player: l.player,
+        ...(l.as ? { as: l.as } : {}),
         team: l.team ?? null,
         opponent: l.opponent ?? null,
         ...(l.game ? { game: l.game } : {}),

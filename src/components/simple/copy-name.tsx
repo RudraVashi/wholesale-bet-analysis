@@ -8,8 +8,8 @@ import { cn } from "@/lib/utils";
 /** How long it says what happened. */
 const SAID_MS = 2_500;
 
-/** A name that copies itself with a tap, for pasting in the search of an app no link fills picks in on. */
-export function CopyName({ name, className }: { name: string; className?: string }) {
+/** A name that copies itself with a tap, for pasting in the search of an app no link fills picks in on. `as`: how that app writes it. */
+export function CopyName({ name, as = name, className }: { name: string; as?: string; className?: string }) {
   const [copied, setCopied] = useState<boolean | null>(null);
   useEffect(() => {
     if (copied == null) return;
@@ -20,8 +20,8 @@ export function CopyName({ name, className }: { name: string; className?: string
   return (
     <button
       type="button"
-      title={`Copy ${name}`}
-      onClick={async () => setCopied(await copyText(name))}
+      title={`Copy ${as}`}
+      onClick={async () => setCopied(await copyText(as))}
       className={cn("-my-[11px] inline-flex min-h-11 max-w-full items-center gap-2 text-left hover:text-[var(--fg-strong)]", className)}
     >
       <span className="min-w-0">{name}</span>

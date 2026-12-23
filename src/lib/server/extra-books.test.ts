@@ -100,6 +100,23 @@ describe("reading the sportsbooks and PrizePicks' board through an evening", { c
     assert.equal(e.priced, e.onBoard);
   });
 
+  it("asks for less at once when a league takes PropLine too long", async () => {
+    const e = await evening("live-slow");
+    const nba = e.asked.filter((a) => /^propline (NBA|too slow)/.test(a.what));
+    const during = (from: string, to: string) => nba.filter((a) => a.at >= from && a.at < to).map((a) => a.what.slice(9));
+    // The one that took too long, and the same league in two halves right away. From then on in halves, and then in four.
+    assert.deepEqual(during("18:00", "18:02"), ["too slow", "NBA", "NBA"]);
+    assert.deepEqual(during("18:02", "18:04"), ["NBA", "NBA"]);
+    assert.deepEqual(during("18:30", "18:32"), ["too slow", "too slow", "NBA", "NBA", "NBA", "NBA"]);
+    assert.deepEqual(during("18:32", "18:34"), ["NBA", "NBA", "NBA", "NBA"]);
+    assert.equal(nba.filter((a) => a.what.endsWith("slow")).length, 3);
+    // No read was missed, and the others weren't needed.
+    const at = [...new Set(nba.filter((a) => a.at >= "17:20" && a.at < "20:00").map((a) => minutes(a.at)))];
+    assert.ok(at.length === 80 && at.slice(1).every((m, i) => m - at[i]! === 2));
+    assert.equal(e.asked.filter((a) => a.at > "17:00" && /^board|^pinnacle|^sgo games/.test(a.what)).length, 0);
+    assert.equal(e.priced, e.onBoard);
+  });
+
   it("keeps some of PropLine's requests back, and leaves the rest of the day to the others", async () => {
     const e = await evening("live-short");
     const used = (from: string, to: string) => e.asked.filter((a) => a.what.startsWith("propline") && a.at >= from && a.at < to).length;

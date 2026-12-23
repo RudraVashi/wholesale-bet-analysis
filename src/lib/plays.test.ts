@@ -23,6 +23,7 @@ import {
   leansOn,
   leaveWords,
   moreTitle,
+  openWords,
   playLine,
   playTitle,
   prizePlays,
@@ -144,9 +145,32 @@ describe("an entry at another app", () => {
     near(p.all, 0.6 * 0.58);
     near(p.back, p.all * p.pays);
     assert.deepEqual(p.link!.byHand, ["Cy", "Ann"]);
-    assert.match(byHandWords(p)!, /^Tap a name to copy it for the search there: Underdog has no link/);
+    assert.match(byHandWords(p)!, /^Underdog has no link that fills picks in\. The button copies a name and opens it: /);
     assert.match(p.legs[0]!.why, /^The prices of 5 sportsbooks from 5:26 PM say this hits about 58 times in 100\. At 1\.06× it has to hit 52 in a 2-pick\.$/);
     assert.match(p.legs[1]!.why, /A normal pick on Underdog has to hit 55 in a 2-pick\.$/);
+  });
+
+  it("looks up one player after the other, by the name the app has", () => {
+    const p = there(pick("Luguentz Dort", 0.6, { as: "Lu Dort", team: "OKC" }), pick("Jaylen Brown", 0.59));
+    assert.deepEqual(names(p), ["Luguentz Dort", "Jaylen Brown"]);
+    assert.deepEqual([0, 1, 2].map((at) => openWords(p, at)), [
+      { says: "Find Dort in Underdog", copies: "Lu Dort" },
+      { says: "Find Brown in Underdog", copies: "Jaylen Brown" },
+      { says: "Open in Underdog", copies: null },
+    ]);
+    // Two with the same last name.
+    const two = there(pick("Jaylin Williams", 0.6), pick("Jalen Williams", 0.59));
+    assert.equal(openWords(two, 0).says, "Find Jaylin Williams in Underdog");
+    // Sleeper has no address to open, and PrizePicks' link does it all.
+    const s = there(pick("Ann", 0.7, { app: "sleeper", times: 1.8 }), pick("Cy", 0.7, { app: "sleeper", times: 1.8 }));
+    assert.equal(s.link, null);
+    assert.equal(byHandWords(s), "Sleeper has no link that fills picks in. Tap a name to copy it for the search there.");
+    assert.deepEqual(openWords(plays([cand("Ann", 0.62), cand("Bea", 0.61)])[0]!, 0), { says: "Open in PrizePicks", copies: null });
+  });
+
+  it("is one to look at first sooner than at PrizePicks", () => {
+    const seen = (min: number) => there(pick("Ann", 0.6, { seenAt: at(-min) }), pick("Cy", 0.58)).old;
+    assert.deepEqual([4, 6, 8].map(seen), [false, false, true]);
   });
 
   it("shows no bar for one that's short of it", () => {
@@ -197,6 +221,9 @@ describe("a play in words", () => {
     assert.equal(playLine(own!, NOW), "Checked at 5:29 PM. Enter it before 7:00 PM.");
     assert.equal(playLine({ ...own!, old: true }, NOW), "PrizePicks had these numbers at 5:29 PM, and they may have changed since. If the app shows others, skip it.");
     assert.equal(playLine(own!, NOW, true), "It's in Results, and scores itself after the games.");
+    // Back on the page: the other apps are looked at again, and PrizePicks isn't.
+    assert.equal(playLine(app, NOW, false, true), "Checking that Underdog still has these\u2026");
+    assert.equal(playLine(own!, NOW, false, true), playLine(own!, NOW));
     // The first of two starts is the one that counts.
     const early = { ...own!, legs: [own!.legs[0]!, { ...own!.legs[1]!, startsAt: "2026-12-23T00:30:00.000Z" }] };
     assert.match(playLine(early, NOW), /before 6:30 PM\.$/);

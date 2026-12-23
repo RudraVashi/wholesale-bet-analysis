@@ -270,6 +270,11 @@ export default function GuidePage() {
           Dabble&apos;s own prices are off more often, so it has more of them. That&apos;s new, and the desk keeps score of each app. Check that an app is open to you
           where you live, and <To href="/settings#apps">leave out</To> the ones you don&apos;t use.
         </p>
+        <p>
+          These apps move a good number within minutes, so the desk looks at them again as you open a page or come back to it. When the app shows another number than
+          the desk does, the good one is gone: skip it. Nothing can fill in your picks there, as the link for PrizePicks does. The button copies a player&apos;s name and
+          opens the app, so you only paste it in the search, and then it has the next name.
+        </p>
       </Part>
 
       <Part title="What usually costs people money">

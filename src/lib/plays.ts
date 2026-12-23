@@ -51,6 +51,8 @@ export interface PlayLeg extends PropRef {
   /** Its id on the slip. */
   id: string;
   game?: GameHint;
+  /** The name as the app writes it, where that's another way: what its search finds. */
+  as?: string;
   /** What the app's button says. */
   press: string;
   /** How often it hits, less what the desk takes off for doubt, and before that. */
@@ -89,7 +91,7 @@ export interface Play {
   /** When the app was last seen with these numbers. `old`: too long ago to count on. */
   seenAt: string | null;
   old: boolean;
-  /** Opens the app. `byHand`: the players that have to be added there. */
+  /** Opens the app. `byHand`: the players that have to be added there, as the app writes them. */
   link: { url: string; byHand: string[] } | null;
 }
 
@@ -208,6 +210,13 @@ export function prizePlays({ call, found, ...from }: { call: Call; found: FoundD
   return [...(own ? [own] : []), ...found.filter(canPlay).flatMap((f) => discountPlay(f, from) ?? [])].sort((a, b) => worth(b) - worth(a));
 }
 
+/**
+ * The other apps move a good number within minutes: of 16 Underdog picks on the morning of Dec 23, 2026 seven had
+ * another one or were gone by noon, the first after 19 seconds. With PropLine read every 3 minutes, and a minute or
+ * two behind the app itself, one seen longer ago than this is one to look at first.
+ */
+const APP_OLD_MS = 7 * 60_000;
+
 /** An entry at another app. Nothing fills it in there, so everyone is added by hand. */
 export function appPlay({ app, picks, pays, all }: AppEntry, minEv: number, now: number): Play {
   const n = picks.length;
@@ -229,8 +238,8 @@ export function appPlay({ app, picks, pays, all }: AppEntry, minEv: number, now:
     back: all * pays,
     kelly: result.kelly,
     seenAt,
-    old: !justSeen(seenAt, now),
-    link: url ? { url, byHand: picks.map((p) => p.player) } : null,
+    old: !(now - Date.parse(seenAt ?? "") <= APP_OLD_MS),
+    link: url ? { url, byHand: picks.map((p) => p.as ?? p.player) } : null,
   };
 }
 
@@ -243,6 +252,7 @@ export function appLeg(p: AppPick, minEv: number, inOf?: number): PlayLeg {
     ...refOf(p),
     id: p.key,
     ...(p.game ? { game: p.game } : {}),
+    ...(p.as ? { as: p.as } : {}),
     press: APPS[p.app].press[p.side],
     chance: p.chance,
     fair: p.chance,
@@ -377,10 +387,11 @@ const inBy = ({ legs }: { legs: Pick<PlayLeg, "startsAt">[] }, now: number): str
   return first && atTime(first, now);
 };
 
-/** Under the headline: how fresh it is, and by when it has to go in. */
-export function playLine(play: Play, now: number, saved = false): string {
+/** Under the headline: how fresh it is, and by when it has to go in. `again`: the other apps' numbers are being read again (see useCheatSheet). */
+export function playLine(play: Play, now: number, saved = false, again = false): string {
   const { app, seenAt, old } = play;
   if (saved) return SAVED;
+  if (again && app !== "prizepicks") return `Checking that ${appName(app)} still has these…`;
   if (old) return `${appName(app)} had these numbers at ${timeOfDay(seenAt)}, and they may have changed since. If the app shows others, skip it.`;
   const by = inBy(play, now);
   return [seenAt ? `Checked at ${timeOfDay(seenAt)}.` : null, by ? `Enter it before ${by}.` : null].filter(Boolean).join(" ");
@@ -394,9 +405,21 @@ export function comesTo({ entry, all, wins, pays, app }: Pick<Play, "entry" | "a
   return `You'd make money ${rate(wins)}. Pays ${times(pays)} if all ${entry.picks} hit.`;
 }
 
+/** On the button that opens a play's app. Where nothing fills the picks in, it's for one player after the other: `at` is how many have been looked up. */
+export function openWords({ app, link }: Pick<Play, "app" | "link">, at: number): { says: string; copies: string | null } {
+  const all = app === "prizepicks" ? [] : (link?.byHand ?? []);
+  const name = all[at];
+  if (!name) return { says: `Open in ${appName(app)}`, copies: null };
+  const last = surname(name);
+  return { says: `Find ${all.filter((n) => surname(n) === last).length > 1 ? name : last} in ${appName(app)}`, copies: name };
+}
+
 /** Who the link can't fill in. Null when it does them all. */
 export function byHandWords({ app, link }: Pick<Play, "app" | "link">): string | null {
-  if (app !== "prizepicks") return `Tap a name to copy it for the search there: ${appName(app)} has no link that fills picks in.`;
+  if (app !== "prizepicks") {
+    const none = `${appName(app)} has no link that fills picks in`;
+    return link ? `${none}. The button copies a name and opens it: paste that in the search there, then come back for the next one.` : `${none}. Tap a name to copy it for the search there.`;
+  }
   if (!link) return "The desk can't open these in PrizePicks for you, so look them up in the app.";
   return link.byHand.length ? `Add ${andList(link.byHand)} yourself: the link can't fill ${link.byHand.length === 1 ? "that one" : "those"} in.` : null;
 }
