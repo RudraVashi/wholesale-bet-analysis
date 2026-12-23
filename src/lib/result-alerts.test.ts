@@ -69,7 +69,7 @@ describe("what it says", () => {
 
   it("goes by what the app really paid", () => {
     assert.equal(say(bet({ allHitPays: 2.5 }), [{ result: "hit" }, { result: "hit" }])!.title, "2 of 2 hit: pays 2.5×");
-    assert.equal(say(bet({ venue: "underdog", allHitPays: 3.5 }), [{ result: "hit" }, { result: "hit" }])!.message.split("\n").at(-1), "Your 2-pick Power Play on Underdog.");
+    assert.equal(say(bet({ venue: "underdog", allHitPays: 3.5 }), [{ result: "hit" }, { result: "hit" }])!.message.split("\n").at(-1), "Your 2-pick on Underdog.");
   });
 
   it("says a loss plainly", () => {
@@ -82,6 +82,9 @@ describe("what it says", () => {
     assert.match(a.message, /Didn't count: Bob, less than 13\.5 points \+ rebounds \(didn't play\)/);
     const three = bet({ entryKey: "power-3", legs: [leg("Ann"), leg("Bob"), leg("Cal")] });
     assert.equal(say(three, [{ result: "hit" }, { result: "hit" }, { result: "push", actual: 13.5 }])!.title, "2 of 2 hit: pays 3×");
+    // Another app's own payout for the two that are left.
+    const there = bet({ venue: "underdog", entryKey: "power-3", allHitPays: 6.5, legs: [leg("Ann"), leg("Bob"), { ...leg("Cal"), without: 3.5 }] });
+    assert.equal(say(there, [{ result: "hit" }, { result: "hit" }, { result: "void" }])!.title, "2 of 2 hit: pays 3.5×");
   });
 
   it("waits for a box score that can still come, then says what it knows", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chosenLine, DISCOUNT_KEEP_MS, discountCall, discountChance, discountLink, discountsOn, discountStats, foundDiscounts, isTacoTuesday, pairPays, partnerFor, sharedPartner } from "@/lib/discount";
+import { chosenLine, DISCOUNT_KEEP_MS, discountCall, discountChance, discountLink, discountsOn, discountStats, foundDiscounts, isTacoTuesday, partnerFor, powerPays, sharedPartner } from "@/lib/discount";
 import { indexFeeds, type ExtraFeed } from "@/lib/extra-books";
 import type { BoardPromo, FullBoard } from "@/lib/full-board";
 import type { PickCandidate } from "@/lib/pick";
@@ -102,7 +102,7 @@ describe("what a discount needs next to it", () => {
   });
 
   it("reads what a 2-pick pays from the payout table", () => {
-    assert.equal(pairPays(FALLBACK_PAYOUTS), 3);
+    assert.deepEqual([powerPays(FALLBACK_PAYOUTS, 2), powerPays(FALLBACK_PAYOUTS, 3)], [3, 6]);
     const better = { ...FALLBACK_PAYOUTS, entries: FALLBACK_PAYOUTS.entries.map((e) => (e.entryType === "power" && e.picks === 2 ? { ...e, payouts: [{ hits: 2, multiplier: 3.5 }] } : e)) };
     assert.ok(discountCall(0.75, { ...rules, payouts: better }).partner < discountCall(0.75, rules).partner);
   });
@@ -143,19 +143,20 @@ describe("the pick to put next to it", () => {
   const judged = judgeAll([cand("Good", 0.575), cand("Close", 0.54), cand("Even", 0.5)], bars, NOW);
 
   it("takes the best pick from another game", () => {
-    assert.equal(partnerFor(judged, { player: "Star", gameKey: "elsewhere" }, 0.47)?.c.player, "Good");
-    assert.equal(partnerFor(judged, { player: "Star", gameKey: "Good's game" }, 0.47)?.c.player, "Close");
-    assert.equal(partnerFor(judged, { player: "good", gameKey: null }, 0.47)?.c.player, "Close");
+    assert.equal(partnerFor(judged, [{ player: "Star", gameKey: "elsewhere" }], 0.47)?.c.player, "Good");
+    assert.equal(partnerFor(judged, [{ player: "Star", gameKey: "Good's game" }], 0.47)?.c.player, "Close");
+    assert.equal(partnerFor(judged, [{ player: "good", gameKey: null }], 0.47)?.c.player, "Close");
+    assert.equal(partnerFor(judged, [{ player: "Star" }, { player: "Good" }, { gameKey: "Close's game" }], 0.47)?.c.player, "Even");
   });
 
   it("goes without rather than take one that isn't enough", () => {
-    assert.equal(partnerFor(judged, {}, 0.6), null);
+    assert.equal(partnerFor(judged, [], 0.6), null);
   });
 
   it("leaves out players who may miss the game and picks it can't judge", () => {
     const hurt = cand("Hurt", 0.6, { injury: { player: "Hurt", team: "BOS", position: null, level: "questionable", status: "Questionable", part: null, note: null, updated: null, returnDate: null } });
     const thin = cand("Thin", 0.6, { books: ["fanduel"] });
-    assert.equal(partnerFor(judgeAll([hurt, thin], bars, NOW), {}, 0.47), null);
+    assert.equal(partnerFor(judgeAll([hurt, thin], bars, NOW), [], 0.47), null);
   });
 });
 
@@ -235,9 +236,18 @@ describe("the discounts on PrizePicks' board", () => {
     assert.equal(big!.d.id, "9");
     assert.equal(big!.p, discountChance({ league: "NBA", stat: "Pts+Rebs+Asts", normal: 36.5, line: 32.5, over: 0.49 }));
     assert.deepEqual(big!.call, discountCall(big!.p!, rules));
-    assert.equal(big!.partner!.c.player, "Other");
+    assert.deepEqual(big!.next.map((j) => j.c.player), ["Other"], "a third at 51 in 100 adds too little");
     assert.equal(small!.call!.verdict, "no");
-    assert.equal(small!.partner, null);
+    assert.deepEqual(small!.next, []);
+  });
+
+  it("puts two next to it when both are strong enough", () => {
+    const strong = judgeAll([cand("Other", 0.6), cand("Third", 0.59), cand("Fourth", 0.58)], bars, NOW);
+    const [d] = foundDiscounts([seen()], strong, { ...rules, now: NOW });
+    assert.deepEqual(d!.next.map((j) => j.c.player), ["Other", "Third"]);
+    // One game can't count twice, whoever is in it.
+    const same = judgeAll([cand("Other", 0.6), cand("Third", 0.59, { gameKey: "Other's game" })], bars, NOW);
+    assert.deepEqual(foundDiscounts([seen()], same, { ...rules, now: NOW })[0]!.next.map((j) => j.c.player), ["Other"]);
   });
 
   it("says when it can't tell, or it isn't a discount anymore", () => {
@@ -260,14 +270,19 @@ describe("the discounts on PrizePicks' board", () => {
     const two = found([seen(), seen({ id: "10", player: "Somebody Else" })]);
     assert.deepEqual(sharedPartner(two), { player: "Other", entries: 2 });
     assert.equal(sharedPartner(two.slice(0, 1)), null);
-    // From another game, the best pick next to it is someone else.
-    assert.equal(sharedPartner(found([seen(), seen({ id: "10", player: "Somebody Else", team: "OKC", opponent: "DET" })])), null);
+    // In another game it takes two, and one of those is the other's.
+    const apart = found([seen(), seen({ id: "10", player: "Somebody Else", team: "OKC", opponent: "DET" })]);
+    assert.deepEqual(apart.map((f) => f.next.map((j) => j.c.player)), [["Other"], ["Teammate", "Other"]]);
+    assert.deepEqual(sharedPartner(apart), { player: "Other", entries: 2 });
+    assert.equal(sharedPartner(apart.map((f, i) => ({ next: f.next.slice(0, i ? 1 : undefined) }))), null);
     assert.equal(sharedPartner(found([seen(), seen({ id: "small", line: 36 })])), null);
     assert.equal(sharedPartner([]), null);
   });
 
-  it("opens PrizePicks with both filled in, or says which to add", () => {
-    assert.deepEqual(discountLink(seen(), cand("Other", 0.6, { rowId: "pp_12", side: "under" })), { url: "https://app.prizepicks.com/?projections=9-o-32.5,12-u-20.5", missing: false });
-    assert.deepEqual(discountLink(seen(), cand("Other", 0.6, { rowId: null })), { url: "https://app.prizepicks.com/?projections=9-o-32.5", missing: true });
+  it("opens PrizePicks with all of them filled in, or says which to add", () => {
+    const other = cand("Other", 0.6, { rowId: "pp_12", side: "under" });
+    assert.deepEqual(discountLink(seen(), [other]), { url: "https://app.prizepicks.com/?projections=9-o-32.5,12-u-20.5", byHand: [] });
+    assert.deepEqual(discountLink(seen(), [other, cand("Third", 0.6, { rowId: null })]), { url: "https://app.prizepicks.com/?projections=9-o-32.5,12-u-20.5", byHand: ["Third"] });
+    assert.deepEqual(discountLink(seen(), []), { url: "https://app.prizepicks.com/?projections=9-o-32.5", byHand: [] });
   });
 });

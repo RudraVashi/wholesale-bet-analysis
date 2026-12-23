@@ -1,5 +1,6 @@
 import type { AppId, AppLine } from "@/lib/apps";
 import { mainPrice, playerKey, type ExtraPrice, type ExtraProp } from "@/lib/extra-books";
+import { hourOf } from "@/lib/format";
 import type { BoardOffer, BoardPromo, BoardRead } from "@/lib/full-board";
 import { americanToDecimal } from "@/lib/pricing/odds";
 import { canonStatKey } from "@/lib/research";
@@ -47,7 +48,7 @@ export const PROPLINE_BOOKS: Record<string, BookId> = {
 };
 const PRIZEPICKS = "prizepicks";
 /** The other pick'em apps it has. Their prices are what they pay, never a sportsbook's opinion. */
-const APPS: ReadonlySet<string> = new Set(["underdog", "sleeper"] satisfies AppId[]);
+const APPS: ReadonlySet<string> = new Set(["underdog", "sleeper", "dabble"] satisfies AppId[]);
 
 /** Its market keys to PrizePicks' stat names. */
 const STATS: Record<Sport, Record<string, string>> = {
@@ -350,7 +351,9 @@ export function propLineGame(raw: unknown, { league, sport }: Pick<PropLineLeagu
     return team && opponent ? { team, opponent } : null;
   };
   const known = <T extends { player: string; player_: string }>({ player_, ...x }: T): Omit<T, "player_"> => ({ ...x, player: spelled.get(player_) ?? x.player, ...(sideOf(player_) ?? {}) });
-  const both = ev.away_team && ev.home_team ? ([ev.away_team, ev.home_team] as [string, string]) : null;
+  // By their codes, so a player nobody places is in the same game as one who is.
+  const code = (name: string) => TEAMS[league]?.get(name) ?? name;
+  const both = ev.away_team && ev.home_team ? ([code(ev.away_team), code(ev.home_team)] as [string, string]) : null;
 
   /** The numbers anyone but the sportsbooks has for a prop. */
   const wanted = new Map<string, Set<number>>();
@@ -473,20 +476,25 @@ export function listSplitter(): { push: (chunk: string) => unknown[]; whole: () 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
-/** From this long before a league's next game it's read as often as it changes. */
+/**
+ * From this long before a league's next game it's read the most: of 674 good numbers PrizePicks had up in 326 NBA games
+ * (Oct 20 to Dec 20, 2026) a third first showed up then, and half of those were gone in 3 minutes.
+ */
 export const FAST_LEAD_MS = 100 * MIN;
-/** How often, then: half of the good numbers PrizePicks leaves up are gone in 6 minutes (326 NBA games, Oct 20 to Dec 20, 2026). */
 export const FAST_MS = 2 * MIN;
-const SOON_LEAD_MS = 4 * HOUR;
-const SOON_MS = 10 * MIN;
-const DAY_MS = 20 * MIN;
-/** Someone has a page open: no older than this for games in the next few hours, or later today. */
-const WATCHED_SOON_MS = 4 * MIN;
-const WATCHED_DAY_MS = 10 * MIN;
+/** The other two thirds showed up earlier in the day, hardly any before 8 AM (US Central), and half of them lasted 5 minutes. */
+export const DAY_MS = 3 * MIN;
+const DAYTIME = { from: 8, to: 23 };
+/** At night, and by day when the requests run short. */
+const SLOW_MS = 20 * MIN;
+/** At night with a page open. */
+const WATCHED_MS = 10 * MIN;
 /** Kept back of a day's requests, for "Read now" and a few tries that fail. */
 export const RESERVE = 40;
-/** The most of a day's requests a slow stretch may use up per hour left in it: the last games are the ones that need them. */
+/** How much of the rest is planned with. */
 const SHARE = 0.9;
+/** The hours ahead are gone through in steps of this. */
+const STEP_MS = 5 * MIN;
 
 export interface ReadPlan {
   now: number;
@@ -502,23 +510,37 @@ export interface ReadPlan {
   watched?: boolean;
 }
 
-/** How often each league with a game in the next 12 hours is read now, ms, the soonest game's first. A short day's allowance stretches it. */
+/**
+ * How often each league with a game in the next 12 hours is read now, ms, the soonest game's first. A day short on
+ * requests keeps them for the last 100 minutes before games: the rest of the day is read less often, and only then those.
+ */
 export function readEvery({ now, starts, left, resetsAt, watched }: Omit<ReadPlan, "read">): { league: PropLineLeague; every: number; next: number }[] {
-  const open = PROPLINE_LEAGUES.flatMap((l) => {
-    const ahead = (starts.get(l.league) ?? []).filter((t) => t > now && t <= now + 12 * HOUR);
-    if (ahead.length === 0) return [];
-    const next = Math.min(...ahead);
-    const away = next - now;
-    const every = away <= FAST_LEAD_MS ? FAST_MS : away <= SOON_LEAD_MS ? (watched ? WATCHED_SOON_MS : SOON_MS) : watched ? WATCHED_DAY_MS : DAY_MS;
-    return [{ league: l, every, next, last: Math.max(...ahead) }];
+  const open = PROPLINE_LEAGUES.flatMap((league) => {
+    const ahead = (starts.get(league.league) ?? []).filter((t) => t > now && t <= now + 12 * HOUR);
+    return ahead.length ? [{ league, ahead, next: Math.min(...ahead), last: Math.max(...ahead) }] : [];
   }).sort((a, b) => a.next - b.next);
-  if (left == null || open.length === 0) return open.map(({ league, every, next }) => ({ league, every, next }));
-  // What's left has to last until the last game starts, or until there's more.
-  const until = Math.min(resetsAt, Math.max(...open.map((o) => o.last)));
-  const spare = Math.max(0, (left - RESERVE) * SHARE);
-  const fast = open.filter((o) => o.every <= WATCHED_SOON_MS).length;
-  const least = spare > 0 ? (Math.max(0, until - now) * Math.max(1, fast)) / spare : Infinity;
-  return open.map(({ league, every, next }) => ({ league, every: Math.max(every, least), next }));
+  if (open.length === 0) return [];
+  const hour = hourOf(new Date(now).toISOString());
+  const paceAt = ({ ahead }: { ahead: number[] }, t: number): "fast" | "day" | "slow" => {
+    if (ahead.some((s) => s > t && s - t <= FAST_LEAD_MS)) return "fast";
+    const h = (hour + Math.floor(((now % HOUR) + t - now) / HOUR)) % 24;
+    return h >= DAYTIME.from && h < DAYTIME.to ? "day" : "slow";
+  };
+  const every = { fast: FAST_MS, day: DAY_MS, slow: SLOW_MS };
+  let stretch = 1;
+  if (left != null) {
+    // What's left has to last until the last game starts, or until there's more.
+    const spare = Math.max(0, left - RESERVE) * SHARE;
+    const time = { fast: 0, day: 0, slow: 0 };
+    for (const o of open) for (let t = now; t < Math.min(resetsAt, o.last); t += STEP_MS) time[paceAt(o, t)] += STEP_MS;
+    const set = time.fast / FAST_MS + time.slow / SLOW_MS;
+    if (time.day) every.day = Math.min(SLOW_MS, Math.max(DAY_MS, time.day / Math.max(1, spare - set)));
+    stretch = Math.max(1, (set + time.day / every.day) / spare);
+  }
+  return open.map((o) => {
+    const pace = paceAt(o, now);
+    return { league: o.league, every: stretch * (pace === "slow" && watched ? WATCHED_MS : every[pace]), next: o.next };
+  });
 }
 
 /** The leagues to read now. */

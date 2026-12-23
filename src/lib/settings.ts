@@ -31,6 +31,8 @@ export interface DeskSettings {
   breakUntil: string | null;
   /** The apps they use besides PrizePicks: what the desk looks for picks on, and sends alerts about. */
   apps: AppId[];
+  /** The apps there were to choose from when these were saved. One the desk has learned since starts out on. */
+  appsAsked: AppId[];
 }
 
 export const DEFAULT_SETTINGS: DeskSettings = {
@@ -67,14 +69,20 @@ export const DEFAULT_SETTINGS: DeskSettings = {
   weeklyLossLimit: 0,
   dailyEntryLimit: 0,
   breakUntil: null,
-  apps: ["underdog", "sleeper"],
+  apps: ["underdog", "sleeper", "dabble"],
+  appsAsked: ["underdog", "sleeper", "dabble"],
 };
+/** The choice there was before `appsAsked` was saved along with it. */
+const FIRST_ASKED: AppId[] = ["underdog", "sleeper"];
 
 export function mergeSettings(saved: Partial<DeskSettings> | null | undefined): DeskSettings {
   if (!saved) return DEFAULT_SETTINGS;
+  const { apps: chosen = DEFAULT_SETTINGS.apps, appsAsked: asked = FIRST_ASKED } = saved;
   return {
     ...DEFAULT_SETTINGS,
     ...saved,
+    apps: DEFAULT_SETTINGS.apps.filter((app) => chosen.includes(app) || !asked.includes(app)),
+    appsAsked: DEFAULT_SETTINGS.appsAsked,
     bookWeights: { ...DEFAULT_SETTINGS.bookWeights, ...(saved.bookWeights ?? {}) },
     fees: { ...DEFAULT_SETTINGS.fees, ...(saved.fees ?? {}) },
   };

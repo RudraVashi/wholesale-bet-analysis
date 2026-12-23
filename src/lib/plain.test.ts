@@ -598,13 +598,14 @@ describe("plain words: the check before games", () => {
   it("says when it starts, and that nothing yet isn't the last word", () => {
     assert.equal(eveningWords(waiting, NOW, false), "The desk checks every 10 minutes from 4:30 PM.");
     assert.equal(eveningWords(waiting, NOW - 24 * 3600_000, false), "The desk checks every 10 minutes from Wed 4:30 PM.");
-    // With PropLine it looks all day, so what's worth knowing is when good ones come.
-    const allDay = { ...waiting, active: true, every: 20 * 60_000 };
-    assert.equal(eveningWords(allDay, NOW, false), "Good ones mostly show up after 4:30 PM.");
-    assert.equal(eveningWords({ ...looked("17:20"), every: 10 * 60_000 }, at("17:25"), false), "Good ones mostly show up after 4:30 PM.");
+    // With PropLine it looks all day.
+    const allDay = { ...waiting, active: true, every: 3 * 60_000 };
+    const often = "The desk checks every 3 minutes. Good ones come up all day, most often after 4:30 PM";
+    assert.equal(eveningWords(allDay, NOW, false), `${often}.`);
+    assert.equal(eveningWords({ ...looked("17:20"), every: 3 * 60_000 }, at("17:25"), false), `${often}.`);
     // Nobody has to come back and look when their phone tells them.
     assert.equal(eveningWords({ ...waiting, alerts: true }, NOW, false), "The desk checks every 10 minutes from 4:30 PM, and your phone gets an alert.");
-    assert.equal(eveningWords({ ...allDay, alerts: true }, NOW, false), "Good ones mostly show up after 4:30 PM, and your phone gets an alert.");
+    assert.equal(eveningWords({ ...allDay, alerts: true }, NOW, false), `${often}, and your phone gets an alert.`);
     assert.equal(stillEarly(waiting, NOW), true);
     assert.equal(stillEarly(waiting, at("22:31")), false);
   });

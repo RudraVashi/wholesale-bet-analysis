@@ -9,7 +9,7 @@ import { AlertsLink, COLUMNS, Fold, Headline, Nearest, PricesAsOf } from "@/comp
 import { More, PlayTop } from "@/components/simple/play";
 import { HitBar, SmallLeg, Ticket } from "@/components/simple/ticket";
 import { Button } from "@/components/ui/button";
-import { appNeeds, APPS, appsRecord, appsTitle, NORMAL_UNDERDOG, type AppNow, type AppPick } from "@/lib/apps";
+import { appNeeds, APPS, appsRecord, appsTitle, normalPick, shortWords, type AppId, type AppNow, type AppPick } from "@/lib/apps";
 import type { useDeskLines } from "@/lib/client/desk-lines";
 import { timeOfDay } from "@/lib/format";
 import { needInHundred } from "@/lib/plain";
@@ -31,7 +31,6 @@ export function AppPicks({ at, desk, live, again }: { at: AppNow; desk: Desk; li
   const more = rest.length ? <More plays={rest} all={plays} desk={desk} wide={wide} /> : null;
   const { name } = APPS[app];
   const said = appsRecord(desk.cheat.data?.pregame?.apps, [app]);
-  const normal = needInHundred(appNeeds(NORMAL_UNDERDOG, minEv));
   const [all, setAll] = useState(false);
   const shown = all || good.length <= GOOD_SHOWN + 1 ? good : good.slice(0, GOOD_SHOWN);
   return (
@@ -44,8 +43,8 @@ export function AppPicks({ at, desk, live, again }: { at: AppNow; desk: Desk; li
           </PlayTop>
         ) : (
           <>
-            <Headline id="answer" title={good.length ? (good.length > 1 ? "Good ones, but all in one game" : "One good pick, nothing to go with it") : at.at ? "Nothing worth playing right now" : `Can't see ${name} right now`}>
-              {good.length ? "An entry takes at least two, from different games." : at.at ? checked(at) : unseen(desk)} {at.at ? <AlertsLink pregame={desk.cheat.data?.pregame} /> : null}
+            <Headline id="answer" title={good.length ? shortWords(good).title : at.at ? "Nothing worth playing right now" : `Can't see ${name} right now`}>
+              {good.length ? shortWords(good).why : at.at ? checked(at) : unseen(desk)} {at.at ? <AlertsLink pregame={desk.cheat.data?.pregame} /> : null}
             </Headline>
             <Elsewhere live={live} app={app} />
             <SentToday desk={desk} app={app} />
@@ -88,10 +87,7 @@ export function AppPicks({ at, desk, live, again }: { at: AppNow; desk: Desk; li
           <Fold title={`How ${name} pays`}>
             <div className="max-w-[62ch] space-y-2.5 text-[15px] leading-relaxed text-[var(--fg-muted)]">
               <p>
-                {app === "underdog"
-                  ? `Two picks that both hit pay 3.5 times your money, where PrizePicks pays 3. So a normal pick there has to hit about ${normal} times in 100, ${needInHundred(desk.bars.need) - normal} fewer than in a PrizePicks 2-pick. A pick with its own multiplier pays more or less than that.`
-                  : "Every pick shows its own multiplier, and an entry pays them multiplied together. The better a pick pays, the less often it has to hit."}{" "}
-                The desk holds each app&apos;s numbers against the same sportsbook prices.
+                {howItPays(app, minEv)} The desk holds each app&apos;s numbers against the same sportsbook prices.
               </p>
               <p>
                 Only play on an app that&apos;s open to you where you live.{" "}
@@ -122,8 +118,17 @@ function Row({ p, minEv, now }: { p: AppPick; minEv: number; now: number }) {
   );
 }
 
+/** What an entry comes to there, and so what a pick has to hit. */
+function howItPays(app: AppId, minEv: number): string {
+  if (app === "sleeper") return "Every pick shows its own multiplier, and an entry pays them multiplied together. The better a pick pays, the less often it has to hit.";
+  const [two, three] = [2, 3].map((n) => needInHundred(appNeeds(normalPick(app), minEv, n)));
+  return app === "underdog"
+    ? `Two picks that both hit pay 3.5 times your money, where PrizePicks pays 3, and three pay 6.5. So a normal pick there has to hit about ${two} times in 100. A pick with its own multiplier pays more or less than that.`
+    : `Three picks that all hit pay 6 times your money and two pay 3, as at PrizePicks. So a normal pick has to hit about ${three} times in 100 in a 3-pick, or ${two} in a 2-pick. The difference is that Dabble puts its own price on every pick: a likely one pays less than that, and a long shot more (the desk leaves those out). The desk works out what an entry pays from those prices, so go by what the app shows before you enter it.`;
+}
+
 const checked = ({ app, lines, at }: AppNow) =>
-  `The desk checked ${lines.toLocaleString("en-US")} of ${APPS[app].name}'s numbers at ${timeOfDay(at)}. They match what the sportsbooks say, or don't pay enough. That changes most in the last hour and a half before games.`;
+  `The desk checked ${lines.toLocaleString("en-US")} of ${APPS[app].name}'s numbers at ${timeOfDay(at)}. They match what the sportsbooks say, or don't pay enough. That can change all day, and does fastest close to the games.`;
 
 /** Why there are no numbers to go by. */
 export function unseen(desk: Desk): string {

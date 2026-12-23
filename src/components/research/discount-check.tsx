@@ -6,7 +6,7 @@ import { useId, useMemo, useState } from "react";
 import { FIELD } from "@/components/simple/payout-check";
 import { PickWords } from "@/components/simple/pick-row";
 import { mayNotPlay, sitSentence } from "@/lib/availability";
-import { carriesPair, chosenLine, discountCall, discountChance, discountStats, isTacoTuesday, pairPays, partnerFor, type DiscountCall, type LineChoice } from "@/lib/discount";
+import { carriesPair, chosenLine, discountCall, discountChance, discountStats, isTacoTuesday, partnerFor, powerPays, type DiscountCall, type LineChoice } from "@/lib/discount";
 import { andList, timeOfDay } from "@/lib/format";
 import { parsePayout } from "@/lib/gamelines";
 import { countedOf, type PickCandidate } from "@/lib/pick";
@@ -48,10 +48,10 @@ function Field({ label, className, children }: { label: string; className?: stri
 /** The leagues in words: "the NBA, NHL and college football". */
 const leaguesIn = (seen: Discounts) => `the ${andList(seen.leagues.map((l) => sportName(l).replace(/^College/, "college")))}`;
 
-/** The best pick to put next to a discount, and what the two come to. */
+/** What to put next to a discount, one pick or two, and what it all comes to. */
 export function NextToIt({
   p,
-  partner,
+  next,
   pays,
   payouts,
   bars,
@@ -59,7 +59,7 @@ export function NextToIt({
   loading,
 }: {
   p: number;
-  partner: Judged | null;
+  next: Judged[];
   /** What the app shows for a 2-pick, when it's typed in. */
   pays: number | null;
   payouts: PayoutTable;
@@ -68,24 +68,29 @@ export function NextToIt({
   anyGame?: boolean;
   loading: boolean;
 }) {
-  if (!partner) {
+  if (!next.length) {
     return (
       <p className="max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">
-        {loading ? "Looking for a pick to put next to it…" : "The desk has no pick to put next to it right now. Most get their prices in the last hour and a half before the games."}
+        {loading ? "Looking for a pick to put next to it…" : "The desk has no pick good enough to put next to it right now. They come and go all day, so look again later."}
       </p>
     );
   }
-  const both = p * countedOf(partner.c);
+  const n = next.length > 1 ? 3 : 2;
+  const all = next.reduce((x, j) => x * countedOf(j.c), p);
   return (
     <div className="rounded-lg bg-[var(--panel-2)] px-4 py-3">
       <p className="text-[13px] text-[var(--fg-dim)]">Best to put next to it{anyGame ? ", if it's another game" : ""}</p>
-      <p className="mt-0.5 text-[16px] font-medium leading-snug text-[var(--fg)]">{partner.c.player}</p>
-      <PickWords pick={partner.c} className="block text-[15px] leading-snug text-[var(--fg-muted)]" />
-      <p className="mt-0.5 text-[13px] leading-snug text-[var(--fg-dim)]">
-        {gameWords(partner.c)}. {inHundred(countedOf(partner.c), bars.trio)} in 100, if your app still shows that number
-      </p>
+      {next.map(({ c }) => (
+        <div key={c.key} className="mt-0.5 [&+&]:mt-2">
+          <p className="text-[16px] font-medium leading-snug text-[var(--fg)]">{c.player}</p>
+          <PickWords pick={c} className="block text-[15px] leading-snug text-[var(--fg-muted)]" />
+          <p className="mt-0.5 text-[13px] leading-snug text-[var(--fg-dim)]">
+            {gameWords(c)}. {inHundred(countedOf(c), bars.trio)} in 100, if your app still shows that number
+          </p>
+        </div>
+      ))}
       <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">
-        {allHit(2)} {often(both)}. {overTime(both * (pays ?? pairPays(payouts)))}
+        {allHit(n)} {often(all)}. {overTime(all * (pays ?? powerPays(payouts, n)))}
       </p>
     </div>
   );
@@ -97,7 +102,7 @@ export function DiscountRules({ payouts, typed, change, className }: { payouts: 
     <ul className={cn("max-w-[62ch] list-disc space-y-1 pl-5 text-[14px] leading-relaxed text-[var(--fg-muted)] marker:text-[var(--fg-dim)]", className)}>
       {typed ? null : (
         <li>
-          This counts on your app still paying {times(pairPays(payouts))} for a 2-pick with it. PrizePicks says a discount pays the same, but its payout rules say it can
+          This counts on your app still paying {times(powerPays(payouts, 2))} for a 2-pick with it, or {times(powerPays(payouts, 3))} for a 3-pick. PrizePicks says a discount pays the same, but its payout rules say it can
           change that. If your app shows something else,{" "}
           {change ? (
             "type it in above."
@@ -163,7 +168,7 @@ export function DiscountCheck({
   const call = p != null ? discountCall(p, { bars, payouts, minEv: settings.minEv, pays }) : null;
   const pairs = carriesPair(call);
   const partner = useMemo(
-    () => (pairs && call ? partnerFor(judgeAll(candidates, bars, now), { player: player?.name, gameKey }, call.partner) : null),
+    () => (pairs && call ? partnerFor(judgeAll(candidates, bars, now), [{ player: player?.name, gameKey }], call.partner) : null),
     // The call is made anew on every render; what it needs next to it is what counts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [pairs, call?.partner, candidates, bars, now, player?.name, gameKey],
@@ -254,7 +259,7 @@ export function DiscountCheck({
           )}
         </Field>
         <Field label="What a 2-pick with it pays" className="col-span-2 sm:col-span-1">
-          {(id) => <input id={id} {...typed} inputMode="text" placeholder={times(pairPays(payouts))} value={paid} onChange={(e) => setPaid(e.target.value)} />}
+          {(id) => <input id={id} {...typed} inputMode="text" placeholder={times(powerPays(payouts, 2))} value={paid} onChange={(e) => setPaid(e.target.value)} />}
         </Field>
       </div>
       {paid.trim() && pays == null ? <p className="mt-1.5 text-[14px] text-[var(--fg-muted)]">Can&apos;t read that payout. Try 3x or +200.</p> : null}
@@ -271,7 +276,7 @@ export function DiscountCheck({
               ) : null}
             </div>
           </div>
-          {pairs && p != null ? <NextToIt p={p} partner={partner} pays={pays} payouts={payouts} bars={bars} anyGame={!player} loading={loading} /> : null}
+          {pairs && p != null ? <NextToIt p={p} next={partner ? [partner] : []} pays={pays} payouts={payouts} bars={bars} anyGame={!player} loading={loading} /> : null}
           {call.verdict === "no" ? null : <DiscountRules payouts={payouts} typed={pays != null} change />}
         </div>
       ) : normal != null && line != null && line >= normal ? (

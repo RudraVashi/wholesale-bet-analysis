@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { CopyName } from "@/components/simple/copy-name";
 import { Standing } from "@/components/simple/standing";
-import { backOnTen, inHundred, needInHundred, plainStat, times, whereWords } from "@/lib/plain";
+import { backOnTen, inHundred, needInHundred, plainStat, whereWords } from "@/lib/plain";
 import type { PlayLeg } from "@/lib/plays";
 import type { Side } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -73,19 +73,19 @@ export function HitBar({ p, need, className }: { p: number; need?: number | null
   );
 }
 
-/** Who, and where to find them. `copy`: they have to be looked up in the app, so the name can be copied. */
+/** Who, and where to find them: under the name when the two don't fit next to each other. `copy`: they have to be looked up in the app, so the name can be copied. */
 function Who({ leg, now, small, copy }: { leg: Pick<PlayLeg, "player" | "team" | "opponent" | "game" | "league" | "startsAt">; now: number; small?: boolean; copy?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between gap-2.5">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2.5">
       <h3 className={cn("min-w-0 font-bold", small ? "text-[17px] leading-[22px]" : "text-[18px] leading-[23px] lg:text-[20px] lg:leading-[26px]")}>
         {copy ? <CopyName name={leg.player} /> : leg.player}
       </h3>
-      <span className="shrink-0 whitespace-nowrap text-[14px] text-[var(--fg-dim)] lg:text-[15px]">{whereWords(leg, now)}</span>
+      <span className="min-w-0 text-[14px] text-[var(--fg-dim)] lg:text-[15px]">{whereWords(leg, now)}</span>
     </div>
   );
 }
 
-const tagOf = (leg: PlayLeg) => (leg.usual != null ? `Usually ${leg.usual}` : leg.shows ? `Shows ${times(leg.shows)}` : null);
+const tagOf = (leg: PlayLeg) => (leg.usual != null ? `Usually ${leg.usual}` : (leg.shows ?? null));
 
 /** A pick on a ticket, as big as it gets. `standing`: say it when it's yours already, or was something else before. `copy`: see Who. */
 export function TicketLeg({ leg, now, standing, copy }: { leg: PlayLeg; now: number; standing?: boolean; copy?: boolean }) {

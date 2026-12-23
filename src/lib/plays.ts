@@ -1,4 +1,4 @@
-import { APPS, appNeeds, openLink, type AppEntry, type AppId, type AppPick } from "@/lib/apps";
+import { appMargin, APPS, appNeeds, appPays, easierIn, entryAt, openLink, type AppEntry, type AppId, type AppPick } from "@/lib/apps";
 import { canPlay, discountLink, type FoundDiscount } from "@/lib/discount";
 import { andList, atTime, timeOfDay } from "@/lib/format";
 import { legLabel, legsLabel, ridingOn, savedBet, settledResult, type LedgerBet, type PropRef } from "@/lib/ledger";
@@ -40,7 +40,7 @@ import type { GameHint, PayoutEntry, PayoutTable } from "@/lib/types";
 
 /**
  * Everything worth playing now in one shape, so a page shows it the same way wherever it came from: the desk's
- * own entry, a PrizePicks discount with the pick next to it, or a 2-pick at another app. Pure and client-safe.
+ * own entry, a PrizePicks discount with what goes next to it, or an entry at another app. Pure and client-safe.
  */
 
 /** Where a play goes in. */
@@ -60,8 +60,10 @@ export interface PlayLeg extends PropRef {
   need: number | null;
   /** PrizePicks' usual number, when this one is lowered. */
   usual?: number;
-  /** The multiplier next to it in the app. */
-  shows?: number;
+  /** The multiplier next to it in the app: "Shows 1.06×". */
+  shows?: string;
+  /** At another app: what the entry pays when this one doesn't count and the rest hit. */
+  without?: number;
   why: string;
   /** The desk's own line for it, with the last games and who prices it. */
   c: PickCandidate | null;
@@ -93,7 +95,7 @@ export interface Play {
 
 /** A play put by: enough to show it and to save it once it's been played, after the page has moved on to another. */
 export interface KeptPlay extends Pick<Play, "app" | "entry" | "pays" | "back" | "kelly"> {
-  legs: (PropRef & Pick<PlayLeg, "id" | "game" | "press" | "fair">)[];
+  legs: (PropRef & Pick<PlayLeg, "id" | "game" | "press" | "fair" | "without">)[];
 }
 
 export const keep = ({ app, entry, pays, back, kelly, legs }: Play): KeptPlay => ({
@@ -102,7 +104,7 @@ export const keep = ({ app, entry, pays, back, kelly, legs }: Play): KeptPlay =>
   pays,
   back,
   kelly,
-  legs: legs.map((l) => ({ ...refOf(l), id: l.id, ...(l.game ? { game: l.game } : {}), press: l.press, fair: l.fair })),
+  legs: legs.map((l) => ({ ...refOf(l), id: l.id, ...(l.game ? { game: l.game } : {}), press: l.press, fair: l.fair, ...(l.without ? { without: l.without } : {}) })),
 });
 
 const refOf = ({ league, player, team, opponent, stat, line, side, startsAt }: PropRef): PropRef => ({ league, player, team, opponent, stat, line, side, startsAt });
@@ -150,18 +152,21 @@ function atDiscount(known: PickCandidate, line: number): PickCandidate {
   return c;
 }
 
-/** A discount with the best pick to put next to it. They're in two games, so their chances multiply. */
-export function discountPlay({ d, p, call, partner, known }: FoundDiscount, { bars, payouts, minEv, now }: { bars: Bars; payouts: PayoutTable; minEv: number; now: number }): Play | null {
-  const entry = findEntry(payouts, "power-2");
-  if (p == null || !call || !partner || !entry) return null;
-  const { c } = partner;
-  const result = evaluateEntry([p, countedOf(c)], entry);
-  const link = discountLink(d, c);
-  const seenAt = oldest([d.seenAt, c.lineAsOf]);
-  const next = `This hits about ${inHundred(countedOf(c))} times in 100. Next to ${d.player} it only has to hit ${needInHundred(call.partner)}.`;
-  const more: PickCandidate = { ...c, rowId: `pp_${d.id}`, side: "over" };
+/** A discount with what goes next to it. They're in different games, so their chances multiply. */
+export function discountPlay({ d, p, call, next, known }: FoundDiscount, { bars, payouts, minEv, now }: { bars: Bars; payouts: PayoutTable; minEv: number; now: number }): Play | null {
+  const entry = findEntry(payouts, `power-${next.length + 1}`);
+  if (p == null || !call || !next.length || !entry) return null;
+  const beside = next.map((j) => j.c);
+  const n = entry.picks;
+  const result = evaluateEntry([p, ...beside.map(countedOf)], entry);
+  const seenAt = oldest([d.seenAt, ...beside.map((c) => c.lineAsOf)]);
+  const bar = barIn(entry, bars);
+  /** What one of the others has to hit, with the rest as good as they are. */
+  const helped = (c: PickCandidate) =>
+    `This hits about ${inHundred(countedOf(c))} times in 100. Next to ${andList([d.player, ...beside.filter((x) => x !== c).map((x) => x.player)])} it only has to hit ${needInHundred((worthAt(result.pAll, marginFor(n, minEv)) * countedOf(c)) / topPayout(entry))}.`;
+  const more: PickCandidate = { ...beside[0]!, rowId: `pp_${d.id}`, side: "over" };
   return {
-    key: `${d.id}+${c.key}`,
+    key: [d.id, ...beside.map((c) => c.key)].join("+"),
     app: "prizepicks",
     kind: "discount",
     legs: [
@@ -172,25 +177,25 @@ export function discountPlay({ d, p, call, partner, known }: FoundDiscount, { ba
         press: "More",
         chance: p,
         fair: p,
-        need: p >= bars.need ? bars.need : null,
+        need: p >= bar ? bar : null,
         ...(d.normal != null ? { usual: d.normal } : {}),
-        why: call.why,
+        why: n === 2 ? call.why : `Each pick in a 3-pick normally has to hit ${needInHundred(bars.trio)} in 100. This one hits about ${inHundred(p)}, which makes up for a lot in the other two.`,
         // Its last games are on the desk's own line for the same stat.
         c: known && canonStatKey(known.stat) === canonStatKey(d.stat) ? atDiscount(known, d.line) : null,
       },
-      lineLeg(c, bars.need, isGood(partner.verdict) ? whyVerdict(partner, bars) : next),
+      ...next.map((j) => lineLeg(j.c, bar, isGood(j.verdict) ? whyVerdict(j, bars) : helped(j.c))),
     ],
     entry,
     all: result.pAll,
     wins: result.pProfit,
     pays: topPayout(entry),
-    least: worthAt(result.pAll, marginFor(2, minEv)),
+    least: worthAt(result.pAll, marginFor(n, minEv)),
     mayPayLess: false,
     back: result.expectedReturn,
     kelly: result.kelly,
     seenAt,
     old: !justSeen(seenAt, now),
-    link: { url: link.url, byHand: link.missing ? [c.player] : [] },
+    link: discountLink(d, beside),
   };
 }
 
@@ -203,9 +208,10 @@ export function prizePlays({ call, found, ...from }: { call: Call; found: FoundD
   return [...(own ? [own] : []), ...found.filter(canPlay).flatMap((f) => discountPlay(f, from) ?? [])].sort((a, b) => worth(b) - worth(a));
 }
 
-/** Another app's 2-pick. Nothing fills it in there, so everyone is added by hand. */
-export function appPlay({ app, picks, pays, both }: AppEntry, minEv: number, now: number): Play {
-  const entry: PayoutEntry = { entryType: "power", picks: 2, breakEven: 1 / Math.sqrt(pays), payouts: [{ hits: 2, multiplier: pays }] };
+/** An entry at another app. Nothing fills it in there, so everyone is added by hand. */
+export function appPlay({ app, picks, pays, all }: AppEntry, minEv: number, now: number): Play {
+  const n = picks.length;
+  const entry: PayoutEntry = { entryType: "power", picks: n, breakEven: pays ** (-1 / n), payouts: [{ hits: n, multiplier: pays }] };
   const result = evaluateEntry(picks.map((p) => p.chance), entry);
   const url = openLink(app, picks[0].league);
   const seenAt = oldest(picks.map((p) => p.seenAt));
@@ -213,14 +219,14 @@ export function appPlay({ app, picks, pays, both }: AppEntry, minEv: number, now
     key: picks.map((p) => p.key).join("+"),
     app,
     kind: "app",
-    legs: picks.map((p) => appLeg(p, minEv)),
+    legs: picks.map((p) => ({ ...appLeg(p, minEv, n), ...(n > 2 ? { without: appPays(app, picks.filter((x) => x !== p).map((x) => x.times)) } : {}) })),
     entry,
-    all: both,
-    wins: both,
+    all,
+    wins: all,
     pays,
-    least: worthAt(both, marginFor(2, minEv)),
+    least: worthAt(all, appMargin(picks, minEv)),
     mayPayLess: false,
-    back: both * pays,
+    back: all * pays,
     kelly: result.kelly,
     seenAt,
     old: !justSeen(seenAt, now),
@@ -228,9 +234,11 @@ export function appPlay({ app, picks, pays, both }: AppEntry, minEv: number, now
   };
 }
 
-export function appLeg(p: AppPick, minEv: number): PlayLeg {
-  const need = appNeeds(p, minEv);
-  const shows = p.app === "sleeper" ? p.share : p.times;
+/** One of its picks. `inOf`: how many are in the entry. */
+export function appLeg(p: AppPick, minEv: number, inOf?: number): PlayLeg {
+  const need = appNeeds(p, minEv, inOf);
+  const n = inOf ?? easierIn(p.app, minEv);
+  const shows = p.times === 1 ? null : times(p.times);
   return {
     ...refOf(p),
     id: p.key,
@@ -239,10 +247,11 @@ export function appLeg(p: AppPick, minEv: number): PlayLeg {
     chance: p.chance,
     fair: p.chance,
     need: p.chance >= need ? need : null,
-    ...(shows ? { shows } : {}),
+    // Dabble's is worked out from its price, so the app may round it another way.
+    ...(shows ? { shows: `${p.app === "dabble" ? "About" : "Shows"} ${shows}` } : {}),
     why: `The prices of ${p.books} sportsbooks from ${timeOfDay(p.pricesAsOf)} say this hits about ${inHundred(p.chance, need)} times in 100. ${
-      shows ? `At ${times(shows)} it` : `A normal pick on ${APPS[p.app].name}`
-    } has to hit ${needInHundred(need)}.`,
+      shows ? `At ${shows} it` : `A normal pick on ${APPS[p.app].name}`
+    } has to hit ${needInHundred(need)}${n ? ` in a ${n}-pick` : ""}.`,
     c: null,
   };
 }
@@ -287,13 +296,13 @@ export function betOf(p: KeptPlay, stake: number, { id, at }: { id: string; at: 
     placedAt: at,
     kind: "pickem",
     venue: p.app,
-    label: `${entryLabel(p.entry)}: ${legsLabel(p.legs)}`,
+    label: `${p.app === "prizepicks" ? entryLabel(p.entry) : entryAt(p.app, p.entry)}: ${legsLabel(p.legs)}`,
     stake,
     entryKey: entryKey(p.entry),
     // PrizePicks' usual payouts are looked up when it's scored; another app's aren't in that table.
     ...(p.app === "prizepicks" ? {} : { allHitPays: p.pays }),
     expectedReturn: p.back,
-    legs: p.legs.map((l) => ({ label: legLabel(l, l.press), fair: l.fair, closingFair: null, result: "open", prop: refOf(l) })),
+    legs: p.legs.map((l) => ({ label: legLabel(l, l.press), fair: l.fair, closingFair: null, result: "open", ...(l.without ? { without: l.without } : {}), prop: refOf(l) })),
     result: "open",
     fromSlip: p.legs.map((l) => l.id),
   };
@@ -319,22 +328,25 @@ export function alsoIn(bets: LedgerBet[], showing: PropRef[][], payouts: PayoutT
 // ---------------------------------------------------------------------------
 // When nothing is worth it
 
-/** The likeliest two from different games, and what $1 on both comes back as. Null without two. */
-export function bestTwo(closest: PickCandidate[], payouts: PayoutTable): { picks: [PickCandidate, PickCandidate]; back: number } | null {
-  const pair = findEntry(payouts, "power-2");
-  const [first, ...rest] = closest;
-  const second = first && rest.find((c) => c.gameKey !== first.gameKey);
-  return pair && first && second ? { picks: [first, second], back: evaluateEntry([countedOf(first), countedOf(second)], pair).expectedReturn } : null;
+/** The likeliest two or three from different games, whichever gets more back, and what $1 on them comes back as. Null without two. */
+export function bestAnyway(closest: PickCandidate[], payouts: PayoutTable): { picks: PickCandidate[]; back: number } | null {
+  const apart = closest.filter((c, i) => closest.findIndex((x) => x.gameKey === c.gameKey) === i);
+  return [2, 3].reduce<ReturnType<typeof bestAnyway>>((best, n) => {
+    const [picks, entry] = [apart.slice(0, n), findEntry(payouts, `power-${n}`)];
+    if (picks.length < n || !entry) return best;
+    const back = evaluateEntry(picks.map(countedOf), entry).expectedReturn;
+    return best && best.back >= back ? best : { picks, back };
+  }, null);
 }
 
 // ---------------------------------------------------------------------------
 // In words
 
-/** What the likeliest two would make, said with them when nothing is worth it. */
-export const bestTwoWords = (back: number): string =>
+/** What those would make, said with them when nothing is worth it. */
+export const anywayWords = ({ picks, back }: { picks: unknown[]; back: number }): string =>
   back < 1
-    ? `Play the best two anyway and $10 becomes about ${backOnTen(back)} on average.`
-    : `The best two would turn $10 into about ${backOnTen(back)} on average: too close for the desk to call.`;
+    ? `Play the best ${countWord(picks.length)} anyway and $10 becomes about ${backOnTen(back)} on average.`
+    : `The best ${countWord(picks.length)} would turn $10 into about ${backOnTen(back)} on average: too close for the desk to call.`;
 
 /** Over one you've played. */
 export const inOnTitle = ({ app, legs }: Pick<KeptPlay, "app" | "legs">): string => `You're in on ${them(legs.length)}${onApp(app)}`;
@@ -392,7 +404,8 @@ export function byHandWords({ app, link }: Pick<Play, "app" | "link">): string |
 /** How to enter it, where there's a choice, and when to leave it. `now`: say by when, too. */
 export function leaveWords(play: Pick<Play, "app" | "entry" | "least"> & { legs: Pick<PlayLeg, "startsAt">[] }, now?: number): string {
   const { app, entry, least } = play;
-  const as = app === "underdog" ? " as a Standard entry" : entry.picks > 2 ? ` as a ${entryTitle(entry)}` : "";
+  const kind = app === "prizepicks" ? (entry.picks > 2 ? `a ${entryTitle(entry)}` : null) : APPS[app].entry;
+  const as = kind ? ` as ${kind}` : "";
   const by = now == null ? null : inBy(play, now);
   return `${as || by ? `Enter it${as}${by ? ` before ${by}` : ""}. ` : ""}Skip it if the app shows other numbers, or pays less than ${atLeast(least)}.`;
 }

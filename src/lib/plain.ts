@@ -163,9 +163,13 @@ export interface Bars {
  * it had said, and so were NBA lines like them all season (see BOOKS_NEEDED in lib/pick). An edge smaller
  * than the error in it isn't one, so an entry has to make money even if every pick is that much worse.
  */
-const PICK_ERROR = 0.01;
-/** What an entry of so many picks has to return over the money put in: that error in each of them, or the margin in Settings when it's more. */
-export const marginFor = (picks: number, minEv: number): number => Math.max(0, minEv, (picks * PICK_ERROR) / 0.56);
+export const PICK_ERROR = 0.01;
+/**
+ * What an entry has to return over the money put in: that error in each of its picks, or the margin in Settings when
+ * it's more. From how many there are, for picks that hit about as often as each other, or from how often each hits.
+ */
+export const marginFor = (picks: number | number[], minEv: number): number =>
+  Math.max(0, minEv, typeof picks === "number" ? (picks * PICK_ERROR) / 0.56 : picks.reduce((m, p) => m + PICK_ERROR / p, 0));
 
 const PAIR = "power-2";
 const TRIO = "power-3";
@@ -549,23 +553,42 @@ export interface CallOptions {
 /** What each pick pays at the top of an entry. */
 export const topPayout = (e: PayoutEntry) => e.payouts.find((p) => p.hits === e.picks)?.multiplier ?? 0;
 
-/** A bigger entry has to beat a smaller one by this much: every pick added can miss, and may pay less than normal. */
-const MORE_PICKS = 1.25;
+/**
+ * How much better another size has to be than a 3-pick, and a bigger one than a smaller one. Each of three has to hit
+ * 55 in 100, against 58 in a pair and 56 in a 4-pick, and all three still hit about one time in five. Every pick past
+ * that can miss too, and may pay less than normal. On 424 past NBA games this lean changed none of the 21 entries:
+ * 18 were three picks already.
+ */
+const OTHER_SIZE = 1.25;
+
+/** An entry's size and how fast it grows a budget: what it makes times how much of a budget it's safe to put on it. */
+export interface Sized {
+  picks: number;
+  flex?: boolean;
+  score: number;
+}
 
 /**
- * The entry that grows a budget fastest, from those that return enough: what it makes times how much
- * of a budget it's safe to put on it. Going by what it makes alone would take the longest shot on the
- * page, since a 6-pick's 37.5x multiplies every small edge.
+ * Which of the entries worth playing to play: a 3-pick that has to hit whole, unless another size does a good deal
+ * better. By what they make alone it would be the longest shot on the page, since a 6-pick's 37.5x multiplies every
+ * small edge.
  */
-function bestOf(entries: BuiltEntry<ScoredPick>[], minEv: number): BuiltEntry<ScoredPick> | null {
-  const score = (b: BuiltEntry<ScoredPick>) => b.result!.ev * b.result!.kelly;
-  let best: BuiltEntry<ScoredPick> | null = null;
-  const worth = (b: BuiltEntry<ScoredPick>) => b.result != null && b.result.ev >= marginFor(b.entry.picks, minEv) - 1e-9;
-  for (const b of entries.filter(worth).sort((x, y) => x.entry.picks - y.entry.picks || score(y) - score(x))) {
-    if (!best || score(b) > MORE_PICKS * score(best)) best = b;
-  }
-  return best;
+export function bestSize<T>(entries: T[], sizeOf: (e: T) => Sized): T | null {
+  const list = entries.map((e) => ({ e, ...sizeOf(e) })).sort((a, b) => a.picks - b.picks || b.score - a.score);
+  const three = list.find((x) => x.picks === 3 && !x.flex);
+  let other: (typeof list)[number] | undefined;
+  for (const x of list) if (x !== three && (!other || x.score > OTHER_SIZE * other.score)) other = x;
+  return (three && !(other && other.score > OTHER_SIZE * three.score) ? three : other)?.e ?? null;
 }
+
+/** Whether an entry returns enough to play. */
+export const paysOff = (picks: number | number[], ev: number, minEv: number): boolean => ev >= marginFor(picks, minEv) - 1e-9;
+
+const bestOf = (entries: BuiltEntry<ScoredPick>[], minEv: number): BuiltEntry<ScoredPick> | null =>
+  bestSize(
+    entries.filter(({ entry, result }) => result != null && paysOff(entry.picks, result.ev, minEv)),
+    ({ entry, result }) => ({ picks: entry.picks, flex: entry.entryType === "flex", score: result!.ev * result!.kelly }),
+  );
 
 /**
  * What to do tonight: the best entry of 2 to 6 picks, or none. Picks come from different games, so
@@ -966,7 +989,9 @@ export function eveningWords(p: PregameStatus, now: number, found: boolean): str
   const tell = p.alerts ? ", and your phone gets an alert" : "";
   if (stillEarly(p, now)) {
     const from = atTime(p.opensAt, now);
-    return p.every == null ? `The desk checks ${everyWords(LOOKS_EVERY)} from ${from}${tell}.` : `Good ones mostly show up after ${from}${tell}.`;
+    return p.every == null
+      ? `The desk checks ${everyWords(LOOKS_EVERY)} from ${from}${tell}.`
+      : `The desk checks ${everyWords(p.every)}. Good ones come up all day, most often after ${from}${tell}.`;
   }
   if (!lookedSince(p, p.opensAt)) return "The next games start soon, so the desk is checking them now. This page updates by itself.";
   const checks = `The desk checks ${everyWords(p.every ?? LOOKS_EVERY)} until the games start`;

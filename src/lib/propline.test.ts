@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { extraFair, findPrices, indexFeeds, toQuotes, withExtraQuotes, type ExtraFeed, type ExtraPrice, type SourcedPrice } from "@/lib/extra-books";
 import { boardReadings, withBoard } from "@/lib/full-board";
+import { gameKey } from "@/lib/pick";
 import {
   boardOf,
+  DAY_MS,
   FAST_LEAD_MS,
   FAST_MS,
   leaguesDue,
@@ -171,10 +173,31 @@ describe("PropLine: one game", () => {
           market("player_steals", [{ player: "A", point: 1.5, over: -122, under: -122 }]),
         ],
       },
+      { key: "dabble", markets: [market("player_points", [{ player: "A", point: 20.5, over: 104, under: -104, extra: { book_outcome_id: "d1" } }])] },
     ]);
-    assert.deepEqual(g.apps.map((a) => [a.app, a.stat, a.line, a.over?.pays, a.over?.times, a.over?.id, a.under?.pays]), [["underdog", "Points", 19.5, 1.73, 0.95, "u1", 2.09]]);
+    assert.deepEqual(g.apps.map((a) => [a.app, a.stat, a.line, a.over?.pays, a.over?.times, a.over?.id, a.under?.pays]), [
+      ["underdog", "Points", 19.5, 1.73, 0.95, "u1", 2.09],
+      // Dabble has no multipliers, only prices.
+      ["dabble", "Points", 20.5, 2.04, undefined, "d1", 1.962],
+    ]);
     // The sportsbooks' price is for 20.5, and that's what 19.5 is worked out from: Underdog's own never counts.
     assert.deepEqual(g.props[0]!.prices.map((p) => p.book), ["draftkings"]);
+  });
+
+  it("puts a player nobody places in the same game as one who is", () => {
+    const lines: Line[] = [
+      { player: "Placed", point: 20.5, over: -110, under: -110 },
+      { player: "Not placed", point: 10.5, over: -110, under: -110, extra: { player_team: null } },
+    ];
+    const g = game([
+      { key: "draftkings", markets: [market("player_points", lines)] },
+      { key: "prizepicks", markets: [market("player_points", [pp("Placed", 20.5, "p1"), pp("Not placed", 10.5, "p2", { player_team: null })])] },
+      { key: "dabble", markets: [market("player_points", lines)] },
+    ]);
+    assert.deepEqual(g.offers.map((o) => [o.player, o.team, o.teams]), [["Placed", "BOS", ["MIA", "BOS"]], ["Not placed", undefined, ["MIA", "BOS"]]]);
+    assert.deepEqual(g.apps.map((a) => [a.player, a.team, a.game]), [["Placed", "BOS", undefined], ["Not placed", undefined, { id: "77", teams: ["MIA", "BOS"] }]]);
+    const [a, b] = g.apps.map((x) => gameKey(x.team ?? null, x.opponent ?? null, x.startsAt, x.player, x.game));
+    assert.equal(a, b);
   });
 
   it("has nothing to say about a game under way", () => {
@@ -227,18 +250,18 @@ describe("PropLine: when it's read", () => {
   const every = (p: ReadPlan) => Object.fromEntries(readEvery(p).map((r) => [r.league.league, r.every / MIN]));
 
   it("reads a league more often as its next game comes closer", () => {
-    const at = (away: number, watched = false) => every(plan({ starts: new Map([["NBA", [NOW + away]]]), watched })).NBA;
+    const at = (away: number, watched = false, now = NOW) => every(plan({ now, starts: new Map([["NBA", [now + away]]]), watched })).NBA;
     assert.equal(at(FAST_LEAD_MS), FAST_MS / MIN);
-    assert.equal(at(3 * HOUR), 10);
-    assert.equal(at(8 * HOUR), 20);
+    assert.equal(at(3 * HOUR), DAY_MS / MIN);
+    assert.equal(at(12 * HOUR), DAY_MS / MIN);
     assert.equal(at(13 * HOUR), undefined);
-    // Someone's looking.
-    assert.equal(at(3 * HOUR, true), 4);
-    assert.equal(at(8 * HOUR, true), 10);
+    // From 8 AM Central. At night it's slow, less so while someone's looking.
+    const morning = Date.parse("2026-12-22T14:00:00.000Z");
+    assert.deepEqual([at(9 * HOUR, false, morning - MIN), at(9 * HOUR, true, morning - MIN), at(9 * HOUR, false, morning)], [20, 10, DAY_MS / MIN]);
   });
 
   it("goes by the next game, not the first", () => {
-    assert.equal(every(plan({ starts: new Map([["NBA", [NOW - MIN, NOW + 5 * HOUR]]]) })).NBA, 20);
+    assert.equal(every(plan({ starts: new Map([["NBA", [NOW - MIN, NOW + 5 * HOUR]]]) })).NBA, DAY_MS / MIN);
   });
 
   it("reads what's due, the soonest game's league first, and leaves leagues it doesn't have", () => {
@@ -251,16 +274,22 @@ describe("PropLine: when it's read", () => {
     const names = (read: ReadPlan["read"]) => leaguesDue(plan({ starts, read })).map((l) => l.league);
     assert.deepEqual(names({}), ["NBA", "NHL", "NFL"]);
     assert.deepEqual(names({ NBA: NOW - 2 * MIN, NHL: NOW - 2 * MIN, NFL: NOW - 2 * MIN }), ["NBA"]);
-    assert.deepEqual(names({ NBA: NOW - MIN, NHL: NOW - 10 * MIN, NFL: NOW - 12 * MIN }), ["NHL"]);
+    assert.deepEqual(names({ NBA: NOW - MIN, NHL: NOW - DAY_MS, NFL: NOW - 2 * MIN }), ["NHL"]);
     assert.equal(nextRead(plan({ starts, read: { NBA: NOW - MIN, NHL: NOW, NFL: NOW } })), NOW + MIN);
   });
 
   it("stretches a day that's running short until its last game", () => {
-    // 100 requests for five hours of games in one league, 40 of them kept back: 54 to use, one every 5 and a half minutes.
+    // 100 requests for five hours of games in one league, 40 of them kept back: 54 to use, where the 160 minutes close to
+    // a game would take 80 and the rest 7 more.
     const short = plan({ left: 100, starts: new Map([["NBA", [NOW + HOUR, NOW + 5 * HOUR]]]), resetsAt: NOW + 9 * HOUR });
-    assert.equal(Math.round(every(short).NBA!), 6);
+    assert.equal(every(short).NBA!.toFixed(1), "3.2");
     // More arrive in half an hour, so there's no need.
     assert.equal(every({ ...short, resetsAt: NOW + 30 * MIN }).NBA, 2);
+    // With a few more, only the hours in between are read less often.
+    const some = { ...short, left: 160 };
+    assert.equal(every(some).NBA, 2);
+    const between = every({ ...some, starts: new Map([["NBA", [NOW + 5 * HOUR]]]), left: 120 }).NBA!;
+    assert.ok(between > DAY_MS / MIN && between < 20, String(between));
     assert.deepEqual(leaguesDue({ ...short, left: RESERVE }), []);
     assert.equal(nextRead({ ...short, left: RESERVE }), short.resetsAt);
   });

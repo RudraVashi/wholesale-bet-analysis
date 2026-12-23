@@ -3,8 +3,8 @@ import { findPrices, playerKey, priceSheetRow, type ExtraIndex, type PriceOption
 import type { BoardPromo, FullBoard } from "@/lib/full-board";
 import { countedOf, gameKey, normName, type PickCandidate } from "@/lib/pick";
 import { fittedSpreads, moveChance, spreadFor, statName } from "@/lib/pricing/move";
-import { findEntry } from "@/lib/pricing/pickem";
-import { inHundred, marginFor, needInHundred, times, topPayout, type Bars, type Judged, type Verdict } from "@/lib/plain";
+import { evaluateEntry, findEntry } from "@/lib/pricing/pickem";
+import { bestSize, inHundred, marginFor, needInHundred, paysOff, times, topPayout, type Bars, type Judged, type Verdict } from "@/lib/plain";
 import { lineupLink } from "@/lib/readings";
 import { canonStatKey } from "@/lib/research";
 import type { CheatRow, Discounts, PayoutTable, SeenDiscount } from "@/lib/types";
@@ -79,12 +79,10 @@ export function chosenLine<T extends LineChoice>(lines: T[], picked: LineChoice 
   return same.find((x) => x.line === picked.line) ?? same[0] ?? null;
 }
 
-const PAIR = "power-2";
-
-/** What a 2-pick pays when both hit. */
-export const pairPays = (payouts: PayoutTable): number => {
-  const pair = findEntry(payouts, PAIR);
-  return (pair && topPayout(pair)) || 3;
+/** What so many picks pay when they all hit, as a Power Play. */
+export const powerPays = (payouts: PayoutTable, picks: 2 | 3): number => {
+  const entry = findEntry(payouts, `power-${picks}`);
+  return (entry && topPayout(entry)) || { 2: 3, 3: 6 }[picks];
 };
 
 export interface DiscountCall {
@@ -102,7 +100,7 @@ export interface DiscountCall {
  * normal payout with this pick hitting a tenth less often.
  */
 export function discountCall(p: number, { bars, payouts, minEv, pays = null }: { bars: Bars; payouts: PayoutTable; minEv: number; pays?: number | null }): DiscountCall {
-  const normal = pairPays(payouts);
+  const normal = powerPays(payouts, 2);
   const shown = pays ?? normal;
   const less = shown < normal - 1e-9;
   const partner = (1 + marginFor(2, minEv)) / (shown * p);
@@ -145,13 +143,32 @@ export function discountCall(p: number, { bars, payouts, minEv, pays = null }: {
 
 const USABLE: ReadonlySet<Verdict> = new Set<Verdict>(["play", "check", "trio", "number", "skip"]);
 
+/** Who's in an entry already, as far as it's known. */
+interface Taken {
+  player?: string | null;
+  gameKey?: string | null;
+}
+
 /**
- * The best pick to put next to a discount: from another game, and likely enough for the two to make
- * money. `judged` is sorted best first, so a good one comes before one the desk would skip by itself.
+ * The best pick to put next to these: from another game, and hitting at least so often. `judged` is sorted best
+ * first, so a good one comes before one the desk would skip by itself.
  */
-export function partnerFor<T extends PickCandidate>(judged: Judged<T>[], { player, gameKey }: { player?: string | null; gameKey?: string | null }, need: number): Judged<T> | null {
-  const who = player ? normName(player) : null;
-  return judged.find((j) => USABLE.has(j.verdict) && countedOf(j.c) >= need && j.c.gameKey !== gameKey && normName(j.c.player) !== who) ?? null;
+export function partnerFor<T extends PickCandidate>(judged: Judged<T>[], taken: Taken[], need: number): Judged<T> | null {
+  const who = new Set(taken.flatMap((t) => (t.player ? [normName(t.player)] : [])));
+  return judged.find((j) => USABLE.has(j.verdict) && countedOf(j.c) >= need && !who.has(normName(j.c.player)) && !taken.some((t) => t.gameKey === j.c.gameKey)) ?? null;
+}
+
+/** What to put next to a discount worth using: one pick, or two when that does about as well or better (see bestSize in lib/plain). None when nothing's good enough. */
+function nextTo<T extends PickCandidate>(judged: Judged<T>[], d: Taken, p: number, call: DiscountCall, { payouts, minEv }: { payouts: PayoutTable; minEv: number }): Judged<T>[] {
+  const one = partnerFor(judged, [d], call.partner);
+  const two = one && partnerFor(judged, [d, one.c], 0);
+  const entries = [one ? [one] : [], one && two ? [one, two] : []].flatMap((next) => {
+    const entry = next.length ? findEntry(payouts, `power-${next.length + 1}`) : undefined;
+    if (!entry) return [];
+    const { ev, kelly } = evaluateEntry([p, ...next.map((j) => countedOf(j.c))], entry);
+    return paysOff(entry.picks, ev, minEv) ? [{ next, picks: entry.picks, score: ev * kelly }] : [];
+  });
+  return bestSize(entries, (e) => e)?.next ?? [];
 }
 
 // ---------------------------------------------------------------------------
@@ -196,8 +213,8 @@ export interface FoundDiscount<T extends PickCandidate = PickCandidate> {
   /** How often More hits. Null when the desk can't say: a stat it hasn't tested, or no normal number to start from. */
   p: number | null;
   call: DiscountCall | null;
-  /** The best pick to put next to it, when it's worth using and there is one. */
-  partner: Judged<T> | null;
+  /** What to put next to it when it's worth using: one pick from another game, or two. */
+  next: Judged<T>[];
   /** The player as the desk's own lines have them, which is where word that they may not play is. */
   known: T | null;
 }
@@ -207,8 +224,8 @@ const RANK: Record<DiscountCall["verdict"], number> = { any: 0, good: 1, trio: 2
 /** Whether a 2-pick with it can make money. */
 export const carriesPair = (call: Pick<DiscountCall, "verdict"> | null): boolean => call?.verdict === "any" || call?.verdict === "good";
 
-/** Whether it can be played as it is: worth using, with a pick to put next to it, and nobody who may sit out. */
-export const canPlay = (f: Pick<FoundDiscount, "call" | "partner" | "known">): boolean => carriesPair(f.call) && f.partner != null && !(f.known && mayNotPlay(f.known));
+/** Whether it can be played as it is: worth using, with something to put next to it, and nobody who may sit out. */
+export const canPlay = (f: Pick<FoundDiscount, "call" | "next" | "known">): boolean => carriesPair(f.call) && f.next.length > 0 && !(f.known && mayNotPlay(f.known));
 
 /** The discounts still to play, the best first. `judged`: every line the desk has, best first (see judgeAll in lib/plain). */
 export function foundDiscounts<T extends PickCandidate>(
@@ -222,27 +239,27 @@ export function foundDiscounts<T extends PickCandidate>(
       const who = normName(d.player);
       const mine = judged.filter((j) => j.c.league === d.league && normName(j.c.player) === who && Math.abs(Date.parse(j.c.startsAt ?? "") - Date.parse(d.startsAt)) <= SAME_GAME_MS);
       const known = (mine.find((j) => canonStatKey(j.c.stat) === canonStatKey(d.stat)) ?? mine[0])?.c ?? null;
-      if (d.normal != null && d.line >= d.normal) return { d, p: null, call: { verdict: "no", partner: 1, title: "Skip it: that isn't a discount anymore", why: `PrizePicks' normal number is down to ${d.normal} now.` }, partner: null, known };
+      if (d.normal != null && d.line >= d.normal) return { d, p: null, call: { verdict: "no", partner: 1, title: "Skip it: that isn't a discount anymore", why: `PrizePicks' normal number is down to ${d.normal} now.` }, next: [], known };
       const p = d.normal == null ? null : discountChance({ ...d, normal: d.normal });
       const call = p == null ? null : discountCall(p, { bars, payouts, minEv });
-      const partner = call && carriesPair(call) ? partnerFor(judged, { player: d.player, gameKey: known?.gameKey ?? gameKey(d.team, d.opponent, d.startsAt, d.player, d.game) }, call.partner) : null;
-      return { d, p, call, partner, known };
+      const own = { player: d.player, gameKey: known?.gameKey ?? gameKey(d.team, d.opponent, d.startsAt, d.player, d.game) };
+      return { d, p, call, next: p != null && call && carriesPair(call) ? nextTo(judged, own, p, call, { payouts, minEv }) : [], known };
     })
     .sort((a, b) => (a.call ? RANK[a.call.verdict] : RANK.no) - (b.call ? RANK[b.call.verdict] : RANK.no) || (b.p ?? 0) - (a.p ?? 0));
 }
 
 /** The pick that's next to more than one of these, and next to how many: when it misses, each of those entries loses. Null when they all have their own. */
-export function sharedPartner(found: Pick<FoundDiscount, "partner">[]): { player: string; entries: number } | null {
-  const next = new Map<string, number>();
-  for (const { partner } of found) if (partner) next.set(partner.c.player, (next.get(partner.c.player) ?? 0) + 1);
-  const [player, entries] = [...next].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+export function sharedPartner(found: Pick<FoundDiscount, "next">[]): { player: string; entries: number } | null {
+  const beside = new Map<string, number>();
+  for (const { next } of found) for (const { c } of next) beside.set(c.player, (beside.get(c.player) ?? 0) + 1);
+  const [player, entries] = [...beside].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
   return entries > 1 ? { player, entries } : null;
 }
 
-/** Opens PrizePicks with the discount filled in, and the pick next to it (see lineupLink). `missing`: that one has to be added by hand. */
-export function discountLink(d: Pick<SeenDiscount, "id" | "line">, partner: PickCandidate | null): { url: string; missing: boolean } {
-  const link = lineupLink<Pick<PickCandidate, "rowId" | "side" | "line">>([{ rowId: `pp_${d.id}`, side: "over", line: d.line }, ...(partner ? [partner] : [])])!;
-  return { url: link.url, missing: link.missing.length > 0 };
+/** Opens PrizePicks with the discount filled in, and what goes next to it (see lineupLink). `byHand`: who has to be added there. */
+export function discountLink(d: Pick<SeenDiscount, "id" | "player" | "line">, next: PickCandidate[]): { url: string; byHand: string[] } {
+  const link = lineupLink<Pick<PickCandidate, "rowId" | "player" | "side" | "line">>([{ rowId: `pp_${d.id}`, player: d.player, side: "over", line: d.line }, ...next])!;
+  return { url: link.url, byHand: link.missing.map((c) => c.player) };
 }
 
 /** Tuesday where the reader is: PrizePicks has discounts up all day. */

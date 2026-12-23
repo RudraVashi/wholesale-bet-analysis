@@ -15,7 +15,7 @@ export function AppSwitch({ chosen, app, live }: { chosen: AppId[]; app: PlayApp
   if (chosen.length === 0) return null;
   return (
     <HeadSlot>
-      <nav aria-label="Your apps" className="flex gap-1 rounded-xl bg-[var(--panel)] p-1">
+      <nav aria-label="Your apps" className="flex gap-0.5 rounded-xl bg-[var(--panel)] p-1 lg:gap-1">
         {(["prizepicks", ...chosen] satisfies PlayApp[]).map((a) => {
           const on = a === app;
           return (
@@ -26,14 +26,15 @@ export function AppSwitch({ chosen, app, live }: { chosen: AppId[]; app: PlayApp
               scroll={false}
               aria-current={on ? "page" : undefined}
               className={cn(
-                "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-[14px] px-3 text-[15px] lg:min-h-10 lg:flex-none lg:px-4",
+                "relative flex min-h-11 flex-auto items-center justify-center gap-2 rounded-[14px] px-2 text-[15px] lg:min-h-10 lg:flex-none lg:px-4",
                 on ? "bg-[var(--chosen)] font-bold text-[var(--fg-strong)]" : "font-semibold text-[var(--fg-muted)] hover:text-[var(--fg)]",
               )}
             >
               {appName(a)}
               {live.has(a) ? (
                 <>
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden />
+                  {/* Four apps fill a phone's width, so there it sits over the name. */}
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)] lg:static" aria-hidden />
                   <span className="sr-only">has something to play</span>
                 </>
               ) : null}

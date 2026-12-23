@@ -1,6 +1,6 @@
 import { APP_IDS, appEntry, APPS, entryWords, openLink, type AppEntry, type AppId, type AppPick } from "@/lib/apps";
-import { canPlay, discountLink, foundDiscounts, pairPays, type FoundDiscount } from "@/lib/discount";
-import { gameDay, hourOf, startTime } from "@/lib/format";
+import { canPlay, discountLink, foundDiscounts, powerPays, type FoundDiscount } from "@/lib/discount";
+import { andList, gameDay, hourOf, startTime } from "@/lib/format";
 import { countedOf, normName, type PickCandidate, type ScoredPick } from "@/lib/pick";
 import { allHit, atLeast, backOnTen, barsFrom, entryTitle, inHundred, marginFor, often, payWords, plainStat, pressWord, sinceShown, times, tonightCall, worthAt, type Bars, type Call, type CallOptions, type Judged } from "@/lib/plain";
 import { appPlay, discountPlay, entryPlay, keep, type KeptPlay, type Play } from "@/lib/plays";
@@ -15,7 +15,7 @@ import type { SeenDiscount } from "@/lib/types";
  * nobody could guess, and an alert says the picks and nothing about you.
  *
  * Only what can be played as it is gets sent: an entry, at PrizePicks or another app you use, or a discount with
- * the pick to put next to it. A player is in one alert a day at most, so playing every one of them never puts the
+ * what to put next to it. A player is in one alert a day at most, so playing every one of them never puts the
  * same pick in two entries. How an entry you played did is sent too (see lib/result-alerts).
  * Pure: lib/server/alerts sends them.
  */
@@ -54,8 +54,9 @@ export interface AlertStatus {
 
 /** ntfy gives 250 a day. More than this many entries in a day is more than anyone should play. */
 export const ALERTS_A_DAY = 12;
-/** For each of the other apps. */
+/** For each of the other apps, this far apart: good ones stay up for hours there, so a day's alerts would all go out in its first minutes. */
 export const APP_ALERTS_A_DAY = 3;
+export const APP_APART_MS = 3 * 60 * MIN;
 /** Nothing to play goes out at night, US Central. */
 export const ALERT_HOURS = { from: 9, to: 23 };
 /** Too close to the start to get it in. */
@@ -110,7 +111,8 @@ export function alertsDue({ candidates, judged, discounts, apps, opts, settled, 
   // Tomorrow's games can wait: more is known about them then.
   const today = gameDay(new Date(now).toISOString());
   for (const app of APP_IDS) {
-    if (sent.filter((s) => s.app === app).length >= APP_ALERTS_A_DAY) continue;
+    const theirs = sent.filter((s) => s.app === app);
+    if (theirs.length >= APP_ALERTS_A_DAY || theirs.some((s) => now - Date.parse(s.at) < APP_APART_MS)) continue;
     const entry = appEntry(apps.filter((p) => p.app === app && open(p) && justSeen(p.seenAt, now) && gameDay(p.startsAt) === today), opts.minEv);
     if (entry) add(appAlert(entry, opts.minEv), appPlay(entry, opts.minEv, now));
   }
@@ -125,22 +127,23 @@ const firstGame = (starts: (string | null)[]) => `First game ${startTime(starts.
 const odds = (p: number) => (p < 0.5 ? ", so it loses more often than it wins" : "");
 const onAverage = (back: number) => `every $10 gets back about ${backOnTen(back)} on average`;
 
-export function discountAlert({ d, p, partner }: FoundDiscount, bars: Bars, { payouts, minEv }: Pick<CallOptions, "payouts" | "minEv">): Alert {
-  const c = partner!.c;
-  const both = p! * countedOf(c);
-  const pays = pairPays(payouts);
+export function discountAlert({ d, p, next }: FoundDiscount, bars: Bars, { payouts, minEv }: Pick<CallOptions, "payouts" | "minEv">): Alert {
+  const beside = next.map((j) => j.c);
+  const n = beside.length > 1 ? 3 : 2;
+  const all = beside.reduce((x, c) => x * countedOf(c), p!);
+  const pays = powerPays(payouts, n);
   return {
     kind: "discount",
     key: discountKey(d),
     title: `Discount: ${d.player}`,
     message: [
       `${words({ ...d, side: "over" })}, normally ${d.normal}. Hits about ${inHundred(p!)} in 100.`,
-      `Put next to it: ${c.player}, ${words(c)} (${inHundred(countedOf(c), bars.trio)} in 100).`,
-      `${allHit(2)} ${often(both)}${odds(both)}. At ${times(pays)}, ${onAverage(both * pays)}.`,
-      `${firstGame([d.startsAt, c.startsAt])} Skip it if the app shows another number or pays less than ${atLeast(worthAt(both, marginFor(2, minEv)))}.`,
+      `Put next to it: ${andList(beside.map((c) => `${c.player}, ${words(c)} (${inHundred(countedOf(c), bars.trio)} in 100)`))}.`,
+      `${allHit(n)} ${often(all)}${odds(all)}. At ${times(pays)}, ${onAverage(all * pays)}.`,
+      `${firstGame([d.startsAt, ...beside.map((c) => c.startsAt)])} Skip it if the app shows another number or pays less than ${atLeast(worthAt(all, marginFor(n, minEv)))}.`,
     ].join("\n"),
-    url: discountLink(d, c).url,
-    who: [normName(d.player), normName(c.player)],
+    url: discountLink(d, beside).url,
+    who: [d, ...beside].map((x) => normName(x.player)),
   };
 }
 
@@ -173,7 +176,7 @@ export function appAlert(entry: AppEntry, minEv: number): Alert {
   return {
     kind: "entry",
     key: `${app}|${picks.map((p) => p.key).sort().join("|")}`,
-    title: `Worth playing on ${APPS[app].name}: 2 picks`,
+    title: `Worth playing on ${APPS[app].name}: ${picks.length} picks`,
     message: [
       ...picks.map((p, i) => `${i + 1}. ${p.player}: ${words(p, APPS[app].press[p.side])} (${inHundred(p.chance)} in 100)`),
       comes,

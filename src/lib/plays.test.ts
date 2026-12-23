@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appEntry, NORMAL_UNDERDOG, type AppPick } from "@/lib/apps";
+import { appEntry, type AppPick } from "@/lib/apps";
 import { foundDiscounts } from "@/lib/discount";
 import { pickemOutcome, samePicks, savedBet, type LedgerBet } from "@/lib/ledger";
 import { gameKey, propKey, type PickCandidate } from "@/lib/pick";
@@ -8,12 +8,12 @@ import { barsFrom, judgeAll, marginFor, otherSideWords, sinceShown, tonightCall,
 import {
   alsoIn,
   amend,
+  anywayWords,
   appLeg,
   appPlay,
   askLine,
   askTitle,
-  bestTwo,
-  bestTwoWords,
+  bestAnyway,
   betOf,
   byHandWords,
   canAsk,
@@ -63,9 +63,9 @@ const plays = (cands: PickCandidate[], discounts: SeenDiscount[] = []) =>
   });
 const pick = (player: string, chance: number, over: Partial<AppPick> = {}): AppPick => ({
   app: "underdog", key: player, league: "NBA", player, team: player.toUpperCase(), opponent: "OPP", stat: "Points", line: 20.5, side: "over", startsAt: START, chance,
-  share: NORMAL_UNDERDOG.share, books: 5, seenAt: at(-4), pricesAsOf: at(-4), ...over,
+  times: 1, books: 5, seenAt: at(-4), pricesAsOf: at(-4), ...over,
 });
-const pair = (...picks: AppPick[]) => appPlay(appEntry(picks, 0.02)!, 0.02, NOW);
+const there = (...picks: AppPick[]) => appPlay(appEntry(picks, 0.02)!, 0.02, NOW);
 const names = (p: Pick<Play, "legs">) => p.legs.map((l) => l.player);
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
 
@@ -133,31 +133,52 @@ describe("what's worth playing at PrizePicks", () => {
   });
 });
 
-describe("a pair at another app", () => {
+describe("an entry at another app", () => {
   it("comes with that app's own words, bar and payout", () => {
-    const p = pair(pick("Ann", 0.6), pick("Cy", 0.58, { side: "under", times: 1.06, share: NORMAL_UNDERDOG.share * 1.06 }));
+    const p = there(pick("Ann", 0.6), pick("Cy", 0.58, { side: "under", times: 1.06 }));
     // The one that makes the most first: it hits a little less often, and pays more.
     assert.deepEqual([p.app, p.kind, names(p)], ["underdog", "app", ["Cy", "Ann"]]);
     assert.deepEqual(p.legs.map((l) => l.press), ["Lower", "Higher"]);
-    assert.deepEqual(p.legs.map((l) => l.shows), [1.06, undefined]);
+    assert.deepEqual(p.legs.map((l) => l.shows), ["Shows 1.06×", undefined]);
     assert.ok(p.legs[0]!.need! < p.legs[1]!.need!);
     near(p.all, 0.6 * 0.58);
     near(p.back, p.all * p.pays);
     assert.deepEqual(p.link!.byHand, ["Cy", "Ann"]);
     assert.match(byHandWords(p)!, /^Tap a name to copy it for the search there: Underdog has no link/);
-    assert.match(p.legs[0]!.why, /^The prices of 5 sportsbooks from 5:26 PM say this hits about 58 times in 100\. At 1\.06× it has to hit 52\.$/);
-    assert.match(p.legs[1]!.why, /A normal pick on Underdog has to hit 55\.$/);
+    assert.match(p.legs[0]!.why, /^The prices of 5 sportsbooks from 5:26 PM say this hits about 58 times in 100\. At 1\.06× it has to hit 52 in a 2-pick\.$/);
+    assert.match(p.legs[1]!.why, /A normal pick on Underdog has to hit 55 in a 2-pick\.$/);
   });
 
   it("shows no bar for one that's short of it", () => {
     assert.equal(appLeg(pick("Ann", 0.53), 0.02).need, null);
+    // By itself it's held against the size that asks less, and says which where that matters.
+    assert.match(appLeg(pick("Ann", 0.57), 0.02).why, /A normal pick on Underdog has to hit 55\.$/);
+    assert.match(appLeg(pick("Ann", 0.57, { app: "dabble" }), 0.02).why, /A normal pick on Dabble has to hit 56 in a 3-pick\.$/);
+  });
+
+  it("takes three, and knows what the other two pay if one doesn't count", () => {
+    const p = there(...["Ann", "Bob", "Cy"].map((n, i) => pick(n, 0.6, { app: "dabble", times: [1, 1.1, 0.98][i]! })));
+    assert.deepEqual(names(p), ["Bob", "Ann", "Cy"]);
+    near(p.pays, 6 * 1.1 * 0.98);
+    near(p.back, 0.6 ** 3 * p.pays);
+    assert.deepEqual(p.legs.map((l) => l.shows), ["About 1.1×", undefined, "About 0.98×"]);
+    assert.deepEqual(p.legs.map((l) => l.without!.toFixed(3)), [(3 * 0.98).toFixed(3), (3 * 1.1 * 0.98).toFixed(3), (3 * 1.1).toFixed(3)]);
+    assert.equal(p.link!.url, "https://play.dabble.com/");
+    const bet = betOf(p, 5, { id: "d", at: at(0) });
+    assert.match(bet.label, /^3-pick: /);
+    const came = (...results: ("hit" | "miss" | "void")[]) => pickemOutcome({ ...bet, legs: bet.legs!.map((l, i) => ({ ...l, result: results[i]! })) }, FALLBACK_PAYOUTS);
+    near(came("hit", "hit", "hit").multiplier!, p.pays);
+    near(came("void", "hit", "hit").multiplier!, 3 * 0.98);
+    assert.deepEqual([came("void", "hit", "miss").multiplier, came("hit", "miss", "hit").result], [0, "lost"]);
+    // A pair has nothing smaller to turn into: the money comes back.
+    assert.ok(there(pick("Ann", 0.6), pick("Cy", 0.58)).legs.every((l) => !("without" in l)));
   });
 });
 
 describe("a play in words", () => {
   const [own] = plays([cand("Ann", 0.62), cand("Bea", 0.61)]);
   const [three] = plays([cand("Ann", 0.57), cand("Bea", 0.57), cand("Cat", 0.57)]);
-  const app = pair(pick("Ann", 0.6), pick("Cy", 0.58));
+  const app = there(pick("Ann", 0.6), pick("Cy", 0.58));
 
   it("says to play it, or what to look at first", () => {
     assert.equal(playTitle(own!), "Play this pair");
@@ -193,16 +214,24 @@ describe("a play in words", () => {
     assert.equal(leaveWords({ ...own!, least: 2.64 }), "Skip it if the app shows other numbers, or pays less than 2.7×.");
     assert.equal(leaveWords({ ...three!, least: 5.5 }), "Enter it as a 3-pick Power Play. Skip it if the app shows other numbers, or pays less than 5.5×.");
     assert.equal(leaveWords({ ...app, least: 3.2 }), "Enter it as a Standard entry. Skip it if the app shows other numbers, or pays less than 3.2×.");
+    assert.match(leaveWords({ ...app, app: "dabble", least: 3.2 }), /^Enter it as an All-In entry\. /);
+    assert.match(leaveWords({ ...app, app: "sleeper", least: 3.2 }), /^Skip it if /);
     assert.equal(leaveWords({ ...own!, least: 2.64 }, NOW), "Enter it before 7:00 PM. Skip it if the app shows other numbers, or pays less than 2.7×.");
   });
 
-  it("says what the likeliest two would make when nothing is worth it", () => {
-    const two = bestTwo([cand("Ann", 0.55), cand("Mate", 0.54, { team: "ANN" }), cand("Bea", 0.53)], FALLBACK_PAYOUTS)!;
+  it("says what the likeliest would make when nothing is worth it, three of them when there are", () => {
+    const [ann, mate, bea, cat, dan] = [cand("Ann", 0.55), cand("Mate", 0.54, { team: "ANN" }), cand("Bea", 0.53), cand("Cat", 0.52), cand("Dan", 0.52)];
+    const two = bestAnyway([ann!, mate!, bea!], FALLBACK_PAYOUTS)!;
     assert.deepEqual(two.picks.map((c) => c.player), ["Ann", "Bea"], "two from one game lean on each other");
     near(two.back, 0.55 * 0.53 * 3);
-    assert.equal(bestTwoWords(two.back), "Play the best two anyway and $10 becomes about $8.75 on average.");
-    assert.match(bestTwoWords(1.012), /^The best two would turn \$10 into about \$10\.12 on average: too close/);
-    assert.equal(bestTwo([cand("Ann", 0.55)], FALLBACK_PAYOUTS), null);
+    assert.equal(anywayWords(two), "Play the best two anyway and $10 becomes about $8.75 on average.");
+    const three = bestAnyway([ann!, mate!, bea!, cat!, dan!], FALLBACK_PAYOUTS)!;
+    assert.deepEqual(three.picks.map((c) => c.player), ["Ann", "Bea", "Cat"]);
+    assert.equal(anywayWords(three), "Play the best three anyway and $10 becomes about $9.09 on average.");
+    assert.match(anywayWords({ ...two, back: 1.012 }), /^The best two would turn \$10 into about \$10\.12 on average: too close/);
+    // A third that hits less than half the time only takes away from the other two.
+    assert.equal(bestAnyway([ann!, bea!, cand("Eve", 0.49)], FALLBACK_PAYOUTS)!.picks.length, 2);
+    assert.equal(bestAnyway([ann!], FALLBACK_PAYOUTS), null);
   });
 });
 
@@ -222,7 +251,7 @@ describe("I played it", () => {
   });
 
   it("saves another app's own payout with it, since PrizePicks' table doesn't have that", () => {
-    const app = pair(pick("Ann", 0.6), pick("Cy", 0.58, { times: 1.06, share: NORMAL_UNDERDOG.share * 1.06 }));
+    const app = there(pick("Ann", 0.6), pick("Cy", 0.58, { times: 1.06 }));
     const bet = betOf(app, 5, { id: "b", at: at(0) });
     assert.equal(bet.venue, "underdog");
     assert.equal(bet.legs![1]!.label, "Ann Points Higher 20.5");
@@ -230,8 +259,8 @@ describe("I played it", () => {
   });
 
   it("saves the one you opened once the page has another, just as it was", () => {
-    const app = pair(pick("Ann", 0.6), pick("Cy", 0.58, { times: 1.06, share: NORMAL_UNDERDOG.share * 1.06 }));
-    for (const p of [own!, app]) {
+    const app = there(pick("Ann", 0.6), pick("Cy", 0.58, { times: 1.06 }));
+    for (const p of [own!, app, there(...["Ann", "Bob", "Cy"].map((n) => pick(n, 0.6, { app: "dabble" })))]) {
       // It has been on this device in the meantime.
       const kept = JSON.parse(JSON.stringify(keep(p))) as ReturnType<typeof keep>;
       const as = { id: "a", at: at(0) };

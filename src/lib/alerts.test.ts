@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { describe, it } from "node:test";
 import { promisify } from "node:util";
-import { ALERTS_A_DAY, alertsDue, APP_ALERTS_A_DAY, newTopic, type AlertInput, type SentAlert } from "@/lib/alerts";
+import { ALERTS_A_DAY, alertsDue, APP_ALERTS_A_DAY, APP_APART_MS, newTopic, type AlertInput, type SentAlert } from "@/lib/alerts";
 import type { AppPick } from "@/lib/apps";
 import type { PickCandidate } from "@/lib/pick";
 import { barsFrom, judgeAll } from "@/lib/plain";
@@ -58,7 +58,7 @@ const elsewhere = (player: string, chance: number, extra: Partial<AppPick> = {})
   side: "under",
   startsAt: START,
   chance,
-  share: Math.sqrt(3.5),
+  times: 1,
   books: 6,
   seenAt: AT,
   pricesAsOf: AT,
@@ -125,9 +125,20 @@ describe("alerts on the phone", () => {
     assert.deepEqual(due([cand("Paul Reed", 0.557), cand("Cy", 0.51)], { discounts: [discount()], sent: sent([a!]) }), []);
   });
 
+  it("puts two picks next to a discount when both are strong", () => {
+    const [a] = due([cand("Ann", 0.6), cand("Bob", 0.59)], { discounts: [discount({ line: 30.5 })] });
+    const [, beside, comes, leave] = a!.message.split("\n");
+    assert.equal(beside, "Put next to it: Ann, More than 20.5 points (60 in 100) and Bob, More than 20.5 points (59 in 100).");
+    assert.match(comes!, /^All 3 hit about 2\d times in 100, .* At 6×, every \$10 gets back about \$1\d\.\d\d on average\.$/);
+    assert.match(leave!, /pays less than 4\.\d×\.$/);
+    assert.equal(a!.url!.split(",").length, 3);
+    assert.deepEqual([a!.who.length, a!.play!.entry.picks, a!.play!.legs.length], [3, 3, 3]);
+  });
+
   it("gives two discounts different picks, and an entry what's left", () => {
-    const all = due([cand("Ann", 0.61), cand("Bob", 0.6), cand("Dee", 0.62), cand("Eve", 0.6)], { discounts: [discount(), discount({ id: "8", player: "Someone Else", team: "UTA", opponent: "PHX" })] });
-    assert.deepEqual(all.map((a) => a.kind), ["discount", "discount", "entry"]);
+    const good = [cand("Ann", 0.61), cand("Bob", 0.6), cand("Dee", 0.62), cand("Eve", 0.6), cand("Fay", 0.6), cand("Gus", 0.6)];
+    const all = due(good, { discounts: [discount(), discount({ id: "8", player: "Someone Else", team: "UTA", opponent: "PHX" })] });
+    assert.deepEqual(all.map((a) => [a.kind, a.who.length]), [["discount", 3], ["discount", 3], ["entry", 2]]);
     const who = all.flatMap((a) => a.who);
     assert.equal(new Set(who).size, who.length);
   });
@@ -164,9 +175,13 @@ describe("alerts on the phone", () => {
     assert.equal(a!.url, "https://app.underdogfantasy.com/pick-em/higher-lower/all/NBA");
     assert.equal(a!.app, "underdog");
     // Sleeper has no such address, and its buttons say More and Less.
-    const [s] = due([], { apps: [elsewhere("Fay", 0.57, { app: "sleeper", share: 1.9 }), elsewhere("Gus", 0.56, { app: "sleeper", share: 1.9 })] });
+    const [s] = due([], { apps: [elsewhere("Fay", 0.57, { app: "sleeper", times: 1.9 }), elsewhere("Gus", 0.56, { app: "sleeper", times: 1.9 })] });
     assert.equal(s!.url, null);
     assert.match(s!.message, /^1\. Fay: Less than 7\.5 rebounds[^]*pays less than \d\.\d×\.$/);
+    const [d] = due([], { apps: ["Fay", "Gus", "Hal"].map((p) => elsewhere(p, 0.58, { app: "dabble" })) });
+    assert.equal(d!.title, "Worth playing on Dabble: 3 picks");
+    assert.match(d!.message, /\n3\. Hal: Less than 7\.5 rebounds \(58 in 100\)\nAll 3 hit about 20 times in 100, [^\n]* At about 6×, /);
+    assert.equal(d!.url, "https://play.dabble.com/");
   });
 
   it("says so when a pick was the other side before", () => {
@@ -183,9 +198,14 @@ describe("alerts on the phone", () => {
     // PrizePicks' entry has Ann, so she isn't sent a second time.
     const both = due([cand("Ann", 0.61), cand("Bob", 0.6)], { apps: [elsewhere("Ann", 0.6), ...two()] });
     assert.deepEqual(both.map((a) => [a.app, a.who.toSorted()]), [[undefined, ["ann", "bob"]], ["underdog", ["fay", "gus"]]]);
-    const enough = Array.from({ length: APP_ALERTS_A_DAY }, (_, i): SentAlert => ({ kind: "entry", key: String(i), title: "", who: [], at: AT, app: "underdog" }));
+    const earlier = (n: number, ago: number) => Array.from({ length: n }, (_, i): SentAlert => ({ kind: "entry", key: String(i), title: "", who: [], at: new Date(NOW - ago).toISOString(), app: "underdog" }));
+    const enough = earlier(APP_ALERTS_A_DAY, APP_APART_MS);
     assert.deepEqual(due([], { apps: two(), sent: enough }), []);
-    assert.equal(due([], { apps: two({ app: "sleeper" }), sent: enough }).length, 1);
+    assert.equal(due([], { apps: two({ app: "sleeper", times: 1.9 }), sent: enough }).length, 1);
+    // Not one right after the other, and that holds up nobody else's.
+    assert.deepEqual(due([], { apps: two(), sent: earlier(1, APP_APART_MS - 1) }), []);
+    assert.equal(due([], { apps: two(), sent: earlier(1, APP_APART_MS) }).length, 1);
+    assert.equal(due([cand("Ann", 0.61), cand("Bob", 0.6)], { sent: earlier(1, 60_000) }).length, 1);
   });
 
   it("makes a name nobody could guess, with nothing in it that looks like something else", () => {

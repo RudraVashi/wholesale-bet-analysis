@@ -1,8 +1,8 @@
 import { hourIn, type Alert } from "@/lib/alerts";
-import { venueName } from "@/lib/apps";
+import { entryAt, venueName } from "@/lib/apps";
 import { readyToGrade, type GradeOutcome } from "@/lib/grade";
 import { applyLegGrades, gradableLegs, legGradeId, type LedgerBet, type LedgerLeg } from "@/lib/ledger";
-import { entryTitle, plainPick, times } from "@/lib/plain";
+import { plainPick, times } from "@/lib/plain";
 import { findEntry } from "@/lib/pricing/pickem";
 import { scoreTitle, slipScore } from "@/lib/slip-score";
 import type { PayoutTable } from "@/lib/types";
@@ -65,7 +65,7 @@ export function resultAlert(bet: LedgerBet, found: ReadonlyMap<string, GradeOutc
     kind: "result",
     key: keyOf(bet),
     title: `${scoreTitle(score)}${pays ? `: ${pays}` : ""}`,
-    message: [...legs.map(legLine), `${entry ? `Your ${entryTitle(entry)}` : "Your entry"} on ${venueName(bet.venue) ?? "PrizePicks"}.`].join("\n"),
+    message: [...legs.map(legLine), `${entry ? `Your ${entryAt(bet.venue, entry)}` : "Your entry"} on ${venueName(bet.venue) ?? "PrizePicks"}.`].join("\n"),
     url: null,
     who: [],
   };

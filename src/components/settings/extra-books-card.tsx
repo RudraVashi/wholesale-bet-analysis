@@ -18,7 +18,7 @@ const KEY_NAME: Record<ExtraSourceHealth["source"], string> = {
 
 const PLAN: Record<ExtraSourceHealth["source"], string> = {
   propline:
-    "Free plan: 1,000 requests a day. One reads a league's prices at every book, with PrizePicks' whole board and its discounts: every 2 minutes from an hour and a half before a game, every 10 to 20 earlier in the day.",
+    "Free plan: 1,000 requests a day. One reads a league's prices at every book, with PrizePicks' whole board and its discounts: every 2 minutes from an hour and a half before a game, every 3 earlier in the day and every 20 at night. On days with a lot of games the earlier hours get fewer.",
   sgo: "Free plan: 2,500 objects a month (each game in an answer counts once), prices updated every 10 minutes. Up to a quarter of a day's share goes to last night's finished games, which teach the desk (see Track record).",
   oddspapi: "Free plan: 250 requests a month; one request reads Pinnacle for every league at once, right after PrizePicks' board.",
 };

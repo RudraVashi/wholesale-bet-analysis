@@ -1,6 +1,27 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appChance, appEntry, appNeeds, appsNow, appsRecord, appsTitle, checkedWords, entryWords, joinApps, judgeApps, NORMAL_UNDERDOG, ownOver, venueName, type AppLine, type AppPick } from "@/lib/apps";
+import {
+  appChance,
+  appEntry,
+  appNeeds,
+  appPays,
+  appsNow,
+  appsRecord,
+  appsTitle,
+  checkedWords,
+  easierIn,
+  entryAt,
+  entryWords,
+  joinApps,
+  judgeApps,
+  normalPick,
+  openLink,
+  ownOver,
+  shortWords,
+  venueName,
+  type AppLine,
+  type AppPick,
+} from "@/lib/apps";
 import { indexFeeds, type ExtraFeed, type ExtraPrice } from "@/lib/extra-books";
 import { canonStatKey } from "@/lib/research";
 
@@ -39,16 +60,39 @@ const underdog = (player: string, line: number, more = 1, less = 1, extra: Parti
   ...extra,
 });
 const pick = (player: string, chance: number, extra: Partial<AppPick> = {}): AppPick => ({
-  app: "underdog", key: player, league: "NBA", player, team: player.toUpperCase(), opponent: "OPP", stat: "Points", line: 20.5, side: "over", startsAt: START, chance, share: NORMAL_UNDERDOG.share, books: 5, seenAt: AT, pricesAsOf: AT, ...extra,
+  app: "underdog", key: player, league: "NBA", player, team: player.toUpperCase(), opponent: "OPP", stat: "Points", line: 20.5, side: "over", startsAt: START, chance, times: 1, books: 5, seenAt: AT, pricesAsOf: AT, ...extra,
 });
+/** A line at Dabble: only its prices, with nothing added on top. */
+const dabble = (player: string, line: number, over = 0.5): AppLine => ({ ...underdog(player, line), app: "dabble", over: { pays: 1 / over }, under: { pays: 1 / (1 - over) } });
 const healthy = () => ({ injury: null, goalie: null });
 
 describe("the other pick'em apps", () => {
   it("asks less of a normal pick at Underdog than PrizePicks does, and by the multiplier of the others", () => {
-    near(appNeeds(NORMAL_UNDERDOG, 0), 0.544, 0.001);
-    near(appNeeds({ share: NORMAL_UNDERDOG.share * 0.8 }, 0), 0.544 / 0.8, 0.001);
+    near(appNeeds(normalPick("underdog"), 0), 0.544, 0.001);
+    // One that pays less has to hit more often: a point over what breaks even, like any other.
+    near(appNeeds({ app: "underdog", times: 0.8 }, 0), 0.5345 / 0.8 + 0.01, 0.0005);
+    near(appNeeds(normalPick("underdog"), 0.1, 2), Math.sqrt(1.1 / 3.5), 1e-9);
     // At Sleeper a pick pays its own multiplier.
-    near(appNeeds({ share: 1.8 }, 0), 0.5655, 0.001);
+    near(appNeeds({ app: "sleeper", times: 1.8 }, 0), 0.5655, 0.001);
+  });
+
+  it("asks at Dabble what PrizePicks does, and less in a 3-pick than in a pair", () => {
+    near(appNeeds(normalPick("dabble"), 0, 2), 0.5871, 0.0001);
+    near(appNeeds(normalPick("dabble"), 0, 3), 0.56, 0.0001);
+    assert.equal(appNeeds(normalPick("dabble"), 0), appNeeds(normalPick("dabble"), 0, 3));
+    assert.deepEqual([easierIn("dabble", 0.02), easierIn("underdog", 0.02), easierIn("sleeper", 0.02)], [3, undefined, undefined]);
+    assert.deepEqual([appPays("dabble", [1, 1]), appPays("dabble", [1, 1, 1]), appPays("underdog", [1, 1, 1])], [3, 6, 6.5]);
+    near(appPays("dabble", [1.1, 0.9]), 2.97, 1e-9);
+  });
+
+  it("reads what a Dabble pick brings from its price, where even money is a normal pick", () => {
+    const books = index([{ player: "Ann", prices: priced(20.5, 0.6) }, { player: "Bob", prices: priced(20.5, 0.6) }]);
+    near(ownOver(dabble("Ann", 20.5, 0.55)), 0.55, 1e-9);
+    near(ownOver({ app: "dabble", over: { pays: 2 } }), 0.5, 1e-9);
+    const { picks, read } = judgeApps([dabble("Ann", 20.5), dabble("Bob", 20.5, 0.59)], books, {}, NOW);
+    assert.deepEqual(read, [{ app: "dabble", lines: 2, at: AT }]);
+    // Bob hits as often, and Dabble knows it: at 0.85 of a normal pick he'd have to hit 66 in 100.
+    assert.deepEqual(picks.map((p) => [p.player, p.side, p.times]), [["Ann", "over", 1]]);
   });
 
   it("holds a line against the sportsbooks' prices", () => {
@@ -87,8 +131,14 @@ describe("the other pick'em apps", () => {
     ]);
     const got = judgeApps([underdog("Ann", 20.5), underdog("Bob", 20.5), underdog("Cy", 20.5), underdog("Dee", 20.5, 0.9, 1.1), underdog("Eve", 20.5)], books, {}, NOW);
     assert.deepEqual(got.read, [{ app: "underdog", lines: 4, at: AT }]);
-    assert.deepEqual(got.picks.map((p) => [p.player, p.side, p.times]), [["Dee", "under", 1.1], ["Ann", "over", undefined], ["Bob", "over", undefined]]);
-    near(got.picks[0]!.share, Math.sqrt(3.5) * 1.1, 1e-9);
+    assert.deepEqual(got.picks.map((p) => [p.player, p.side, p.times]), [["Dee", "under", 1.1], ["Ann", "over", 1], ["Bob", "over", 1]]);
+  });
+
+  it("leaves out long shots, whatever they pay", () => {
+    const books = index([{ player: "Ann", prices: priced(20.5, 0.37) }, { player: "Bob", prices: priced(20.5, 0.44) }]);
+    const at = (player: string, pays: number) => ({ ...dabble(player, 20.5), over: { pays }, under: { pays: 1 / (1 - 1 / pays) } });
+    // Both are worth far more than they're priced at.
+    assert.deepEqual(judgeApps([at("Ann", 4), at("Bob", 3)], books, {}, NOW).picks.map((p) => [p.player, p.side]), [["Bob", "over"]]);
   });
 
   it("leaves out started games, far ones, old numbers and a pick whose multiplier isn't known", () => {
@@ -109,16 +159,51 @@ describe("the other pick'em apps", () => {
   });
 });
 
-describe("a 2-pick at another app", () => {
-  it("is the two best from different games, when they make money together", () => {
+describe("an entry at another app", () => {
+  it("is the best from different games, when they make money together", () => {
     const e = appEntry([pick("Ann", 0.58), pick("Bob", 0.575, { team: "ANN" }), pick("Cy", 0.56)], 0.02)!;
     assert.deepEqual(e.picks.map((p) => p.player), ["Ann", "Cy"], "Bob's game is Ann's");
     near(e.pays, 3.5, 1e-9);
-    near(e.both, 0.58 * 0.56, 1e-9);
+    near(e.all, 0.58 * 0.56, 1e-9);
     assert.equal(appEntry([pick("Ann", 0.58)], 0.02), null);
     assert.equal(appEntry([pick("Ann", 0.54), pick("Cy", 0.53)], 0.02), null);
     // A strong one carries one that's short by itself.
     assert.deepEqual(appEntry([pick("Cy", 0.53), pick("Ann", 0.6)], 0.02)!.picks.map((p) => p.player), ["Ann", "Cy"]);
+  });
+
+  it("is three where they're about as good as two, and only then", () => {
+    const names = (picks: AppPick[]) => appEntry(picks, 0.02)?.picks.map((p) => p.player);
+    const even = [pick("Ann", 0.57), pick("Bob", 0.57), pick("Cy", 0.57), pick("Dee", 0.57)];
+    assert.deepEqual(names(even), ["Ann", "Bob", "Cy"], "never four");
+    near(appEntry(even, 0.02)!.pays, 6.5, 1e-9);
+    assert.deepEqual(names([pick("Ann", 0.6), pick("Bob", 0.6), pick("Cy", 0.52)]), ["Ann", "Bob"], "a third one that adds too little stays out");
+    // At Dabble a pair needs 59 of each, and a 3-pick 56.
+    const at = (chance: number, n: number) => ["Ann", "Bob", "Cy"].slice(0, n).map((p) => pick(p, chance, { app: "dabble" }));
+    assert.deepEqual([names(at(0.57, 2)), names(at(0.57, 3)), names(at(0.6, 2)), names(at(0.555, 3))], [undefined, ["Ann", "Bob", "Cy"], ["Ann", "Bob"], undefined]);
+  });
+
+  it("takes the likelier of two that make as much, and looks past the best two for it", () => {
+    const long = [pick("Ann", 0.42, { times: 1.45 }), pick("Bob", 0.42, { times: 1.45 }), pick("Cy", 0.42, { times: 1.45 })];
+    const likely = [pick("Dee", 0.6), pick("Eve", 0.6), pick("Fay", 0.6)];
+    assert.ok(0.42 * 1.45 > 0.6);
+    assert.deepEqual(appEntry([...long, ...likely], 0.02)!.picks.map((p) => p.player).toSorted(), ["Dee", "Eve", "Fay"]);
+    // Two of the best from one game: the second one's game has a better pair elsewhere.
+    const e = appEntry([pick("Ann", 0.62), pick("Mate", 0.61, { team: "ANN" }), pick("Cy", 0.6), pick("Dee", 0.6)], 0.02)!;
+    assert.deepEqual(e.picks.map((p) => p.player), ["Ann", "Cy", "Dee"]);
+  });
+
+  it("stays quick with as many as the desk keeps", () => {
+    const many = Array.from({ length: 40 }, (_, i) => pick(`P${i}`, 0.57 + (i % 7) / 100, { app: "dabble", times: 0.9 + (i % 5) / 20 }));
+    const t = performance.now();
+    assert.equal(appEntry(many, 0.02)!.picks.length, 3);
+    assert.ok(performance.now() - t < 250);
+  });
+
+  it("says why good ones don't make one", () => {
+    const at = (player: string, extra: Partial<AppPick> = {}) => pick(player, 0.57, { app: "dabble", ...extra });
+    assert.equal(shortWords([at("Ann")]).title, "One good pick, nothing to go with it");
+    assert.equal(shortWords([at("Ann"), at("Mate", { team: "ANN" })]).title, "Good ones, but all in one game");
+    assert.equal(shortWords([at("Ann"), at("Bob")]).title, "Two good picks, one short");
   });
 
   it("says what it comes to and when to leave it", () => {
@@ -127,18 +212,29 @@ describe("a 2-pick at another app", () => {
       "Both hit about 32 times in 100, so it loses more often than it wins. At about 3.5×, every $10 gets back about $11.37 on average.",
       "Skip it if the app shows another number or pays less than 3.2×.",
     ]);
+    const three = appEntry(["Ann", "Bob", "Cy"].map((p) => pick(p, 0.58, { app: "dabble" })), 0.02)!;
+    assert.deepEqual(entryWords(three, 0.02), [
+      "All 3 hit about 20 times in 100, so it loses more often than it wins. At about 6×, every $10 gets back about $11.71 on average.",
+      "Skip it if the app shows another number or pays less than 5.4×.",
+    ]);
   });
 });
 
 describe("where an entry was played", () => {
   it("is said by name, and left out when it isn't an app or a sportsbook", () => {
-    assert.deepEqual(["prizepicks", "underdog", "sleeper", "fanduel"].map(venueName), ["PrizePicks", "Underdog", "Sleeper", "FanDuel"]);
+    assert.deepEqual(["prizepicks", "underdog", "sleeper", "dabble", "fanduel"].map(venueName), ["PrizePicks", "Underdog", "Sleeper", "Dabble", "FanDuel"]);
     assert.deepEqual(["other", "game-lines"].map(venueName), [null, null]);
+  });
+
+  it("goes by that app's own words, and opens it where that's possible", () => {
+    assert.equal(entryAt("prizepicks", { entryType: "power", picks: 3 }), "3-pick Power Play");
+    assert.equal(entryAt("dabble", { entryType: "power", picks: 3 }), "3-pick");
+    assert.deepEqual([openLink("dabble", "NBA"), openLink("sleeper", "NBA")], ["https://play.dabble.com/", null]);
   });
 });
 
 describe("the apps you use", () => {
-  const seen = { picks: [pick("Ann", 0.58), pick("Cy", 0.56), pick("Dee", 0.55), pick("Low", 0.53), pick("Sue", 0.57, { app: "sleeper", share: 1.9 })], read: [{ app: "underdog" as const, lines: 300, at: AT }] };
+  const seen = { picks: [pick("Ann", 0.58), pick("Cy", 0.56), pick("Dee", 0.55), pick("Low", 0.53), pick("Sue", 0.57, { app: "sleeper", times: 1.9 })], read: [{ app: "underdog" as const, lines: 300, at: AT }] };
   const at = (over: Partial<Parameters<typeof appsNow>[1]> = {}) => appsNow(seen, { chosen: ["underdog", "sleeper"], minEv: 0.02, know: healthy, now: NOW, ...over });
 
   it("lists each with what to play together, and what else is good by itself", () => {

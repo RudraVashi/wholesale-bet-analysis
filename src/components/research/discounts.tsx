@@ -11,7 +11,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Details } from "@/components/ui/details";
 import { mayNotPlay, sitSentence } from "@/lib/availability";
 import { canPlay, carriesPair, discountLink, foundDiscounts, sharedPartner, type DiscountCall, type FoundDiscount } from "@/lib/discount";
-import { timeOfDay, unbroken } from "@/lib/format";
+import { andList, timeOfDay, unbroken } from "@/lib/format";
 import { normName, type PickCandidate } from "@/lib/pick";
 import { barsFrom, gameWords, hitWords, inHundred, judgeAll, pricedBy, tooFew, type Bars, type Verdict } from "@/lib/plain";
 import type { PregameStatus } from "@/lib/pregame";
@@ -59,7 +59,7 @@ export function DiscountsToo({ className, ...from }: From & { className?: string
 }
 
 /**
- * The discounts on PrizePicks' board right now: what each is worth and the best pick to put next to it. With
+ * The discounts on PrizePicks' board right now: what each is worth and what to put next to it. With
  * none up, or no source that shows them, it says so and points to the check for one typed in from the app.
  */
 export function Discounts({
@@ -102,7 +102,7 @@ export function Discounts({
       </Panel>
       {shared ? (
         <p className="max-w-[62ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">
-          {shared.player} is the pick next to {shared.entries === 2 && worth.length === 2 ? "both" : `${shared.entries} of them`}. If that one misses, {shared.entries === 2 ? "both" : `all ${shared.entries}`} entries
+          {shared.player} is next to {shared.entries === 2 && worth.length === 2 ? "both" : `${shared.entries} of them`}. If that one misses, {shared.entries === 2 ? "both" : `all ${shared.entries}`} entries
           lose.
         </p>
       ) : null}
@@ -116,13 +116,13 @@ export function Discounts({
   );
 }
 
-function DiscountRow({ found: { d, p, call, partner, known }, bars, payouts, ready, open }: { found: FoundDiscount; bars: Bars; payouts: PayoutTable; ready: boolean; open: boolean }) {
+function DiscountRow({ found: { d, p, call, next, known }, bars, payouts, ready, open }: { found: FoundDiscount; bars: Bars; payouts: PayoutTable; ready: boolean; open: boolean }) {
   const out = known != null && mayNotPlay(known);
   const [verdict, word]: [Verdict, string | undefined] = out ? ["sit", undefined] : call ? CHIP[call.verdict] : ["unsure", undefined];
   // Its last games are on the desk's own line for the same stat.
   const pick: PickCandidate | null = known && canonStatKey(known.stat) === canonStatKey(d.stat) ? { ...known, line: d.line, side: "over" } : null;
   const pairs = carriesPair(call);
-  const link = discountLink(d, partner?.c ?? null);
+  const link = discountLink(d, next.map((j) => j.c));
   return (
     <Details
       className="group/pick border-t border-[var(--grid)] first:border-t-0"
@@ -160,15 +160,15 @@ function DiscountRow({ found: { d, p, call, partner, known }, bars, payouts, rea
               : `No sportsbook prices the normal number, ${d.normal}, so the desk takes it as 50-50, which is how PrizePicks sets them.`}
           </p>
         ) : null}
-        {pairs && p != null ? <NextToIt p={p} partner={partner} pays={null} payouts={payouts} bars={bars} loading={!ready} /> : null}
+        {pairs && p != null ? <NextToIt p={p} next={next} pays={null} payouts={payouts} bars={bars} loading={!ready} /> : null}
         {call && call.verdict !== "no" ? (
           <>
             <div>
               <a href={link.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary", size: "mid" })}>
-                {partner && !link.missing ? "Open both in PrizePicks" : "Open it in PrizePicks"}
+                {!next.length || link.byHand.length ? "Open it in PrizePicks" : next.length > 1 ? "Open all three in PrizePicks" : "Open both in PrizePicks"}
               </a>
               <p className="mt-1.5 max-w-[62ch] text-[13px] leading-relaxed text-[var(--fg-dim)]">
-                Nothing is entered until you do it there.{partner && link.missing ? ` Add ${partner.c.player} by hand.` : ""} If the app shows another number, skip it.
+                Nothing is entered until you do it there.{link.byHand.length ? ` Add ${andList(link.byHand)} by hand.` : ""} If the app shows another number, skip it.
               </p>
             </div>
             <DiscountRules payouts={payouts} className={cn(pairs ? "" : "pt-0.5")} />

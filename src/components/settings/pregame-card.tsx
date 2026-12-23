@@ -53,7 +53,7 @@ export function PregameCard() {
       <CardBody className="space-y-3 text-[13px]">
         <p className="text-[var(--fg-muted)]">
           {s?.every != null && Date.parse(s.opensAt ?? "") > Date.now() ? `The desk is looking at every pick it knows ${everyWords(s.every)}, with no page open, and ` : "The desk looks at every pick it knows with no page open, "}
-          more often from an hour and a half before each game. Good ones mostly turn up then: sportsbooks&apos; prices move first, and
+          more often from an hour and a half before each game. That&apos;s when good ones turn up the fastest: sportsbooks&apos; prices move first, and
           PrizePicks&apos; numbers follow. It goes through PrizePicks&apos; whole board, which costs no credits. What it finds is at the top of the{" "}
           <span className="only-simple">Picks page</span>
           <span className="only-analysis">Board</span> and in Good picks. The PC has to be on, with the desk running.

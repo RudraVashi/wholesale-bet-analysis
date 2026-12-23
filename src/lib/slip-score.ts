@@ -14,14 +14,14 @@ export interface SlipScore {
   pays: number | null;
 }
 
-export function slipScore(results: LegResult[], entry: Pick<LedgerBet, "entryKey" | "allHitPays">, payouts: PayoutTable): SlipScore {
+export function slipScore(results: LegResult[], entry: Pick<LedgerBet, "entryKey" | "allHitPays" | "legs">, payouts: PayoutTable): SlipScore {
   const count = (...of: LegResult[]) => results.filter((r) => of.includes(r)).length;
   return {
     hits: count("hit"),
     misses: count("miss"),
     out: count("void", "push"),
     open: count("open"),
-    pays: pickemOutcome({ ...entry, legs: results.map((r) => ({ result: r === "open" ? "hit" : r })) }, payouts).multiplier,
+    pays: pickemOutcome({ ...entry, legs: results.map((r, i) => ({ ...entry.legs?.[i], result: r === "open" ? "hit" : r })) }, payouts).multiplier,
   };
 }
 

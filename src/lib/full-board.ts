@@ -38,7 +38,7 @@ export interface BoardOffer {
   /** Both sides, where the board itself says. */
   team?: string;
   opponent?: string;
-  /** Its game's teams as the board writes them, away first, for a league whose short codes it doesn't know. */
+  /** Its game's teams, away first: their short codes, or their names in a league that has none. */
   teams?: [string, string];
   /** No sportsbook prices the stat, so nothing can be said about it but whether it's still up. */
   unpriced?: boolean;

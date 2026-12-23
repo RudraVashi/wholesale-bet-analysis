@@ -28,6 +28,7 @@ import { countedOf, normName, type PickCandidate } from "@/lib/pick";
 import {
   byGame,
   callWords,
+  countWord,
   didWords,
   eveningScore,
   eveningWords,
@@ -41,7 +42,7 @@ import {
   stillEarly,
   tempting,
 } from "@/lib/plain";
-import { alsoIn, bestTwo, bestTwoWords, type PlayApp } from "@/lib/plays";
+import { alsoIn, anywayWords, bestAnyway, type PlayApp } from "@/lib/plays";
 
 type Desk = ReturnType<typeof useDeskLines>;
 
@@ -155,7 +156,7 @@ function PrizePicks({
             {near.map((j) => (
               <PickRow key={j.c.propKey} judged={j} bars={bars} slip={slip} where bar={!top} />
             ))}
-            {top ? null : <BestTwo picks={near.map((j) => j.c)} payouts={payouts} onFill={onFill} />}
+            {top ? null : <Anyway picks={near.map((j) => j.c)} payouts={payouts} onFill={onFill} />}
           </Nearest>
         ) : null}
         {wide ? null : asides}
@@ -168,14 +169,14 @@ function PrizePicks({
   );
 }
 
-/** What playing the nearest two anyway comes to, for someone who's going to. */
-function BestTwo({ picks, payouts, onFill }: { picks: PickCandidate[]; payouts: Desk["payouts"]; onFill: (picks: PickCandidate[]) => void }) {
-  const two = bestTwo(picks, payouts);
-  return two ? (
+/** What playing the nearest anyway comes to, for someone who's going to. */
+function Anyway({ picks, payouts, onFill }: { picks: PickCandidate[]; payouts: Desk["payouts"]; onFill: (picks: PickCandidate[]) => void }) {
+  const best = bestAnyway(picks, payouts);
+  return best ? (
     <div className="space-y-3 border-t border-[var(--grid)] px-4 pb-5 pt-3.5 lg:px-5">
-      <p className="max-w-[56ch] text-[15px] leading-[21px] text-[var(--fg-muted)]">{bestTwoWords(two.back)}</p>
-      <Button variant="secondary" size="mid" className="w-full sm:w-auto" onClick={() => onFill(two.picks)}>
-        Put those two on my slip
+      <p className="max-w-[56ch] text-[15px] leading-[21px] text-[var(--fg-muted)]">{anywayWords(best)}</p>
+      <Button variant="secondary" size="mid" className="w-full sm:w-auto" onClick={() => onFill(best.picks)}>
+        Put those {countWord(best.picks.length)} on my slip
       </Button>
     </div>
   ) : null;
@@ -266,7 +267,7 @@ function Welcome() {
         <li>Then tap &ldquo;I played it&rdquo;, and it keeps score for you.</li>
       </ol>
       <p className="mt-2 text-[15px] leading-[21px] text-[var(--fg-muted)]">
-        Most of the day there&apos;s nothing good. It mostly shows up in the last hour and a half before games.{" "}
+        Most of the time there&apos;s nothing good, and what&apos;s good can be gone in minutes. So the desk looks every few minutes, all day.{" "}
         <Link className="link" href="/guide">
           How it works
         </Link>

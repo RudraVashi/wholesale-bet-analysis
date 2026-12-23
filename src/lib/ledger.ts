@@ -30,6 +30,8 @@ export interface LedgerLeg {
   fair: number;
   closingFair?: number | null;
   result: LegResult;
+  /** At another app: what the entry pays when this one doesn't count and the rest hit. PrizePicks' is in its payout table. */
+  without?: number;
   /** PrizePicks legs logged from the slip: graded automatically once the game is over. */
   prop?: PropRef;
   /** The player's number, once graded. */
@@ -111,7 +113,7 @@ export function entryPayout(results: LegResult[], entryKey: string, payouts: Pay
 
 /** Pick'em result from leg results. Pushed or voided legs shrink the entry, as PrizePicks does. */
 export function pickemOutcome(
-  bet: Pick<LedgerBet, "entryKey" | "allHitPays"> & { legs?: { result: LegResult }[] },
+  bet: Pick<LedgerBet, "entryKey" | "allHitPays"> & { legs?: Pick<LedgerLeg, "result" | "without">[] },
   payouts: PayoutTable,
 ): { result: BetResult; multiplier: number | null } {
   if (!bet.entryKey) return { result: "open", multiplier: null };
@@ -119,6 +121,8 @@ export function pickemOutcome(
   const { result, multiplier, hits } = entryPayout(legs.map((l) => l.result), bet.entryKey, payouts);
   // Only for the full entry: with a pick taken out the app works out a new payout, and the standard one is the best guess.
   if (bet.allHitPays != null && result !== "open" && hits === legs.length) return { result: "won", multiplier: bet.allHitPays };
+  const out = legs.filter((l) => l.result === "void" || l.result === "push");
+  if (result === "won" && out.length === 1 && out[0]!.without) return { result, multiplier: out[0]!.without };
   return { result, multiplier };
 }
 

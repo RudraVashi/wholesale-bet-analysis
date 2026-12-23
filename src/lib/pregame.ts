@@ -11,10 +11,10 @@ import type { Side } from "@/lib/types";
 /**
  * The check the desk makes by itself before games. PrizePicks sets a number near 50-50 and is slow
  * to change it, while the sportsbooks' prices move until the start, so good picks are lines that got
- * left behind. They turn up late, and mostly outside the few lines the free list shows. With PropLine
- * the desk looks after every read of it: every 2 minutes from an hour and a half before a game, less
- * often earlier in the day (see readEvery in lib/propline). That has PrizePicks' whole board and the
- * sportsbooks' prices as of the same minute, and costs no credits.
+ * left behind. They turn up all day, fastest close to the start, and mostly outside the few lines the
+ * free list shows. With PropLine the desk looks after every read of it: every 2 minutes from an hour and a
+ * half before a game, every 3 earlier in the day (see readEvery in lib/propline). That has PrizePicks' whole
+ * board and the sportsbooks' prices as of the same minute, and costs no credits.
  *
  * Without it the desk looks every 10 minutes from 90 minutes before a game. As games get close it then reads
  * the board from OddsPapi, which leaves out whole numbers. For those it has up to three credits a day: they buy
@@ -29,7 +29,7 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-/** Looking starts this long before a game, and with PropLine picks up its pace: it's when good picks mostly turn up. */
+/** Looking starts this long before a game, and with PropLine picks up its pace: it's when good picks turn up the fastest. */
 export const LEAD_MS = 90 * MIN;
 /** How often it looks while a game is that close, without PropLine. */
 export const LOOK_EVERY_MS = 10 * MIN;
