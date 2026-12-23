@@ -7,12 +7,9 @@ import { VerdictChip } from "@/components/simple/verdict";
 import { Button } from "@/components/ui/button";
 import { Details } from "@/components/ui/details";
 import type { useDeskLines } from "@/lib/client/desk-lines";
-import { useLedger } from "@/lib/client/desk";
-import { ageSeconds, ago, lineFreshness, money, timeOfDay } from "@/lib/format";
-import { settledResult } from "@/lib/ledger";
+import { ageSeconds, ago, lineFreshness, timeOfDay } from "@/lib/format";
 import { VERDICT_MEANS } from "@/lib/plain";
 import type { PregameStatus } from "@/lib/pregame";
-import type { PayoutTable } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** One surface, no border: what the Simple pages are built from. */
@@ -160,17 +157,6 @@ export function Nearest({ title, note, children }: { title: string; note: string
       {children}
     </section>
   );
-}
-
-/** What you have riding. An entry's own `result` stays open: it's settled by its picks. */
-export function YoursOpen({ payouts }: { payouts: PayoutTable }) {
-  const { bets } = useLedger();
-  const open = bets.filter((b) => settledResult(b, payouts) === "open");
-  return open.length ? (
-    <RowLink href="/ledger" note={money(open.reduce((s, b) => s + b.stake, 0), 2).replace(/\.00$/, "")}>
-      You&apos;re in on {open.length} {open.length === 1 ? "entry" : "entries"}
-    </RowLink>
-  ) : null;
 }
 
 /** Until saved lines, prices and the injury report are in. */

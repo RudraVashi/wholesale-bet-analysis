@@ -3,12 +3,12 @@
 import { AlertTriangle, CheckCircle2, CircleHelp, RefreshCw, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { pct, startTime, timeOfDay } from "@/lib/format";
+import { surname } from "@/lib/names";
 import { countedOf, type PickCandidate } from "@/lib/pick";
 import type { CheckLeg, CheckLevel, LegCheck, LineNow, SlipCheck, Swap } from "@/lib/slip-check";
 import type { Side } from "@/lib/types";
 
 const pickWord = (s: Side) => (s === "over" ? "More" : "Less");
-const lastName = (name: string) => name.replace(/ (jr|sr|ii|iii|iv)\.?$/i, "").split(" ").slice(-1)[0] ?? name;
 
 const ICON: Record<CheckLevel | "clear", { Icon: typeof CheckCircle2; color: string; word: string }> = {
   stop: { Icon: XCircle, color: "var(--critical)", word: "Fix" },
@@ -185,7 +185,7 @@ function Flagged({
           ) : null}
           {swap ? (
             <Button size="sm" variant={moved ? "secondary" : "default"} onClick={() => onUse(leg, swap.c)}>
-              Swap in {lastName(swap.c.player)}
+              Swap in {surname(swap.c.player)}
             </Button>
           ) : null}
           <Button size="sm" variant="ghost" onClick={() => onRemove(leg)} aria-label={`Remove ${leg.player}`}>

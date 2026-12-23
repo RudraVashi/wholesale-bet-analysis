@@ -1,5 +1,7 @@
 "use client";
 
+import { Check, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { Fold } from "@/components/simple/parts";
 import { paysOf } from "@/components/simple/play";
@@ -11,11 +13,11 @@ import { useLedger } from "@/lib/client/desk";
 import type { useDeskLines } from "@/lib/client/desk-lines";
 import { useOpened, type Opened } from "@/lib/client/opened";
 import { usePlayed } from "@/lib/client/plays";
-import { timeOfDay } from "@/lib/format";
+import { money, timeOfDay } from "@/lib/format";
 import { readyToGrade } from "@/lib/grade";
-import { samePicks, savedBet, type PropRef } from "@/lib/ledger";
+import { samePicks, savedBet, type LedgerBet, type PropRef } from "@/lib/ledger";
 import { times } from "@/lib/plain";
-import { askLine, askTitle, canAsk, inOnTitle, type KeptPlay, type PlayApp } from "@/lib/plays";
+import { askLine, askTitle, canAsk, inOnTitle, inOnWords, type KeptPlay, type PlayApp } from "@/lib/plays";
 
 type Desk = ReturnType<typeof useDeskLines>;
 
@@ -51,11 +53,24 @@ function Kept({ play, desk, beside, onSave }: { play: KeptPlay; desk: Desk; besi
   );
 }
 
+/** What you're in on that isn't on the page anymore: it still stands, whatever the page says to play now. */
+function InOn({ bets }: { bets: LedgerBet[] }) {
+  return (
+    <Link href="/ledger" className="mb-5 flex min-h-12 max-w-[640px] items-center gap-2.5 rounded-xl bg-[var(--tint)] px-[18px] py-2.5 text-[16px] font-bold leading-snug text-[var(--tint-fg)] hover:brightness-110">
+      <Check size={20} className="shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">{inOnWords(bets)}</span>
+      <span className="num shrink-0 font-semibold">{money(bets.reduce((s, b) => s + b.stake, 0)).replace(/\.00$/, "")}</span>
+      <ChevronRight size={20} className="-mr-1 shrink-0" aria-hidden />
+    </Link>
+  );
+}
+
 /**
- * The plays you opened in their app that the page has moved on from. Prices move while you're in there, so the button
- * on the page could be for other picks by now: this one is for the ones you opened. `showing`: what's on the pages now.
+ * Over the page: the plays you opened in their app that it has moved on from, and what you're in on (`inOn`). Prices
+ * move while you're in there, so the button on the page could be for other picks by now: this one is for the ones you
+ * opened. `showing`: what's on the pages now.
  */
-export function DidYouPlay({ desk, showing, onChange }: { desk: Desk; showing: PropRef[][]; onChange: (c: Undoable) => void }) {
+export function YourPlays({ desk, showing, inOn, onChange }: { desk: Desk; showing: PropRef[][]; inOn: LedgerBet[]; onChange: (c: Undoable) => void }) {
   const { opened, add, drop } = useOpened();
   const { bets } = useLedger();
   // Answered on this visit: it stays, to say so and to take it back.
@@ -67,7 +82,8 @@ export function DidYouPlay({ desk, showing, onChange }: { desk: Desk; showing: P
     drop(o);
     onChange({ text: "Left out of your results.", undo: () => add(o) });
   };
-  return ask.map((o) => {
+  const rest = inOn.filter((b) => !ask.some(({ play }) => savedBet([b], play.legs)));
+  const boxes = ask.map((o) => {
     const { play, at } = o;
     const title = savedBet(bets, play.legs) ? inOnTitle(play) : askTitle(play);
     return (
@@ -87,6 +103,12 @@ export function DidYouPlay({ desk, showing, onChange }: { desk: Desk; showing: P
       </section>
     );
   });
+  return (
+    <>
+      {boxes}
+      {rest.length ? <InOn bets={rest} /> : null}
+    </>
+  );
 }
 
 /** What the alerts on your phone said to play today: most are gone from the page by the time you're back from the app. */

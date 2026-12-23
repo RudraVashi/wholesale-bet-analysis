@@ -114,9 +114,9 @@ function SlipCount({ badge }: { badge?: boolean }) {
 }
 
 const SYNC: Record<Exclude<SyncState, "off">, { Icon: LucideIcon; word: string; title: string }> = {
-  synced: { Icon: Cloud, word: "Same on all your devices", title: "Your slip, bets and settings match your other devices" },
-  syncing: { Icon: RefreshCw, word: "Updating your devices", title: "Matching your slip, bets and settings with your other devices" },
-  offline: { Icon: CloudOff, word: "Not syncing", title: "Couldn't reach the desk. Changes are kept on this device until it's back." },
+  synced: { Icon: Cloud, word: "Saved on your PC", title: "Your slip, bets and settings are kept on the PC, the same for every device that opens this address" },
+  syncing: { Icon: RefreshCw, word: "Saving on your PC", title: "Matching your slip, bets and settings with what's kept on the PC" },
+  offline: { Icon: CloudOff, word: "Not saved on your PC yet", title: "Couldn't reach the desk. Changes are kept on this device until it's back." },
 };
 
 function SyncMark({ state, className }: { state: SyncState; className?: string }) {
@@ -150,7 +150,7 @@ function MoreList({ items, pathname }: { items: NavItem[]; pathname: string }) {
   });
 }
 
-/** Under the pages in More: which view this is, and whether your devices match. */
+/** Under the pages in More: which view this is, and whether what's here is saved. */
 function MoreFoot({ state, onView }: { state: SyncState; onView: () => void }) {
   return (
     <div className="mt-2 space-y-2.5 border-t border-[var(--border)] px-3 pb-2 pt-3">

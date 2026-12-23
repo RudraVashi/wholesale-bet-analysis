@@ -1,7 +1,8 @@
 import { APPS, appNeeds, openLink, type AppEntry, type AppId, type AppPick } from "@/lib/apps";
 import { canPlay, discountLink, type FoundDiscount } from "@/lib/discount";
 import { andList, atTime, timeOfDay } from "@/lib/format";
-import { legLabel, legsLabel, ridingOn, type LedgerBet, type PropRef } from "@/lib/ledger";
+import { legLabel, legsLabel, ridingOn, savedBet, settledResult, type LedgerBet, type PropRef } from "@/lib/ledger";
+import { surname } from "@/lib/names";
 import { countedOf, gameKey, normName, slipIds, type PickCandidate } from "@/lib/pick";
 import {
   allHit,
@@ -34,6 +35,7 @@ import { entryKey, entryLabel, evaluateEntry, findEntry } from "@/lib/pricing/pi
 import { lineupLink } from "@/lib/readings";
 import { canonStatKey } from "@/lib/research";
 import type { DeskSettings } from "@/lib/settings";
+import { slipScore } from "@/lib/slip-score";
 import type { GameHint, PayoutEntry, PayoutTable } from "@/lib/types";
 
 /**
@@ -304,6 +306,16 @@ export function amend(bet: LedgerBet, stake: number, pays: number | null, usual:
   return { stake, allHitPays: pays, ...(bet.expectedReturn == null ? {} : { expectedReturn: (bet.expectedReturn * pays) / had }) };
 }
 
+/** How long after its last game starts one still counts as tonight's. By then it's scored, or it waits in your results. */
+const TONIGHT_MS = 12 * 3600_000;
+
+/** What you're in on tonight that can still win and isn't on the page as a ticket. `showing`: the picks of the ones that are. */
+export function alsoIn(bets: LedgerBet[], showing: PropRef[][], payouts: PayoutTable, now: number): LedgerBet[] {
+  const lastAt = ({ placedAt, legs = [] }: LedgerBet) => Math.max(...[placedAt, ...legs.map((l) => l.prop?.startsAt)].map((t) => Date.parse(t ?? "") || 0));
+  const lost = (b: LedgerBet) => slipScore((b.legs ?? []).map((l) => l.result), b, payouts).pays === 0;
+  return bets.filter((b) => settledResult(b, payouts) === "open" && !lost(b) && now - lastAt(b) < TONIGHT_MS && !showing.some((picks) => savedBet([b], picks)));
+}
+
 // ---------------------------------------------------------------------------
 // When nothing is worth it
 
@@ -328,13 +340,23 @@ export const bestTwoWords = (back: number): string =>
 export const inOnTitle = ({ app, legs }: Pick<KeptPlay, "app" | "legs">): string => `You're in on ${them(legs.length)}${onApp(app)}`;
 const onApp = (app: PlayApp) => (app === "prizepicks" ? "" : ` on ${appName(app)}`);
 
-/** The page's headline when there's something to play. `saved`: it's played already. */
-export function playTitle(play: Play, saved = false): string {
+/** Up to this many are said by name. */
+const NAMED = 3;
+/** Over the page, for the ones that aren't on it: who's in it, or how many there are. */
+export function inOnWords(bets: LedgerBet[]): string {
+  const legs = bets.length === 1 ? (bets[0]!.legs ?? []) : [];
+  const who = legs.flatMap((l) => (l.prop ? [surname(l.prop.player)] : []));
+  if (who.length && who.length === legs.length && who.length <= NAMED) return `You're in on ${andList(who)}`;
+  return `You're in on ${bets.length} ${bets.length === 1 ? "entry" : "entries"}`;
+}
+
+/** The page's headline when there's something to play. `saved`: it's played already. `again`: on top of another you're in on. */
+export function playTitle(play: Play, saved = false, again = false): string {
   const { app, legs, old, mayPayLess, least } = play;
   const n = legs.length;
   if (saved) return inOnTitle(play);
   if (old) return `Check ${n === 2 ? "these two" : them(n)} in the app first`;
-  return `Play ${them(n)}${onApp(app)}${mayPayLess ? ` if it pays ${atLeast(least)}` : ""}`;
+  return `Play ${them(n)}${onApp(app)}${again ? " too" : ""}${mayPayLess ? ` if it pays ${atLeast(least)}` : ""}`;
 }
 
 /** When the first of its games starts: it has to be in by then. Null when that isn't known. */

@@ -41,6 +41,7 @@ import {
   type PickResult,
   matchup,
 } from "@/lib/pick";
+import { surname } from "@/lib/names";
 import { didWords } from "@/lib/plain";
 import { ageShare } from "@/lib/pricing/fresh";
 import { findEntry } from "@/lib/pricing/pickem";
@@ -52,7 +53,6 @@ import { cn } from "@/lib/utils";
 
 const sideWord = (s: Side) => (s === "over" ? "More" : "Less");
 const legKey = (l: PickRecordLeg) => `${propKey(l.player, l.stat, l.line)}|${l.side}`;
-const lastName = (name: string) => name.split(" ").slice(-1)[0] ?? name;
 
 function listBooks(books: string[]): string {
   const names = books.map(bookLabel);
@@ -567,7 +567,7 @@ export function PickOfDay({
               </div>
 
               <div>
-                <Fold label={`${lastName(shown.player)}'s games, injuries and news`}>
+                <Fold label={`${surname(shown.player)}'s games, injuries and news`}>
                   <PlayerHistory
                     league={shown.league}
                     player={shown.player}

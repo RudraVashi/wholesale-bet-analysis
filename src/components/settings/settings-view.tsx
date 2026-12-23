@@ -185,7 +185,7 @@ export function SettingsView() {
           </Button>
         }
       >
-        Saved and synced to your other devices. Pricing changes apply right away and spend no credits.
+        Saved, and the same for every device that opens this address. Pricing changes apply right away and spend no credits.
       </PageHead>
 
       <div className="grid gap-4 lg:grid-cols-2">

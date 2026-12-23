@@ -6,6 +6,7 @@ import { pickemOutcome, samePicks, savedBet, type LedgerBet } from "@/lib/ledger
 import { gameKey, propKey, type PickCandidate } from "@/lib/pick";
 import { barsFrom, judgeAll, marginFor, otherSideWords, sinceShown, tonightCall, worthAt } from "@/lib/plain";
 import {
+  alsoIn,
   amend,
   appLeg,
   appPlay,
@@ -17,6 +18,7 @@ import {
   byHandWords,
   canAsk,
   comesTo,
+  inOnWords,
   keep,
   leansOn,
   leaveWords,
@@ -164,6 +166,8 @@ describe("a play in words", () => {
     assert.equal(playTitle(own!, true), "You're in on this pair");
     assert.equal(playTitle(app, true), "You're in on this pair on Underdog");
     assert.equal(playTitle({ ...own!, mayPayLess: true, least: 2.64 }), "Play this pair if it pays 2.7×");
+    // On top of one you're in on.
+    assert.deepEqual([playTitle(own!, false, true), playTitle(app, false, true), playTitle(own!, true, true)], ["Play this pair too", "Play this pair on Underdog too", "You're in on this pair"]);
     assert.equal(playTitle({ ...own!, old: true, mayPayLess: true }), "Check these two in the app first");
     assert.equal(playTitle({ ...three!, old: true }), "Check these three in the app first");
   });
@@ -244,6 +248,23 @@ describe("I played it", () => {
     assert.match(askLine(at(-1440), NOW), /^You opened it on \w+ \d+ at 5:30 PM\./);
     // Asked until a day after its last game.
     assert.deepEqual([canAsk(own!, NOW), canAsk(own!, Date.parse(START) + 23 * 3600_000), canAsk(own!, Date.parse(START) + 25 * 3600_000)], [true, true, false]);
+  });
+
+  it("says what you're in on once the page has moved on from it", () => {
+    const bet = mine();
+    const also = (over: Partial<LedgerBet>, showing: Play[] = [], now = NOW) => alsoIn([mine(over)], showing.map((p) => p.legs), FALLBACK_PAYOUTS, now).length;
+    assert.deepEqual(alsoIn([bet], [], FALLBACK_PAYOUTS, NOW), [bet]);
+    assert.equal(inOnWords([bet]), "You're in on Ann and Bea");
+    // The page says so itself while it's the ticket on it.
+    assert.equal(also({}, [own!]), 0);
+    // Scored, lost with a game to go, or from another night: that's what your results are for.
+    const with_ = (...results: ("hit" | "miss" | "open")[]) => ({ legs: bet.legs!.map((l, i) => ({ ...l, result: results[i]! })) });
+    assert.deepEqual([also(with_("hit", "open")), also(with_("hit", "hit")), also(with_("miss", "open"))], [1, 0, 0]);
+    assert.deepEqual([also({}, [], Date.parse(START) + 5 * 3600_000), also({}, [], Date.parse(START) + 13 * 3600_000)], [1, 0]);
+    // A bet from Analysis without players has no names to say.
+    const straight = mine({ kind: "straight", legs: undefined, entryKey: undefined, fromSlip: undefined });
+    assert.deepEqual([alsoIn([straight], [], FALLBACK_PAYOUTS, NOW).length, inOnWords([straight]), inOnWords([bet, straight])], [1, "You're in on 1 entry", "You're in on 2 entries"]);
+    assert.equal(inOnWords([mine({ legs: [...bet.legs!, ...bet.legs!] })]), "You're in on 1 entry");
   });
 
   it("keeps what really went on it, and what the app really paid", () => {

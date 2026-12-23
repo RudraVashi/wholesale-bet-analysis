@@ -200,7 +200,8 @@ The slip, ledger, Pick of the Day record, combo and settings sync through the de
 `.cache/sync-*.json`, which clearing the API cache leaves alone, like the track record's `.cache/track-*.json`). Each item has a version number; edits go
 up within a second, and other devices' edits come down on open, on focus and every 30 seconds. Bets and
 picks merge by id, so nothing logged on either device is lost; the slip, combo and settings keep the latest
-edit. The phone only works while the PC is on and running `npm run phone`.
+edit. That goes for devices opening the same address: the PC's `npm run dev` desk and the phone server each keep
+their own. The phone only works while the PC is on and running `npm run phone`.
 
 If the phone can't connect: allow Node.js when Windows Firewall asks (private networks), make sure the PC's
 Wi-Fi is set to a Private network, and use the address the script marks "try this one first".

@@ -53,11 +53,14 @@ export function Whys({ legs }: { legs: Pick<PlayLeg, "id" | "player" | "why" | "
 export function PlayTop({
   play,
   desk,
+  again,
   onFill,
   children,
 }: {
   play: Play;
   desk: Desk;
+  /** You're in on another one already. */
+  again?: boolean;
   /** Puts PrizePicks picks on the slip, in place of what's there. */
   onFill?: (picks: PickCandidate[]) => void;
   /** Goes right under it. */
@@ -71,7 +74,7 @@ export function PlayTop({
   const byHand = byHandWords(play);
   return (
     <section aria-labelledby="answer">
-      <Headline id="answer" title={playTitle(play, saved != null)}>
+      <Headline id="answer" title={playTitle(play, saved != null, again)}>
         {playLine(play, now, saved != null)}
       </Headline>
       <Ticket className="mt-3.5 lg:mt-6">

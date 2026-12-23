@@ -5,6 +5,7 @@ import { Fold } from "@/components/simple/parts";
 import { Button } from "@/components/ui/button";
 import type { SlipDesk } from "@/lib/client/slip-desk";
 import { startTime, timeOfDay } from "@/lib/format";
+import { surname } from "@/lib/names";
 import { countedOf } from "@/lib/pick";
 import { inHundred, plainPick, pressWord } from "@/lib/plain";
 import type { LegCheck } from "@/lib/slip-check";
@@ -34,7 +35,7 @@ export function SlipChecks({ desk, open, then }: { desk: SlipDesk; open: boolean
   return (
     <Fold
       id="before"
-      title={stage === "before" ? "Before you play" : "Injury news"}
+      title={stage === "before" ? "Before you play" : stage === "logged" ? "Injury news" : "News on your picks"}
       note={!ready ? "Checking\u2026" : n ? `${n} to look at` : unsure ? `${unsure} not checked` : stage === "before" ? "Nothing has changed" : "None"}
       open={open}
     >
@@ -80,7 +81,6 @@ export function SlipChecks({ desk, open, then }: { desk: SlipDesk; open: boolean
   );
 }
 
-const lastName = (name: string) => name.replace(/ (jr|sr|ii|iii|iv)\.?$/i, "").split(" ").slice(-1)[0] ?? name;
 
 function Flagged({
   c: { leg, findings },
@@ -122,7 +122,7 @@ function Flagged({
             ) : null}
             {swap ? (
               <Button variant="secondary" size="mid" className="px-4 text-[15px]" onClick={() => onUse(leg, swap.c)}>
-                Swap in {lastName(swap.c.player)}
+                Swap in {surname(swap.c.player)}
               </Button>
             ) : null}
           </div>

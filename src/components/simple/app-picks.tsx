@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useWide } from "@/components/layout/head-slot";
 import { Elsewhere } from "@/components/simple/app-switch";
 import { SentToday } from "@/components/simple/kept-plays";
-import { AlertsLink, COLUMNS, Fold, Headline, Nearest, PricesAsOf, YoursOpen } from "@/components/simple/parts";
+import { AlertsLink, COLUMNS, Fold, Headline, Nearest, PricesAsOf } from "@/components/simple/parts";
 import { More, PlayTop } from "@/components/simple/play";
 import { HitBar, SmallLeg, Ticket } from "@/components/simple/ticket";
 import { Button } from "@/components/ui/button";
@@ -20,8 +20,8 @@ type Desk = ReturnType<typeof useDeskLines>;
 /** How many of the other good ones are listed before the rest. */
 const GOOD_SHOWN = 4;
 
-/** Another app's picks: what to play there, or that nothing is worth it and why. */
-export function AppPicks({ at, desk, live }: { at: AppNow; desk: Desk; live: ReadonlySet<PlayApp> }) {
+/** Another app's picks: what to play there, or that nothing is worth it and why. `again`: you're in on something already. */
+export function AppPicks({ at, desk, live, again }: { at: AppNow; desk: Desk; live: ReadonlySet<PlayApp>; again: boolean }) {
   const { app, yours, entry, good, near } = at;
   const { minEv } = desk.settings;
   const { now } = desk;
@@ -38,7 +38,7 @@ export function AppPicks({ at, desk, live }: { at: AppNow; desk: Desk; live: Rea
     <div className={COLUMNS}>
       <div className="space-y-5">
         {play ? (
-          <PlayTop key={play.key} play={play} desk={desk}>
+          <PlayTop key={play.key} play={play} desk={desk} again={again}>
             {wide ? null : more}
             <SentToday desk={desk} app={app} />
           </PlayTop>
@@ -85,7 +85,6 @@ export function AppPicks({ at, desk, live }: { at: AppNow; desk: Desk; live: Rea
           </Nearest>
         ) : null}
         <div className="border-b border-[var(--grid)]">
-          <YoursOpen payouts={desk.payouts} />
           <Fold title={`How ${name} pays`}>
             <div className="max-w-[62ch] space-y-2.5 text-[15px] leading-relaxed text-[var(--fg-muted)]">
               <p>

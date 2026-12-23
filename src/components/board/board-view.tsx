@@ -721,7 +721,7 @@ export function BoardView() {
             className={chip(l.league === league)}
           >
             {l.league}
-            {l.count != null ? <span className="num text-[12px] text-[var(--fg-dim)]">{l.count}</span> : null}
+            {l.count != null ? <span className={`num text-[12px] ${l.league === league ? "" : "text-[var(--fg-dim)]"}`}>{l.count}</span> : null}
             {cachedSet.has(l.league) ? <span className="text-[var(--accent)]" title="Cached locally">•</span> : null}
           </button>
         ))}

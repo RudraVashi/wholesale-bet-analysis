@@ -10,15 +10,15 @@ import { Discounts } from "@/components/research/discounts";
 import { AppPicks, NoOtherApps } from "@/components/simple/app-picks";
 import { AppSwitch, Elsewhere } from "@/components/simple/app-switch";
 import { GamePicks } from "@/components/simple/game-picks";
-import { AlertsLink, Checking, COLUMNS, Fold, Headline, LabelKey, Nearest, Note, PricesAsOf, RowLink, YoursOpen } from "@/components/simple/parts";
+import { AlertsLink, Checking, COLUMNS, Fold, Headline, LabelKey, Nearest, Note, PricesAsOf, RowLink } from "@/components/simple/parts";
 import { PickRow, PickWords } from "@/components/simple/pick-row";
-import { DidYouPlay, SentToday } from "@/components/simple/kept-plays";
+import { SentToday, YourPlays } from "@/components/simple/kept-plays";
 import { More, PlayTop } from "@/components/simple/play";
 import { Button } from "@/components/ui/button";
 import { UndoBar, type Undoable } from "@/components/ui/undo-bar";
 import { useApps } from "@/lib/client/apps";
 import { candidateSlipLeg } from "@/lib/client/candidates";
-import { useSlip } from "@/lib/client/desk";
+import { useLedger, useSlip } from "@/lib/client/desk";
 import { useDeskLines } from "@/lib/client/desk-lines";
 import { usePickOfDay } from "@/lib/client/pick-of-day";
 import { usePrizePlays } from "@/lib/client/plays";
@@ -41,7 +41,7 @@ import {
   stillEarly,
   tempting,
 } from "@/lib/plain";
-import { bestTwo, bestTwoWords, type PlayApp } from "@/lib/plays";
+import { alsoIn, bestTwo, bestTwoWords, type PlayApp } from "@/lib/plays";
 
 type Desk = ReturnType<typeof useDeskLines>;
 
@@ -60,14 +60,18 @@ function Picks({ other = false }: { other?: boolean }) {
   const apps = useApps(desk);
   const prize = usePrizePlays(desk);
   const slip = useSlip();
+  const { bets } = useLedger();
   const [change, setChange] = useState<Undoable | null>(null);
   const forget = useCallback(() => setChange(null), []);
 
   const chosen = apps.map((a) => a.app);
-  const showing = [...prize.plays.map((p) => p.legs), ...apps.flatMap((a) => [a.yours, a.entry].flatMap((e) => (e ? [e.picks] : [])))];
+  const ticketsAt = ({ yours, entry }: (typeof apps)[number]) => [yours, entry].flatMap((e) => (e ? [e.picks] : []));
+  const tickets = prize.plays.map((p) => p.legs);
   const app: PlayApp = chosen.find((a) => a === asked) ?? (other ? chosen[0] : undefined) ?? "prizepicks";
   const live = new Set<PlayApp>([...(prize.next ? ["prizepicks" as const] : []), ...apps.filter((a) => a.entry).map((a) => a.app)]);
   const at = apps.find((a) => a.app === app);
+  const inOn = alsoIn(bets, at ? ticketsAt(at) : tickets, desk.payouts, desk.now);
+  const again = inOn.length > 0;
 
   const fill = (picks: PickCandidate[]) => {
     const before = slip.legs;
@@ -78,8 +82,8 @@ function Picks({ other = false }: { other?: boolean }) {
   return (
     <div className="space-y-3.5 lg:space-y-0">
       <AppSwitch chosen={chosen} app={app} live={live} />
-      {desk.ready ? <DidYouPlay desk={desk} showing={showing} onChange={setChange} /> : null}
-      {!desk.ready ? <Checking /> : other && !chosen.length ? <NoOtherApps /> : at ? <AppPicks key={app} at={at} desk={desk} live={live} /> : <PrizePicks {...prize} desk={desk} slip={slip} live={live} onFill={fill} />}
+      {desk.ready ? <YourPlays desk={desk} showing={[...tickets, ...apps.flatMap(ticketsAt)]} inOn={inOn} onChange={setChange} /> : null}
+      {!desk.ready ? <Checking /> : other && !chosen.length ? <NoOtherApps /> : at ? <AppPicks key={app} at={at} desk={desk} live={live} again={again} /> : <PrizePicks {...prize} desk={desk} slip={slip} live={live} again={again} onFill={fill} />}
       {change ? <UndoBar change={change} onClose={forget} /> : null}
     </div>
   );
@@ -96,15 +100,16 @@ function PrizePicks({
   desk,
   slip,
   live,
+  again,
   onFill,
-}: ReturnType<typeof usePrizePlays> & { desk: Desk; slip: ReturnType<typeof useSlip>; live: ReadonlySet<PlayApp>; onFill: (picks: PickCandidate[]) => void }) {
+}: ReturnType<typeof usePrizePlays> & { desk: Desk; slip: ReturnType<typeof useSlip>; live: ReadonlySet<PlayApp>; again: boolean; onFill: (picks: PickCandidate[]) => void }) {
   const { bars, now, payouts, candidates, cheat } = desk;
   const evening = cheat.data?.pregame;
   const [top, ...rest] = plays;
   const kind = call.kind === "play" || call.kind === "check" ? "nothing" : call.kind;
-  const again = lookAgain(candidates, now);
+  const later = lookAgain(candidates, now);
   const words = top ? null : callWords(kind, call, bars, { early: stillEarly(evening, now), nextLookAt: evening?.nextLookAt });
-  const next = top || kind === "hold" ? null : ((evening && eveningWords(evening, now, false)) ?? (again && lookAgainWords(again)));
+  const next = top || kind === "hold" ? null : ((evening && eveningWords(evening, now, false)) ?? (later && lookAgainWords(later)));
 
   const nearest = useMemo(() => {
     const taken = new Set(plays.flatMap((p) => p.legs.map((l) => normName(l.player))));
@@ -127,7 +132,7 @@ function PrizePicks({
     <div className={COLUMNS}>
       <div className="space-y-5">
         {top ? (
-          <PlayTop key={top.key} play={top} desk={desk} onFill={onFill}>
+          <PlayTop key={top.key} play={top} desk={desk} again={again} onFill={onFill}>
             {wide ? null : more}
             <SentToday desk={desk} app="prizepicks" />
           </PlayTop>
@@ -155,7 +160,6 @@ function PrizePicks({
         ) : null}
         {wide ? null : asides}
         <div className="border-b border-[var(--grid)]">
-          <YoursOpen payouts={desk.payouts} />
           <Lists judged={judged} inEntry={inEntry} desk={desk} slip={slip} />
         </div>
         <PricesAsOf desk={desk} />

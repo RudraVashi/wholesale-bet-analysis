@@ -33,7 +33,7 @@ export function SimpleSettings() {
   const { bankroll, maxEntryPct, kellyMultiplier } = settings;
   return (
     <div className="space-y-5 lg:space-y-7" key={JSON.stringify(settings)}>
-      <Headline title="Settings">Saved as you go, and shared with your other devices.</Headline>
+      <Headline title="Settings">Saved as you go, the same for every device that opens this address.</Headline>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader className="card-title">Your budget</CardHeader>

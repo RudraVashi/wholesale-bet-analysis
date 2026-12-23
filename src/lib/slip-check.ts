@@ -192,7 +192,7 @@ export function checkLeg(leg: CheckLeg, line: LineNow, who: Availability, opts: 
   const add: Add = (kind, level, short, text, detail) => findings.push({ kind, level, short, text, ...(detail ? { detail } : {}) });
 
   if (hasStarted(leg, now)) {
-    if (stage !== "logged") add("started", "look", "Its game has started", `Its game started at ${timeOfDay(leg.startsAt)}, so PrizePicks won't take it now. If this entry is already in, ignore this.`);
+    if (stage !== "logged") add("started", "look", "The game has started", `The game started at ${timeOfDay(leg.startsAt)}, so PrizePicks won't take it now. If this entry is already in, ignore this.`);
   } else {
     whoPlays(leg, who, now, add);
     if (stage === "before") numberAndPrice(leg, line, now, add);
