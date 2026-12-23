@@ -18,8 +18,12 @@ import { readyToGrade } from "@/lib/grade";
 import { samePicks, savedBet, type LedgerBet, type PropRef } from "@/lib/ledger";
 import { times } from "@/lib/plain";
 import { askLine, askTitle, canAsk, inOnTitle, inOnWords, type KeptPlay, type PlayApp } from "@/lib/plays";
+import { cn } from "@/lib/utils";
 
 type Desk = ReturnType<typeof useDeskLines>;
+
+/** What goes over the page is as wide as the answer under it: the first of the two columns on a wide screen. */
+const OVER = "mb-5 max-w-[640px] lg:max-w-[calc(40%-14.4px)]";
 
 /** The picks of a play put by, and saying you've played those. `beside`: goes next to the button until you have. */
 function Kept({ play, desk, beside, onSave }: { play: KeptPlay; desk: Desk; beside?: React.ReactNode; onSave?: () => void }) {
@@ -56,7 +60,7 @@ function Kept({ play, desk, beside, onSave }: { play: KeptPlay; desk: Desk; besi
 /** What you're in on that isn't on the page anymore: it still stands, whatever the page says to play now. */
 function InOn({ bets }: { bets: LedgerBet[] }) {
   return (
-    <Link href="/ledger" className="mb-5 flex min-h-12 max-w-[640px] items-center gap-2.5 rounded-xl bg-[var(--tint)] px-[18px] py-2.5 text-[16px] font-bold leading-snug text-[var(--tint-fg)] hover:brightness-110">
+    <Link href="/ledger" className={cn(OVER, "flex min-h-12 items-center gap-2.5 rounded-xl bg-[var(--tint)] px-[18px] py-2.5 text-[16px] font-bold leading-snug text-[var(--tint-fg)] hover:brightness-110")}>
       <Check size={20} className="shrink-0" aria-hidden />
       <span className="min-w-0 flex-1">{inOnWords(bets)}</span>
       <span className="num shrink-0 font-semibold">{money(bets.reduce((s, b) => s + b.stake, 0)).replace(/\.00$/, "")}</span>
@@ -87,7 +91,7 @@ export function YourPlays({ desk, showing, inOn, onChange }: { desk: Desk; showi
     const { play, at } = o;
     const title = savedBet(bets, play.legs) ? inOnTitle(play) : askTitle(play);
     return (
-      <section key={at} aria-label={title} className="mb-5 max-w-[640px] rounded-xl bg-[var(--panel)] px-[18px] pb-[18px] pt-4">
+      <section key={at} aria-label={title} className={cn(OVER, "rounded-xl bg-[var(--panel)] px-[18px] pb-[18px] pt-4")}>
         <h2 className="heading">{title}</h2>
         <p className="mt-0.5 text-[15px] leading-[21px] text-[var(--fg-muted)]">{askLine(at, desk.now)}</p>
         <Kept
