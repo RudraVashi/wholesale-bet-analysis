@@ -991,7 +991,7 @@ export function eveningWords(p: PregameStatus, now: number, found: boolean): str
     const from = atTime(p.opensAt, now);
     return p.every == null
       ? `The desk checks ${everyWords(LOOKS_EVERY)} from ${from}${tell}.`
-      : `The desk checks ${everyWords(p.every)}. Good ones come up all day, most often after ${from}${tell}.`;
+      : `The desk checks ${everyWords(p.every)}. Good ones come up all day, fastest after ${from}${tell}.`;
   }
   if (!lookedSince(p, p.opensAt)) return "The next games start soon, so the desk is checking them now. This page updates by itself.";
   const checks = `The desk checks ${everyWords(p.every ?? LOOKS_EVERY)} until the games start`;

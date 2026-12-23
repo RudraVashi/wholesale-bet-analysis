@@ -600,7 +600,7 @@ describe("plain words: the check before games", () => {
     assert.equal(eveningWords(waiting, NOW - 24 * 3600_000, false), "The desk checks every 10 minutes from Wed 4:30 PM.");
     // With PropLine it looks all day.
     const allDay = { ...waiting, active: true, every: 3 * 60_000 };
-    const often = "The desk checks every 3 minutes. Good ones come up all day, most often after 4:30 PM";
+    const often = "The desk checks every 3 minutes. Good ones come up all day, fastest after 4:30 PM";
     assert.equal(eveningWords(allDay, NOW, false), `${often}.`);
     assert.equal(eveningWords({ ...looked("17:20"), every: 3 * 60_000 }, at("17:25"), false), `${often}.`);
     // Nobody has to come back and look when their phone tells them.
