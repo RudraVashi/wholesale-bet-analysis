@@ -195,11 +195,15 @@ export function clv(bet: LedgerBet): { value: number; unit: "ev" | "pts" } | nul
 
 const pickOf = (p: PropRef) => [p.league.toUpperCase(), normName(p.player), normName(p.stat), p.line, p.side, p.startsAt?.slice(0, 10) ?? "?"].join("|");
 
-/** The saved entry of these picks, all of them and no others. Sharing a pick with one doesn't make it the same entry. */
+const setOf = (picks: (PropRef | undefined)[]) => picks.map((p) => (p ? pickOf(p) : "?")).sort().join("\n");
+
+/** Whether two entries are the same picks, all of them and no others. */
+export const samePicks = (a: PropRef[], b: PropRef[]): boolean => setOf(a) === setOf(b);
+
+/** The saved entry of these picks. Sharing a pick with one doesn't make it the same entry. */
 export function savedBet(bets: LedgerBet[], picks: PropRef[]): LedgerBet | null {
-  const same = (ps: (PropRef | undefined)[]) => ps.map((p) => (p ? pickOf(p) : "?")).sort().join("\n");
-  const mine = same(picks);
-  return (picks.length > 0 && bets.find((b) => b.fromSlip != null && same((b.legs ?? []).map((l) => l.prop)) === mine)) || null;
+  const mine = setOf(picks);
+  return (picks.length > 0 && bets.find((b) => b.fromSlip != null && setOf((b.legs ?? []).map((l) => l.prop)) === mine)) || null;
 }
 
 /** A pick in a saved entry, and all of them in the entry's own name. `press`: what the app's button says. */

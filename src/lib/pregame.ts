@@ -3,6 +3,7 @@ import type { AppId } from "@/lib/apps";
 import { averageOf } from "@/lib/evidence";
 import type { PickResult } from "@/lib/pick";
 import { hourOf } from "@/lib/format";
+import type { KeptPlay } from "@/lib/plays";
 import { spreadFor } from "@/lib/pricing/move";
 import { TENNIS } from "@/lib/tennis";
 import type { Side } from "@/lib/types";
@@ -499,8 +500,9 @@ export interface PregameStatus {
   confirms: "any" | "listed" | null;
   /** PrizePicks' whole board: when it was last read, and the lines on it for games still to start. */
   board: { at: string; lines: number } | null;
-  /** The phone gets an alert when there's something to play. */
+  /** The phone gets an alert when there's something to play. `sent`: what today's said to play. */
   alerts?: boolean;
+  sent?: { at: string; play: KeptPlay }[];
   /** Today's looks; null before the first. `entry`: the first one that turned up. `reread`: the last time numbers were read again. */
   today:
     | (Pick<Night, "looks" | "lookedAt" | "checked" | "spent" | "pages" | "picks"> & {

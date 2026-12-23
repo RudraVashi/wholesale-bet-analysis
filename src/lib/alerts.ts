@@ -3,6 +3,7 @@ import { canPlay, discountLink, foundDiscounts, pairPays, type FoundDiscount } f
 import { gameDay, hourOf, startTime } from "@/lib/format";
 import { countedOf, normName, type PickCandidate, type ScoredPick } from "@/lib/pick";
 import { allHit, atLeast, backOnTen, barsFrom, entryTitle, inHundred, marginFor, often, payWords, plainStat, pressWord, sinceShown, times, tonightCall, worthAt, type Bars, type Call, type CallOptions, type Judged } from "@/lib/plain";
+import { appPlay, discountPlay, entryPlay, keep, type KeptPlay, type Play } from "@/lib/plays";
 import { justSeen } from "@/lib/pricing/fresh";
 import { lineupLink } from "@/lib/readings";
 import type { SeenDiscount } from "@/lib/types";
@@ -33,10 +34,12 @@ export interface Alert {
   who: string[];
   /** The app it's for, when that isn't PrizePicks. */
   app?: AppId;
+  /** What it says to play, so the pages can save it once you have. */
+  play?: KeptPlay;
 }
 
 /** One that went out. */
-export type SentAlert = Pick<Alert, "kind" | "key" | "title" | "who" | "app"> & { at: string };
+export type SentAlert = Pick<Alert, "kind" | "key" | "title" | "who" | "app" | "play"> & { at: string };
 
 /** How the alerts stand, for the pages. */
 export interface AlertStatus {
@@ -89,8 +92,8 @@ export function alertsDue({ candidates, judged, discounts, apps, opts, settled, 
   const open = (c: Pick<PickCandidate, "player" | "startsAt">) => !used.has(normName(c.player)) && Date.parse(c.startsAt ?? "") - now > SOONEST_MS;
   const bars = barsFrom(opts.payouts, opts.minEdge, opts.minEv);
   const out: Alert[] = [];
-  const add = (a: Alert) => {
-    out.push(a);
+  const add = (a: Alert, play: Play | null) => {
+    out.push(play ? { ...a, play: keep(play) } : a);
     for (const w of a.who) used.add(w);
   };
 
@@ -98,18 +101,18 @@ export function alertsDue({ candidates, judged, discounts, apps, opts, settled, 
   for (const d of discounts) {
     if (had.has(discountKey(d)) || !open(d)) continue;
     const [f] = foundDiscounts([d], judged.filter((j) => open(j.c)), { bars, ...opts, now });
-    if (f && canPlay(f)) add(discountAlert(f, bars, opts));
+    if (f && canPlay(f)) add(discountAlert(f, bars, opts), discountPlay(f, { bars, ...opts, now }));
   }
 
   const call = tonightCall(candidates.filter(open), { ...opts, now, settled });
-  if (call.entry?.result && !call.recheck && !call.old) add(entryAlert(call, bars, opts.minEv));
+  if (call.entry?.result && !call.recheck && !call.old) add(entryAlert(call, bars, opts.minEv), entryPlay(call, bars, opts.minEv, now));
 
   // Tomorrow's games can wait: more is known about them then.
   const today = gameDay(new Date(now).toISOString());
   for (const app of APP_IDS) {
     if (sent.filter((s) => s.app === app).length >= APP_ALERTS_A_DAY) continue;
     const entry = appEntry(apps.filter((p) => p.app === app && open(p) && justSeen(p.seenAt, now) && gameDay(p.startsAt) === today), opts.minEv);
-    if (entry) add(appAlert(entry, opts.minEv));
+    if (entry) add(appAlert(entry, opts.minEv), appPlay(entry, opts.minEv, now));
   }
   return out.slice(0, ALERTS_A_DAY - sent.length);
 }

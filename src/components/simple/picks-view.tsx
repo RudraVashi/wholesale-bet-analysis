@@ -12,7 +12,8 @@ import { AppSwitch, Elsewhere } from "@/components/simple/app-switch";
 import { GamePicks } from "@/components/simple/game-picks";
 import { AlertsLink, Checking, COLUMNS, Fold, Headline, LabelKey, Nearest, Note, PricesAsOf, RowLink, YoursOpen } from "@/components/simple/parts";
 import { PickRow, PickWords } from "@/components/simple/pick-row";
-import { PlayCard, PlayTop } from "@/components/simple/play";
+import { DidYouPlay, SentToday } from "@/components/simple/kept-plays";
+import { More, PlayTop } from "@/components/simple/play";
 import { Button } from "@/components/ui/button";
 import { UndoBar, type Undoable } from "@/components/ui/undo-bar";
 import { useApps } from "@/lib/client/apps";
@@ -40,7 +41,7 @@ import {
   stillEarly,
   tempting,
 } from "@/lib/plain";
-import { bestTwo, bestTwoWords, leansOn, moreTitle, type Play, type PlayApp } from "@/lib/plays";
+import { bestTwo, bestTwoWords, type PlayApp } from "@/lib/plays";
 
 type Desk = ReturnType<typeof useDeskLines>;
 
@@ -63,8 +64,9 @@ function Picks({ other = false }: { other?: boolean }) {
   const forget = useCallback(() => setChange(null), []);
 
   const chosen = apps.map((a) => a.app);
+  const showing = [...prize.plays.map((p) => p.legs), ...apps.flatMap((a) => [a.yours, a.entry].flatMap((e) => (e ? [e.picks] : [])))];
   const app: PlayApp = chosen.find((a) => a === asked) ?? (other ? chosen[0] : undefined) ?? "prizepicks";
-  const live = new Set<PlayApp>([...(prize.plays.length ? ["prizepicks" as const] : []), ...apps.filter((a) => a.entry).map((a) => a.app)]);
+  const live = new Set<PlayApp>([...(prize.next ? ["prizepicks" as const] : []), ...apps.filter((a) => a.entry).map((a) => a.app)]);
   const at = apps.find((a) => a.app === app);
 
   const fill = (picks: PickCandidate[]) => {
@@ -76,6 +78,7 @@ function Picks({ other = false }: { other?: boolean }) {
   return (
     <div className="space-y-3.5 lg:space-y-0">
       <AppSwitch chosen={chosen} app={app} live={live} />
+      {desk.ready ? <DidYouPlay desk={desk} showing={showing} onChange={setChange} /> : null}
       {!desk.ready ? <Checking /> : other && !chosen.length ? <NoOtherApps /> : at ? <AppPicks key={app} at={at} desk={desk} live={live} /> : <PrizePicks {...prize} desk={desk} slip={slip} live={live} onFill={fill} />}
       {change ? <UndoBar change={change} onClose={forget} /> : null}
     </div>
@@ -126,6 +129,7 @@ function PrizePicks({
         {top ? (
           <PlayTop key={top.key} play={top} desk={desk} onFill={onFill}>
             {wide ? null : more}
+            <SentToday desk={desk} app="prizepicks" />
           </PlayTop>
         ) : (
           <>
@@ -133,6 +137,7 @@ function PrizePicks({
               {words!.why} {next} {next ? <AlertsLink pregame={evening} /> : null}
             </Headline>
             <Elsewhere live={live} app="prizepicks" />
+            <SentToday desk={desk} app="prizepicks" />
           </>
         )}
         {wide ? asides : null}
@@ -156,33 +161,6 @@ function PrizePicks({
         <PricesAsOf desk={desk} />
       </div>
     </div>
-  );
-}
-
-/** The other things to play: open where there's room, or else a tap away. */
-function More({ plays, all, desk, wide }: { plays: Play[]; all: Play[]; desk: Desk; wide: boolean }) {
-  const shared = leansOn(all);
-  const cards = (
-    <>
-      <ul className="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(290px,1fr))]">
-        {plays.map((p) => (
-          <PlayCard key={p.key} play={p} desk={desk} />
-        ))}
-      </ul>
-      {shared ? <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">{shared}</p> : null}
-    </>
-  );
-  return wide ? (
-    <section aria-labelledby="more">
-      <h2 id="more" className="heading mb-3.5">
-        {moreTitle(plays)}
-      </h2>
-      {cards}
-    </section>
-  ) : (
-    <Fold title={moreTitle(plays)}>
-      {cards}
-    </Fold>
   );
 }
 

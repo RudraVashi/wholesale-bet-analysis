@@ -2,18 +2,22 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { appEntry, NORMAL_UNDERDOG, type AppPick } from "@/lib/apps";
 import { foundDiscounts } from "@/lib/discount";
-import { pickemOutcome, savedBet, type LedgerBet } from "@/lib/ledger";
+import { pickemOutcome, samePicks, savedBet, type LedgerBet } from "@/lib/ledger";
 import { gameKey, propKey, type PickCandidate } from "@/lib/pick";
-import { barsFrom, judgeAll, marginFor, tonightCall, worthAt } from "@/lib/plain";
+import { barsFrom, judgeAll, marginFor, otherSideWords, sinceShown, tonightCall, worthAt } from "@/lib/plain";
 import {
   amend,
   appLeg,
   appPlay,
+  askLine,
+  askTitle,
   bestTwo,
   bestTwoWords,
   betOf,
   byHandWords,
+  canAsk,
   comesTo,
+  keep,
   leansOn,
   leaveWords,
   moreTitle,
@@ -107,6 +111,15 @@ describe("what's worth playing at PrizePicks", () => {
     assert.equal(d!.link!.url, "https://app.prizepicks.com/?projections=9-o-14.5,Bea-u-11.5");
   });
 
+  it("doesn't take what was said of the usual number for something about the lowered one", () => {
+    const usual = cand("Al Davis", 0.52, { team: "WAS", opponent: "TOR", line: 19.5, shown: { side: "under", p: 0.55, at: at(-80), line: 19.5 }, mine: { side: "under", line: 19.5, played: false } });
+    const [d] = plays([usual, cand("Bea", 0.6)], [lowered()]);
+    const { c } = d!.legs[0]!;
+    assert.deepEqual([c!.line, c!.side, sinceShown(c!), otherSideWords(c!)], [14.5, "over", null, "You have Less than 19.5 on your slip"]);
+    assert.equal(sinceShown({ ...usual, side: "over", mine: undefined })!.short, "Was Less at 4:10 PM", "the usual one still says so");
+    assert.equal(otherSideWords(usual), null);
+  });
+
   it("puts what makes the most first, and leaves out a discount that isn't one", () => {
     const three = plays([cand("Ann", 0.59), cand("Bea", 0.585), cand("Cat", 0.51)], [lowered(), lowered({ id: "10", player: "Bo Small", line: 19 }), lowered({ id: "11", player: "Cy Gone", normal: 14.5 })]);
     assert.deepEqual(three.map((p) => [p.kind, p.legs[0]!.player]), [["discount", "Al Davis"], ["entry", "Ann"]]);
@@ -149,6 +162,7 @@ describe("a play in words", () => {
     assert.equal(playTitle(three!), "Play these three");
     assert.equal(playTitle(app), "Play this pair on Underdog");
     assert.equal(playTitle(own!, true), "You're in on this pair");
+    assert.equal(playTitle(app, true), "You're in on this pair on Underdog");
     assert.equal(playTitle({ ...own!, mayPayLess: true, least: 2.64 }), "Play this pair if it pays 2.7×");
     assert.equal(playTitle({ ...own!, old: true, mayPayLess: true }), "Check these two in the app first");
     assert.equal(playTitle({ ...three!, old: true }), "Check these three in the app first");
@@ -209,6 +223,27 @@ describe("I played it", () => {
     assert.equal(bet.venue, "underdog");
     assert.equal(bet.legs![1]!.label, "Ann Points Higher 20.5");
     assert.equal(pickemOutcome({ ...bet, legs: bet.legs!.map(() => ({ result: "hit" })) }, FALLBACK_PAYOUTS).multiplier, app.pays);
+  });
+
+  it("saves the one you opened once the page has another, just as it was", () => {
+    const app = pair(pick("Ann", 0.6), pick("Cy", 0.58, { times: 1.06, share: NORMAL_UNDERDOG.share * 1.06 }));
+    for (const p of [own!, app]) {
+      // It has been on this device in the meantime.
+      const kept = JSON.parse(JSON.stringify(keep(p))) as ReturnType<typeof keep>;
+      const as = { id: "a", at: at(0) };
+      assert.deepEqual(betOf(kept, 5, as), JSON.parse(JSON.stringify(betOf(p, 5, as))));
+      assert.ok(samePicks(kept.legs, p.legs) && savedBet([betOf(p, 5, as)], kept.legs));
+      assert.deepEqual(stakeOn(kept, { bets: [], payouts: FALLBACK_PAYOUTS, settings }), stakeOn(p, { bets: [], payouts: FALLBACK_PAYOUTS, settings }));
+    }
+    assert.ok(!samePicks(keep(own!).legs, keep(app).legs));
+    assert.deepEqual([askTitle(own!), askTitle(app), askLine(at(-9), NOW)], [
+      "Did you play this pair?",
+      "Did you play this pair on Underdog?",
+      "You opened it at 5:21 PM. The page has changed since.",
+    ]);
+    assert.match(askLine(at(-1440), NOW), /^You opened it on \w+ \d+ at 5:30 PM\./);
+    // Asked until a day after its last game.
+    assert.deepEqual([canAsk(own!, NOW), canAsk(own!, Date.parse(START) + 23 * 3600_000), canAsk(own!, Date.parse(START) + 25 * 3600_000)], [true, true, false]);
   });
 
   it("keeps what really went on it, and what the app really paid", () => {

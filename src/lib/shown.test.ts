@@ -4,7 +4,7 @@ import type { PropRef } from "@/lib/ledger";
 import { countedOf, gameKey, likelierSides, propKey, usableCandidates, type PickCandidate } from "@/lib/pick";
 import { barsFrom, judgeAll, mineWords, sinceShown, tonightCall } from "@/lib/plain";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
-import { against, noteShown, picksOfYours, withSides, type Shown, type Yours } from "@/lib/shown";
+import { against, noteShown, picksOfYours, playedBy, withSides, type Shown, type Yours } from "@/lib/shown";
 
 const NOON = Date.parse("2026-12-22T18:00:00Z"); // 12 PM Central.
 const TIP = "2026-12-23T01:00:00Z";
@@ -109,6 +109,17 @@ describe("what's remembered of a pick", () => {
       null,
       null,
     ]);
+  });
+});
+
+describe("who you've played", () => {
+  it("is anyone in an open entry, for that day's game, whatever the stat", () => {
+    const leg = (p: Partial<PropRef>) => ({ label: "", fair: 0.55, result: "open" as const, prop: onSlip(p) });
+    const played = playedBy(picksOfYours([onSlip({ player: "Bea" })], [{ result: "open", legs: [leg({})] }, { result: "won", legs: [leg({ player: "Cat" })] }]));
+    assert.equal(played(onSlip({})), true);
+    assert.equal(played(onSlip({ stat: "Points", side: "over", line: 20.5 })), true, "two on one player mostly win and lose together");
+    assert.deepEqual([played(onSlip({ player: "Bea" })), played(onSlip({ player: "Cat" })), played(onSlip({ startsAt: "2026-12-24T01:00:00Z" }))], [false, false, false], "a slip isn't played, that one's over, and tomorrow is another game");
+    assert.equal(playedBy(NOBODY)(onSlip({})), false);
   });
 });
 

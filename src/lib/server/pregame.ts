@@ -67,7 +67,7 @@ import { getCoverage } from "@/lib/server/reference";
 import { savedRows } from "@/lib/server/saved-board";
 import { syncedPicks } from "@/lib/server/shown";
 import { syncedSettings } from "@/lib/server/sync-store";
-import { against } from "@/lib/shown";
+import { against, playedBy } from "@/lib/shown";
 import { canonStatKey } from "@/lib/research";
 import { TENNIS } from "@/lib/tennis";
 import { gameDay } from "@/lib/track";
@@ -390,8 +390,18 @@ async function look(every: number): Promise<void> {
   night.lookedAt = iso(now);
   night.checked = Math.max(night.checked, call.judged);
   await save(nights);
+  // Nobody you've played already, and nothing on the other side of a pick of yours: `candidates` are kept on your side.
   const yours = await syncedPicks();
-  await sendAlerts({ candidates, judged, discounts: found.discounts.map((f) => f.d), apps: found.apps.filter((p) => !against(p, yours)), opts, settled, now });
+  const played = playedBy(yours);
+  await sendAlerts({
+    candidates: candidates.filter((c) => !played(c)),
+    judged: judged.filter((j) => !played(j.c)),
+    discounts: found.discounts.map((f) => f.d).filter((d) => !played(d) && !against({ ...d, side: "over" }, yours)),
+    apps: found.apps.filter((p) => !played(p) && !against(p, yours)),
+    opts,
+    settled,
+    now,
+  });
 }
 
 /** Notes where the sportsbooks closed on the last week's picks, from the finished games the nightly lesson read. */
@@ -545,6 +555,7 @@ export async function pregameStatus(lines: { league: string; startsAt: string | 
     confirms: !going ? null : !today?.unread && (await canCheck(credits)) ? "any" : "listed",
     board: boardSeen(board),
     alerts: alerts.on,
+    sent: alerts.sent.flatMap(({ at, play }) => (play ? [{ at, play }] : [])),
     today: today && {
       looks: today.looks,
       lookedAt: today.lookedAt,

@@ -221,6 +221,11 @@ hit and what the entry pays times your money, never how much you put in (`src/li
 until 1 AM Central, and one that's later waits for 9 AM. An entry with a pick ESPN has no box scores for (college
 games, for one) has to be marked in Results instead.
 
+Prices move while you're in the app, so the page can have other picks by the time you're back. It remembers what you
+opened, on that device, and asks whether you played it. What your phone was told today is on Picks too, with the same
+button. Once you've played someone, the page and the alerts leave them out of what's next: two entries with the same
+player mostly win and lose together, and PrizePicks takes a discount in one entry only.
+
 They're sent by the check before games (`src/lib/alerts.ts`, `src/lib/server/alerts.ts`), so the PC has to be on with
 the desk running. They go through ntfy's servers with nothing about you in them, and the name is all that keeps them
 private: anyone who has it can read them. Settings makes a new one when you want.

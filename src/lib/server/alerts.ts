@@ -99,7 +99,7 @@ async function deliver(topic: string, log: Log, alerts: Alert[], now: number): P
     const at = new Date(now).toISOString();
     try {
       await publish(topic, a);
-      log.sent.push({ kind: a.kind, key: a.key, title: a.title, who: a.who, ...(a.app ? { app: a.app } : {}), at });
+      log.sent.push({ kind: a.kind, key: a.key, title: a.title, who: a.who, ...(a.app ? { app: a.app } : {}), ...(a.play ? { play: a.play } : {}), at });
       if (a.kind === "result") log.told = [...(log.told ?? []), a.key].slice(-KEEP_TOLD);
       log.failed = null;
     } catch (err) {

@@ -83,6 +83,18 @@ describe("alerts on the phone", () => {
     assert.deepEqual(a!.who.toSorted(), ["ann", "bob"]);
   });
 
+  it("comes with what it says to play, so the page can save it once you have", () => {
+    const [own] = due([cand("Ann", 0.61), cand("Bob", 0.6)]);
+    assert.deepEqual([own!.play!.app, own!.play!.entry.picks, own!.play!.pays], ["prizepicks", 2, 3]);
+    assert.deepEqual(own!.play!.legs.map((l) => [l.player, l.press, l.line, l.startsAt]), [["Ann", "More", 20.5, START], ["Bob", "More", 20.5, START]]);
+    const [low] = due([cand("Paul Reed", 0.557), cand("Cy", 0.51)], { discounts: [discount()] });
+    assert.deepEqual(low!.play!.legs.map((l) => [l.player, l.press, l.line]), [["Anthony Davis", "More", 32.5], ["Paul Reed", "More", 20.5]]);
+    const [there] = due([], { apps: [elsewhere("Fay", 0.57), elsewhere("Gus", 0.56)] });
+    assert.deepEqual([there!.play!.app, there!.play!.pays, there!.play!.legs.map((l) => l.press)], ["underdog", 3.5, ["Lower", "Lower"]]);
+    // Only what's needed: it goes to every page.
+    assert.deepEqual(Object.keys(own!.play!.legs[0]!).toSorted(), ["fair", "id", "league", "line", "opponent", "player", "press", "side", "startsAt", "stat", "team"]);
+  });
+
   it("stays quiet about picks that can't be played by themselves, or whose numbers weren't just seen", () => {
     assert.deepEqual(due([cand("Ann", 0.61), cand("Cy", 0.51)]), []);
     assert.deepEqual(due([cand("Ann", 0.61), cand("Bob", 0.6)], { settled: () => false }), []);

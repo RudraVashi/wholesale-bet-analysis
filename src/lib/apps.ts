@@ -225,8 +225,9 @@ export function appEntry(picks: AppPick[], minEv: number): AppEntry | null {
 /** One app as it stands. */
 export interface AppNow {
   app: AppId;
-  /** What to play there now. */
+  /** What to play there now. `yours`: the one you're in on, for as long as it's the best there is. */
   entry: AppEntry | null;
+  yours?: AppEntry;
   /** The other picks good enough by themselves, one a player. */
   good: AppPick[];
   /** The nearest that aren't. */

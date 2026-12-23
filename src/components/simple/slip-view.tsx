@@ -126,7 +126,7 @@ function Started({ desk, said, then, build }: PageProps) {
 function Before({ desk, said, then, build }: PageProps) {
   const { board, legs, now, ready, saved, settings } = desk;
   const { bets } = useLedger();
-  const { plays } = usePrizePlays(board);
+  const { next: better } = usePrizePlays(board);
   const wide = useWide();
   const answer = answerOf(desk);
   const { call, entry, asShown, odd, need } = answer;
@@ -146,7 +146,6 @@ function Before({ desk, said, then, build }: PageProps) {
   };
   const go = verdict === "play" || verdict === "check";
   const stake = entry && verdict === "play" ? wholeDollars(desk.stakeFor(entry)) : 0;
-  const [better] = plays;
 
   return (
     <div className={COLUMNS}>

@@ -17,11 +17,13 @@ const BETTER_BY = 0.005;
 const SAME_GAME_MS = 4 * 3_600_000;
 
 export type Shown = Record<string, NonNullable<PickCandidate["shown"]> & { startsAt: string | null }>;
-export type Yours = Map<string, SideTaken & { startsAt: string | null }>;
+export type Yours = Map<string, SideTaken & { startsAt: string | null; who: string | null }>;
 
 /** A player's stat on a game day, whatever the number. Not every source names the teams. */
 const keyOf = (p: Pick<PropRef, "league" | "player" | "stat" | "startsAt">): string | null =>
   p.startsAt ? `${p.league.toUpperCase()}|${normName(p.player)}|${normName(p.stat)}|${gameDay(p.startsAt)}` : null;
+/** A player on a game day, whatever the stat. */
+const whoOf = (p: Pick<PropRef, "league" | "player" | "startsAt">): string | null => (p.startsAt ? `${p.league.toUpperCase()}|${normName(p.player)}|${gameDay(p.startsAt)}` : null);
 const sameGame = (a: { startsAt: string | null }, b: { startsAt: string | null }) => Math.abs(Date.parse(a.startsAt ?? "") - Date.parse(b.startsAt ?? "")) <= SAME_GAME_MS;
 
 /** Verdicts that come with a chance next to the pick. */
@@ -49,7 +51,7 @@ export function picksOfYours(slip: PropRef[], bets: Pick<LedgerBet, "legs" | "re
   const out: Yours = new Map();
   const add = (p: PropRef, played: boolean) => {
     const key = keyOf(p);
-    if (key) out.set(key, { side: p.side, line: p.line, played, startsAt: p.startsAt });
+    if (key) out.set(key, { side: p.side, line: p.line, played, startsAt: p.startsAt, who: whoOf(p) });
   };
   for (const l of slip) add(l, false);
   for (const b of bets) if (b.result === "open") for (const l of b.legs ?? []) if (l.prop) add(l.prop, true);
@@ -61,6 +63,15 @@ export function against(p: Pick<PropRef, "league" | "player" | "stat" | "side" |
   const key = keyOf(p);
   const mine = key ? yours.get(key) : undefined;
   return mine != null && sameGame(mine, p) && mine.side !== p.side;
+}
+
+/**
+ * Whether a player is in an entry you've played today. What to play next leaves them out: two entries with the same
+ * player mostly win and lose together, and PrizePicks takes a discount in one entry only.
+ */
+export function playedBy(yours: Yours): (p: Pick<PropRef, "league" | "player" | "startsAt">) => boolean {
+  const on = new Set([...yours.values()].filter((y) => y.played).map((y) => y.who));
+  return (p) => on.size > 0 && on.has(whoOf(p));
 }
 
 /** Lines with the side the desk has been showing and the one you're on, where there is one. */

@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useWide } from "@/components/layout/head-slot";
 import { Elsewhere } from "@/components/simple/app-switch";
+import { SentToday } from "@/components/simple/kept-plays";
 import { AlertsLink, COLUMNS, Fold, Headline, Nearest, PricesAsOf, YoursOpen } from "@/components/simple/parts";
-import { PlayTop } from "@/components/simple/play";
+import { More, PlayTop } from "@/components/simple/play";
 import { HitBar, SmallLeg, Ticket } from "@/components/simple/ticket";
 import { Button } from "@/components/ui/button";
 import { appNeeds, APPS, appsRecord, appsTitle, NORMAL_UNDERDOG, type AppNow, type AppPick } from "@/lib/apps";
@@ -20,10 +22,13 @@ const GOOD_SHOWN = 4;
 
 /** Another app's picks: what to play there, or that nothing is worth it and why. */
 export function AppPicks({ at, desk, live }: { at: AppNow; desk: Desk; live: ReadonlySet<PlayApp> }) {
-  const { app, entry, good, near } = at;
+  const { app, yours, entry, good, near } = at;
   const { minEv } = desk.settings;
   const { now } = desk;
-  const play = useMemo(() => entry && appPlay(entry, minEv, now), [entry, minEv, now]);
+  const plays = useMemo(() => [yours, entry].flatMap((e) => (e ? [appPlay(e, minEv, now)] : [])), [yours, entry, minEv, now]);
+  const [play, ...rest] = plays;
+  const wide = useWide();
+  const more = rest.length ? <More plays={rest} all={plays} desk={desk} wide={wide} /> : null;
   const { name } = APPS[app];
   const said = appsRecord(desk.cheat.data?.pregame?.apps, [app]);
   const normal = needInHundred(appNeeds(NORMAL_UNDERDOG, minEv));
@@ -33,17 +38,22 @@ export function AppPicks({ at, desk, live }: { at: AppNow; desk: Desk; live: Rea
     <div className={COLUMNS}>
       <div className="space-y-5">
         {play ? (
-          <PlayTop key={play.key} play={play} desk={desk} />
+          <PlayTop key={play.key} play={play} desk={desk}>
+            {wide ? null : more}
+            <SentToday desk={desk} app={app} />
+          </PlayTop>
         ) : (
           <>
             <Headline id="answer" title={good.length ? (good.length > 1 ? "Good ones, but all in one game" : "One good pick, nothing to go with it") : at.at ? "Nothing worth playing right now" : `Can't see ${name} right now`}>
               {good.length ? "An entry takes at least two, from different games." : at.at ? checked(at) : unseen(desk)} {at.at ? <AlertsLink pregame={desk.cheat.data?.pregame} /> : null}
             </Headline>
             <Elsewhere live={live} app={app} />
+            <SentToday desk={desk} app={app} />
           </>
         )}
       </div>
       <div className="space-y-6">
+        {wide ? more : null}
         {good.length ? (
           <section aria-labelledby="also-good">
             <h2 id="also-good" className="heading mb-3.5">

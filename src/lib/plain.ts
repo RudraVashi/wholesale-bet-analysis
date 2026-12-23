@@ -271,8 +271,8 @@ export function whyVerdict({ c, verdict, reason }: Judged, bars: Bars): string {
   }
 }
 
-/** When it was said: the time, and the day too when that isn't the game's. */
-const saidAt = (at: string, startsAt: string | null) => (dayKey(at) === dayKey(startsAt) ? `at ${timeOfDay(at)}` : `on ${monthDay(at)} at ${timeOfDay(at)}`);
+/** When it was said: "at 4:41 PM", with the day too when that isn't the same as `day`'s. */
+export const saidAt = (at: string, day: string | null) => (dayKey(at) === dayKey(day) ? `at ${timeOfDay(at)}` : `on ${monthDay(at)} at ${timeOfDay(at)}`);
 
 /**
  * What became of a pick since the desk first showed it, so its side never turns, and its chance never sinks,
@@ -305,6 +305,11 @@ export function sinceShown(c: PickCandidate): { short: string; why: string } | n
 export function mineWords({ mine, side, line }: Pick<PickCandidate, "mine" | "side" | "line">): string | null {
   if (mine?.side !== side) return null;
   return `${mine.played ? "You played this" : "On your slip"}${mine.line === line ? "" : ` at ${mine.line}`}`;
+}
+
+/** Said next to a lowered number when you have the other side of the usual one. Only there: every other pick is kept on your side. */
+export function otherSideWords({ mine, side }: Pick<PickCandidate, "mine" | "side">): string | null {
+  return mine && mine.side !== side ? `You have ${pressWord(mine.side)} than ${mine.line} ${mine.played ? "in an entry" : "on your slip"}` : null;
 }
 
 /** What each pick of an entry has to hit when they're all alike. */

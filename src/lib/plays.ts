@@ -18,6 +18,7 @@ import {
   needInHundred,
   often,
   SAVED,
+  saidAt,
   them,
   times,
   topPayout,
@@ -88,6 +89,20 @@ export interface Play {
   link: { url: string; byHand: string[] } | null;
 }
 
+/** A play put by: enough to show it and to save it once it's been played, after the page has moved on to another. */
+export interface KeptPlay extends Pick<Play, "app" | "entry" | "pays" | "back" | "kelly"> {
+  legs: (PropRef & Pick<PlayLeg, "id" | "game" | "press" | "fair">)[];
+}
+
+export const keep = ({ app, entry, pays, back, kelly, legs }: Play): KeptPlay => ({
+  app,
+  entry,
+  pays,
+  back,
+  kelly,
+  legs: legs.map((l) => ({ ...refOf(l), id: l.id, ...(l.game ? { game: l.game } : {}), press: l.press, fair: l.fair })),
+});
+
 const refOf = ({ league, player, team, opponent, stat, line, side, startsAt }: PropRef): PropRef => ({ league, player, team, opponent, stat, line, side, startsAt });
 const oldest = (at: (string | null | undefined)[]) => at.filter((t) => t != null).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
 
@@ -97,7 +112,7 @@ function lineLeg(c: PickCandidate, bar: number, why: string): PlayLeg {
 }
 
 /** The desk's own entry. */
-function entryPlay({ kind, entry: built, numbersAt, old }: Call, bars: Bars, minEv: number, now: number): Play | null {
+export function entryPlay({ kind, entry: built, numbersAt, old }: Call, bars: Bars, minEv: number, now: number): Play | null {
   if (!built?.result) return null;
   const { entry, result } = built;
   const picks = built.legs.map((l) => l.c);
@@ -126,8 +141,15 @@ function entryPlay({ kind, entry: built, numbersAt, old }: Call, bars: Bars, min
   };
 }
 
+/** A player's own line at a discount's number. What the desk said of the usual number before isn't about this one. */
+function atDiscount(known: PickCandidate, line: number): PickCandidate {
+  const c: PickCandidate = { ...known, line, side: "over" };
+  delete c.shown;
+  return c;
+}
+
 /** A discount with the best pick to put next to it. They're in two games, so their chances multiply. */
-function discountPlay({ d, p, call, partner, known }: FoundDiscount, { bars, payouts, minEv, now }: { bars: Bars; payouts: PayoutTable; minEv: number; now: number }): Play | null {
+export function discountPlay({ d, p, call, partner, known }: FoundDiscount, { bars, payouts, minEv, now }: { bars: Bars; payouts: PayoutTable; minEv: number; now: number }): Play | null {
   const entry = findEntry(payouts, "power-2");
   if (p == null || !call || !partner || !entry) return null;
   const { c } = partner;
@@ -152,7 +174,7 @@ function discountPlay({ d, p, call, partner, known }: FoundDiscount, { bars, pay
         ...(d.normal != null ? { usual: d.normal } : {}),
         why: call.why,
         // Its last games are on the desk's own line for the same stat.
-        c: known && canonStatKey(known.stat) === canonStatKey(d.stat) ? { ...known, line: d.line, side: "over" } : null,
+        c: known && canonStatKey(known.stat) === canonStatKey(d.stat) ? atDiscount(known, d.line) : null,
       },
       lineLeg(c, bars.need, isGood(partner.verdict) ? whyVerdict(partner, bars) : next),
     ],
@@ -241,7 +263,7 @@ export function roomOn(
 type Budget = Pick<DeskSettings, "bankroll" | "maxEntryPct" | "kellyMultiplier">;
 
 /** The most the desk would put on it, in whole dollars, and what's already on its games. */
-export function stakeOn(p: Pick<Play, "legs" | "kelly">, from: { bets: LedgerBet[]; payouts: PayoutTable; settings: Budget }): { stake: number; riding: number } {
+export function stakeOn(p: { legs: PropRef[]; kelly: number }, from: { bets: LedgerBet[]; payouts: PayoutTable; settings: Budget }): { stake: number; riding: number } {
   const { bankroll, kellyMultiplier, maxEntryPct } = from.settings;
   const { riding, room } = roomOn(p.legs, from);
   return { stake: wholeDollars(Math.min(room, sizeStake(p.kelly, bankroll, kellyMultiplier, maxEntryPct))), riding };
@@ -257,7 +279,7 @@ export function usualStake(bets: Pick<LedgerBet, "kind" | "placedAt" | "stake">[
 }
 
 /** The play as a bet, for the results. */
-export function betOf(p: Play, stake: number, { id, at }: { id: string; at: string }): LedgerBet {
+export function betOf(p: KeptPlay, stake: number, { id, at }: { id: string; at: string }): LedgerBet {
   return {
     id,
     placedAt: at,
@@ -302,12 +324,17 @@ export const bestTwoWords = (back: number): string =>
     ? `Play the best two anyway and $10 becomes about ${backOnTen(back)} on average.`
     : `The best two would turn $10 into about ${backOnTen(back)} on average: too close for the desk to call.`;
 
+/** Over one you've played. */
+export const inOnTitle = ({ app, legs }: Pick<KeptPlay, "app" | "legs">): string => `You're in on ${them(legs.length)}${onApp(app)}`;
+const onApp = (app: PlayApp) => (app === "prizepicks" ? "" : ` on ${appName(app)}`);
+
 /** The page's headline when there's something to play. `saved`: it's played already. */
-export function playTitle({ app, legs, old, mayPayLess, least }: Play, saved = false): string {
+export function playTitle(play: Play, saved = false): string {
+  const { app, legs, old, mayPayLess, least } = play;
   const n = legs.length;
-  if (saved) return `You're in on ${them(n)}`;
+  if (saved) return inOnTitle(play);
   if (old) return `Check ${n === 2 ? "these two" : them(n)} in the app first`;
-  return `Play ${them(n)}${app === "prizepicks" ? "" : ` on ${appName(app)}`}${mayPayLess ? ` if it pays ${atLeast(least)}` : ""}`;
+  return `Play ${them(n)}${onApp(app)}${mayPayLess ? ` if it pays ${atLeast(least)}` : ""}`;
 }
 
 /** When the first of its games starts: it has to be in by then. Null when that isn't known. */
@@ -351,6 +378,14 @@ export function leaveWords(play: Pick<Play, "app" | "entry" | "least"> & { legs:
 /** Over the plays after the first. */
 export const moreTitle = (rest: Pick<Play, "kind">[]): string =>
   `${rest.length} more ${rest.every((p) => p.kind === "discount") ? `discount${rest.length === 1 ? "" : "s"}` : "to play"}`;
+
+/** How long after its last game starts the desk still asks about one you opened. */
+const ASK_MS = 24 * 3600_000;
+export const canAsk = ({ legs }: Pick<KeptPlay, "legs">, now: number): boolean => now - Math.max(...legs.map((l) => Date.parse(l.startsAt ?? ""))) < ASK_MS;
+
+/** Asked when you opened one in its app and the page has another by the time you're back. */
+export const askTitle = ({ app, legs }: Pick<KeptPlay, "app" | "legs">): string => `Did you play ${them(legs.length)}${onApp(app)}?`;
+export const askLine = (at: string, now: number): string => `You opened it ${saidAt(at, new Date(now).toISOString())}. The page has changed since.`;
 
 /** Someone more than one of these leans on: one miss loses all of those. Null when nobody is. */
 export function leansOn(plays: Pick<Play, "legs">[]): string | null {

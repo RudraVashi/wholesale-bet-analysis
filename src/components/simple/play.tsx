@@ -7,18 +7,19 @@ import { PlayedIt } from "@/components/simple/played-it";
 import { Buttons, ComesTo, legNote, SmallLeg, Stub, Tear, Ticket, TicketLeg } from "@/components/simple/ticket";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { useDeskLines } from "@/lib/client/desk-lines";
+import { useOpened } from "@/lib/client/opened";
 import { usePlayed } from "@/lib/client/plays";
 import type { PickCandidate } from "@/lib/pick";
 import { backOnTen, pricedBy, stakeWords, times, togetherWords } from "@/lib/plain";
-import { appName, byHandWords, comesTo, leaveWords, playLine, playTitle, type Play, type PlayLeg } from "@/lib/plays";
+import { appName, byHandWords, comesTo, leansOn, leaveWords, moreTitle, playLine, playTitle, type Play, type PlayLeg } from "@/lib/plays";
 import { cn } from "@/lib/utils";
 
 type Desk = ReturnType<typeof useDeskLines>;
 
 /** Opens the app the play goes in, with the picks filled in where it can. Nothing for one that has no address for it. */
-export function OpenIt({ play: { app, link }, quiet, className }: { play: Pick<Play, "app" | "link">; quiet?: boolean; className?: string }) {
+export function OpenIt({ play: { app, link }, quiet, onOpen, className }: { play: Pick<Play, "app" | "link">; quiet?: boolean; onOpen?: () => void; className?: string }) {
   return link ? (
-    <a href={link.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: quiet ? "secondary" : "default", size: quiet ? "mid" : "big", className: cn("w-full", className) })}>
+    <a href={link.url} target="_blank" rel="noreferrer" onClick={onOpen} className={buttonVariants({ variant: quiet ? "secondary" : "default", size: quiet ? "mid" : "big", className: cn("w-full", className) })}>
       Open in {appName(app)}
     </a>
   ) : null;
@@ -28,7 +29,7 @@ export function OpenIt({ play: { app, link }, quiet, className }: { play: Pick<P
 const lookedUp = ({ app, link }: Play, { player }: PlayLeg) => app !== "prizepicks" || !link || link.byHand.includes(player);
 
 /** What "I played it" asks for: a Flex Play pays several ways, so it has no one number to change. */
-const paysOf = ({ entry, pays }: Play) => (entry.entryType === "power" ? pays : null);
+export const paysOf = ({ entry, pays }: Pick<Play, "entry" | "pays">) => (entry.entryType === "power" ? pays : null);
 
 /** What's behind each pick: why, what the player did lately, and whose prices say so. */
 export function Whys({ legs }: { legs: Pick<PlayLeg, "id" | "player" | "why" | "c" | "usual">[] }) {
@@ -63,6 +64,7 @@ export function PlayTop({
   children?: React.ReactNode;
 }) {
   const { saved, amount, stake, riding, save } = usePlayed(play, desk);
+  const { open } = useOpened();
   const { now, settings } = desk;
   const picks = play.kind === "entry" ? play.legs.flatMap((l) => l.c ?? []) : [];
   const together = togetherWords(play.legs.length, play.legs.filter((l) => l.need == null).length);
@@ -82,7 +84,7 @@ export function PlayTop({
         <Stub>
           <ComesTo said={comesTo(play)} back={play.back} at={play.mayPayLess ? times(play.pays) : undefined} />
           <Buttons saved={saved != null}>
-            <OpenIt play={play} quiet={saved != null} />
+            <OpenIt play={play} quiet={saved != null} onOpen={() => open(play)} />
             <PlayedIt saved={saved} amount={amount} pays={paysOf(play)} tells={desk.cheat.data?.pregame?.alerts} onSave={save} />
           </Buttons>
         </Stub>
@@ -118,6 +120,7 @@ export function PlayTop({
 /** Another one to play, after the first. */
 export function PlayCard({ play, desk }: { play: Play; desk: Desk }) {
   const { saved, amount, save } = usePlayed(play, desk);
+  const { open } = useOpened();
   return (
     <li className="flex flex-col rounded-xl bg-[var(--panel)] px-[18px] pb-[18px] pt-1">
       <ol className="flex-1 divide-y divide-[var(--grid)]">
@@ -139,9 +142,36 @@ export function PlayCard({ play, desk }: { play: Play; desk: Desk }) {
       </div>
       {/* Side by side where the card has the room. */}
       <div className="flex flex-wrap gap-2.5 [&>*]:flex-1 [&>*]:basis-[200px]">
-        <OpenIt play={play} quiet />
+        <OpenIt play={play} quiet onOpen={() => open(play)} />
         <PlayedIt saved={saved} amount={amount} pays={paysOf(play)} tells={desk.cheat.data?.pregame?.alerts} onSave={save} className={saved ? "!basis-full" : "lg:min-h-11"} />
       </div>
     </li>
+  );
+}
+
+/** The other things to play: open where there's room, or else a tap away. */
+export function More({ plays, all, desk, wide }: { plays: Play[]; all: Play[]; desk: Desk; wide: boolean }) {
+  const shared = leansOn(all);
+  const cards = (
+    <>
+      <ul className="grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(290px,1fr))]">
+        {plays.map((p) => (
+          <PlayCard key={p.key} play={p} desk={desk} />
+        ))}
+      </ul>
+      {shared ? <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">{shared}</p> : null}
+    </>
+  );
+  return wide ? (
+    <section aria-labelledby="more">
+      <h2 id="more" className="heading mb-3.5">
+        {moreTitle(plays)}
+      </h2>
+      {cards}
+    </section>
+  ) : (
+    <Fold title={moreTitle(plays)}>
+      {cards}
+    </Fold>
   );
 }
