@@ -91,6 +91,18 @@ describe("PropLine: what's asked for", () => {
     }
     assert.ok(!("kalshi" in PROPLINE_BOOKS));
   });
+
+  it("asks for the quarters in the NBA, where one of them can be judged", () => {
+    assert.deepEqual(
+      PROPLINE_LEAGUES.map((l) => [l.league, new URLSearchParams(propLineQuery(l).split("?")[1]).get("period")]),
+      [
+        ["NBA", "all"],
+        ["NHL", null],
+        ["NFL", null],
+        ["CFB", null],
+      ],
+    );
+  });
 });
 
 describe("PropLine: one game", () => {
@@ -121,6 +133,42 @@ describe("PropLine: one game", () => {
       { key: "bovada", markets: [market("player_double_double", [line("No such stat")])] },
     ]);
     assert.deepEqual(g.props.map((p) => p.player), ["Up"]);
+  });
+
+  it("keeps first-quarter points apart, priced by the two sportsbooks that count for them", () => {
+    const whole = (over: Partial<Line> = {}): Line => ({ player: "A", point: 20.5, over: -110, under: -110, ...over });
+    const quarter = (over: Partial<Line> = {}) => market("player_points", [whole({ point: 5.5, ...over })], { period: "q1" });
+    const g = game([
+      { key: "fanduel", markets: [market("player_points", [whole()]), quarter({ point: 6.5 })] },
+      { key: "betrivers", markets: [quarter()] },
+      // Nearly FanDuel's own prices, and an app's: neither is another opinion.
+      { key: "hardrock", markets: [quarter()] },
+      { key: "dabble", markets: [quarter()] },
+      {
+        key: "prizepicks",
+        markets: [
+          market("player_points", [pp("A", 21.5, "game")]),
+          market("player_points", [pp("A", 5.5, "quarter"), pp("A", 3.5, "easy", { dfs_odds_type: "goblin" })], { period: "q1" }),
+          market("player_rebounds", [pp("A", 1.5, "rebounds")], { period: "q1" }),
+          market("player_points", [pp("A", 10.5, "half")], { period: "h1" }),
+        ],
+      },
+    ]);
+    assert.deepEqual(
+      g.props.map((p) => [p.stat, p.prices.map((x) => `${x.book} ${x.line}`)]),
+      [
+        ["points", ["fanduel 20.5"]],
+        ["1qpoints", ["fanduel 6.5", "betrivers 5.5"]],
+      ],
+    );
+    assert.deepEqual(g.offers.map((o) => [o.id, o.stat, o.line]), [
+      ["game", "Points", 21.5],
+      ["quarter", "1Q Points", 5.5],
+    ]);
+    assert.deepEqual(g.apps, []);
+    // In hockey a first period's points would be taken for the game's.
+    const nhl = propLineGame(event([{ key: "fanduel", markets: [quarter()] }]), PROPLINE_LEAGUES.find((l) => l.league === "NHL")!, NOW)!;
+    assert.deepEqual(nhl.props, []);
   });
 
   it("keeps an exchange only while its two prices are close together", () => {

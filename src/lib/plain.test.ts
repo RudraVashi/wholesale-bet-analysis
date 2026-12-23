@@ -46,6 +46,7 @@ import {
   tieWords,
   togetherWords,
   tonightCall,
+  whereWords,
   wholeDollars,
   whyVerdict,
   winsWith,
@@ -127,6 +128,21 @@ describe("plain words: picks", () => {
     assert.equal(plainStat("Goalie Saves"), "goalie saves");
     assert.equal(plainStat("Longest Reception"), "longest reception");
     assert.equal(plainStat("Plus/Minus"), "plus/minus");
+    assert.equal(plainStat("1Q Points"), "first-quarter points");
+  });
+
+  it("says where first-quarter points are in the app, and what they wait for", () => {
+    const c = cand("Ann", 0.57, { stat: "1Q Points", line: 5.5 });
+    assert.equal(winsWith({ side: "over", line: 5.5, stat: "1Q Points" }), "6 or more first-quarter points");
+    assert.match(whereWords(c, NOW), /, under NBA1Q$/);
+    assert.match(gameWords(c), /, under NBA1Q$/);
+    assert.doesNotMatch(gameWords(cand("Ann", 0.57)), /under/);
+    const one = judge({ ...c, books: ["fanduel"] }, bars, NOW);
+    assert.equal(one.verdict, "unsure");
+    assert.match(whyVerdict(one, bars), /BetRivers/);
+    // Both have it: that's enough.
+    assert.notEqual(judge({ ...c, books: ["fanduel", "betrivers"] }, bars, NOW).verdict, "unsure");
+    assert.equal(judge({ ...cand("Ann", 0.57), books: ["fanduel", "betrivers"] }, bars, NOW).verdict, "unsure");
   });
 
   it("says a pick the way the app shows it, and what wins it", () => {

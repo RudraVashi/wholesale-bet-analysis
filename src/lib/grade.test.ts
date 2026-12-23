@@ -56,6 +56,25 @@ describe("auto-grading", () => {
     assert.equal(gradeFromLogs(req({ stat: "Pts+Rebs+Asts", side: "over", line: 28.5 }), [game()], now).result, "hit");
   });
 
+  it("scores first-quarter points by the play-by-play, never by the whole game", () => {
+    const now = t0 + 5 * HOUR;
+    const quarter = req({ stat: "1Q Points", line: 5.5, side: "over" });
+    const hit = gradeFromLogs(quarter, [game({ firstQuarter: 7 })], now);
+    assert.deepEqual([hit.result, hit.actual, hit.note], ["hit", 7, "7 points in the first quarter: over 5.5."]);
+    assert.equal(gradeFromLogs(quarter, [game({ firstQuarter: 0 })], now).result, "miss");
+    // Sat it out and played later: PrizePicks' rules don't say, so neither does the desk. Never having played is another matter.
+    const later = gradeFromLogs(quarter, [game({ firstQuarter: null })], now);
+    assert.deepEqual([later.result, later.retry], [null, false]);
+    assert.match(later.note, /by hand/);
+    assert.equal(gradeFromLogs(quarter, [game({ firstQuarter: null, stats: {} })], now).result, "void");
+    // Not read yet: waits, and says so once it has waited long enough.
+    const early = gradeFromLogs(quarter, [game()], now);
+    assert.deepEqual([early.result, early.actual, early.retry], [null, null, true]);
+    const late = gradeFromLogs(quarter, [game()], t0 + 31 * HOUR);
+    assert.deepEqual([late.result, late.retry], [null, false]);
+    assert.match(late.note, /by hand/);
+  });
+
   it("picks the game against the right opponent, not another day's", () => {
     const now = t0 + 5 * HOUR;
     const logs = [game({ date: "2026-12-10T00:30:00.000Z", stats: { points: 40 } }), game()];

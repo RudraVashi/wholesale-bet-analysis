@@ -741,14 +741,14 @@ const stoodAt = (p: SourcedPrice): number => (p.source === "sgo" ? Date.parse(p.
 export function pricesSince(
   prices: SourcedPrice[],
   since: string | null | undefined,
-  league: string,
+  prop: Pick<CheatRow, "league" | "stat">,
   quotes: Quote[] = [],
 ): { prices: SourcedPrice[]; quotes: Quote[]; early: boolean } {
   const from = Date.parse(since ?? "") - CHECKS_APART_MS;
   const later = { prices: prices.filter((p) => !(stoodAt(p) < from)), quotes: quotes.filter((q) => !(Date.parse(q.confirmedAt ?? "") < from)), early: false };
   if (later.prices.length === prices.length && later.quotes.length === quotes.length) return later;
   const books = new Set([...later.prices, ...later.quotes].map((x) => x.book).filter(tradesProps));
-  return books.size >= booksNeeded(league) ? later : { prices, quotes, early: true };
+  return books.size >= booksNeeded(prop) ? later : { prices, quotes, early: true };
 }
 
 /**
@@ -758,7 +758,7 @@ export function pricesSince(
  */
 export function quotedRow(row: PropRow, all: SourcedPrice[], opts: PriceOptions = {}): PropRow {
   const since = row.tier === "standard" ? (row.since ?? (row.quotes.length ? null : row.observedAt)) : null;
-  const { prices, quotes, early } = pricesSince(all, since, row.league, row.quotes);
+  const { prices, quotes, early } = pricesSince(all, since, row, row.quotes);
   const spread = spreadFor(row.league, row.stat, opts.spreads);
   return {
     ...withExtraQuotes({ ...row, quotes }, prices),
@@ -824,7 +824,7 @@ export function openedPrice(
  */
 export function priceSheetRow(row: CheatRow, all: SourcedPrice[], opts: PriceOptions = {}): CheatRow {
   const standard = row.tier === "standard";
-  const { prices, early } = pricesSince(all, standard ? row.since : null, row.league);
+  const { prices, early } = pricesSince(all, standard ? row.since : null, row);
   const spread = spreadFor(row.league, row.stat, opts.spreads);
   const read = extraFair(prices, row.line, { ...opts, spread });
   const est = read && standard && !believable(read) ? null : read;

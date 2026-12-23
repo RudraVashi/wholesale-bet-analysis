@@ -21,7 +21,7 @@ import { MAX_LEGS, useSlip } from "@/lib/client/desk";
 import { useGoodPicks } from "@/lib/client/good-picks";
 import { pct, pts, startTime, timeOfDay, unbroken } from "@/lib/format";
 import { ALSO_WORDS, alsoTitle, pastScore, waitingWords, type GoodPick, type PastPick } from "@/lib/good-picks";
-import { BOOKS_NEEDED, countedOf, matchup, type PickCandidate } from "@/lib/pick";
+import { countedOf, ENOUGH_BOOKS, matchup, type PickCandidate } from "@/lib/pick";
 import { pressWord, type Bars } from "@/lib/plain";
 import { bookLabel, type PayoutEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -48,7 +48,7 @@ export function GoodView() {
     <div className="space-y-5">
       <PageHead title={ready ? words.title : "Checking today's picks…"}>
         Every line in every sport that counts {pct(bars.trio)} or more, which is what each pick of a 3-pick Power needs at the standard payout. Each has{" "}
-        {BOOKS_NEEDED} or more books behind it (2 in tennis), and PrizePicks&apos; number is still up as far as the desk can tell.
+        {ENOUGH_BOOKS} behind it, and PrizePicks&apos; number is still up as far as the desk can tell.
       </PageHead>
 
       {ready ? (

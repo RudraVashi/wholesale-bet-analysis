@@ -19,11 +19,11 @@ import type { SheetCheck, SlipLeg } from "@/lib/client/desk";
 import { usePickOfDay } from "@/lib/client/pick-of-day";
 import { ago, ageSeconds, clock, dayLabel, lineFreshness, pct, signedPct, stamp, startTime, timeOfDay } from "@/lib/format";
 import {
-  BOOKS_NEEDED,
   booksBehind,
   booksNeeded,
   confidenceOf,
   countedOf,
+  ENOUGH_BOOKS,
   findPartner,
   kindOf,
   marketSummary,
@@ -63,7 +63,7 @@ function listBooks(books: string[]): string {
 function missText(reason: MissReason | null, c: PickCandidate & { priceAgeSec: number | null }, threshold: number, now: number): string {
   switch (reason) {
     case "one_book":
-      return `only ${listBooks(c.books)} ${c.books.length === 1 ? "prices" : "price"} it, and it takes ${booksNeeded(c.league)} to trust a price`;
+      return `only ${listBooks(c.books)} ${c.books.length === 1 ? "prices" : "price"} it, and it takes ${booksNeeded(c)} to trust a price`;
     case "no_books":
       return "no book prices it";
     case "stale_prices":
@@ -89,7 +89,7 @@ function missText(reason: MissReason | null, c: PickCandidate & { priceAgeSec: n
 function whyNoPick(outcome: PickOutcome, threshold: number): string {
   const m = outcome.misses;
   const parts: string[] = [];
-  if (m.one_book + m.no_books > 0) parts.push(`${m.one_book + m.no_books} priced by fewer than ${BOOKS_NEEDED} books`);
+  if (m.one_book + m.no_books > 0) parts.push(`${m.one_book + m.no_books} priced by too few books`);
   if (m.stale_prices + m.price_time_unknown > 0) parts.push(`${m.stale_prices + m.price_time_unknown} with prices too old for their start time`);
   if (m.moved_since > 0) parts.push(`${m.moved_since} with a number newer than the books' prices`);
   if (m.old_line > 0) parts.push(`${m.old_line} where PrizePicks may have changed its number since it was last seen`);
@@ -125,7 +125,7 @@ function MarketNote({ m, threshold }: { m: MarketSummary | null; threshold: numb
   const std = m.trusted - m.adjusted;
   return (
     <p className="text-[13px] leading-relaxed text-[var(--fg-dim)]">
-      Today&apos;s board: of the <span className="num">{m.trusted}</span> lines {BOOKS_NEEDED} or more books price,{" "}
+      Today&apos;s board: of the <span className="num">{m.trusted}</span> lines enough books price,{" "}
       PrizePicks marks <span className="num">{m.adjusted}</span> odds-adjusted (they may pay less than standard)
       {std > 0 && m.bestStandard != null ? (
         <>
@@ -427,7 +427,7 @@ export function PickOfDay({
                 <p className="text-[14px] leading-relaxed text-[var(--fg-muted)]">
                   {active ? "Nothing cleared the bar when this was locked" : "No line clears the bar right now"}, so this is the{" "}
                   <span className="text-[var(--fg)]">lean</span>: the line the desk
-                  counts most likely to hit with {BOOKS_NEEDED} or more books behind it. At{" "}
+                  counts most likely to hit with enough books behind it. At{" "}
                   <span className="num text-[var(--fg)]">{pct(fair)}</span>
                   {count != null ? (
                     <>
@@ -517,8 +517,8 @@ export function PickOfDay({
                     <li>
                       {isLean
                         ? active
-                          ? `The safest line with ${BOOKS_NEEDED} books behind it when it was locked`
-                          : `Highest counted chance of any line with ${BOOKS_NEEDED} books behind it`
+                          ? "The safest line with enough books behind it when it was locked"
+                          : "Highest counted chance of any line with enough books behind it"
                         : active
                           ? "The best line that cleared the bar when it was locked"
                           : "Highest counted chance of any line that clears the bar"}
@@ -605,7 +605,7 @@ export function PickOfDay({
                     <p className="text-[13px] leading-relaxed text-[var(--fg-muted)]">
                       {suggestion.clears
                         ? "Nothing cleared the bar to pair with this when it was locked; this line does now:"
-                        : `No second line clears the bar, so this is the closest: the most likely line with ${BOOKS_NEEDED} books behind it in another game, ${((threshold - (partnerCount ?? partnerFair)) * 100).toFixed(1)} points short. It lowers the pair's chance, so only play it if the payout below is met.`}
+                        : `No second line clears the bar, so this is the closest: the most likely line with enough books behind it in another game, ${((threshold - (partnerCount ?? partnerFair)) * 100).toFixed(1)} points short. It lowers the pair's chance, so only play it if the payout below is met.`}
                     </p>
                   ) : null}
                   <LegLine leg={partnerLeg} counted={partnerCount ?? partnerFair} who={availability.find(partnerLeg)} />
@@ -635,7 +635,7 @@ export function PickOfDay({
               ) : (
                 <p className="text-[13px] leading-relaxed text-[var(--fg-muted)]">
                   {isLean
-                    ? `No second line from another game has ${BOOKS_NEEDED} books behind it right now.`
+                    ? "No second line from another game has enough books behind it right now."
                     : "No second pick clears the bar right now. A weaker partner lowers your chance of profit, so it's fine to skip today or wait for more lines."}
                 </p>
               )}
@@ -658,7 +658,7 @@ export function PickOfDay({
             ) : (
               <p className="text-[var(--fg-muted)]">
                 Nothing clears the bar right now. A pick needs at least <span className="num text-[var(--fg)]">{pct(threshold)}</span>,
-                {BOOKS_NEEDED} or more books behind it, prices recent enough for its start time, and a player expected to play. {whyNoPick(outcome, threshold)}
+                {ENOUGH_BOOKS} behind it, prices recent enough for its start time, and a player expected to play. {whyNoPick(outcome, threshold)}
               </p>
             )}
             <MarketNote m={market} threshold={threshold} />

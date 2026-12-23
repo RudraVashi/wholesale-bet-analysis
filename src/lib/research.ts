@@ -38,6 +38,8 @@ export interface GameLogEntry {
   gameId?: string;
   /** ESPN's id for the player's team that game: teammates share it, so their logs can be told from opponents'. */
   teamId?: string | null;
+  /** Points in the first quarter, on a game whose play-by-play has been read (see lib/first-quarter): null for someone who wasn't on the floor in it. */
+  firstQuarter?: number | null;
 }
 
 export interface PlayerLogs {

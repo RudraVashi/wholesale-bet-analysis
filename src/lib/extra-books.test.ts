@@ -588,6 +588,7 @@ describe("a number newer than the prices", () => {
   const READ = "2026-12-14T17:40:00.000Z";
   const UP = "2026-12-14T17:54:00.000Z";
   const FOUR = ["draftkings", "fanduel", "caesars", "betmgm"];
+  const POINTS = { league: "NBA", stat: "Points" };
   const books = (names: string[], line: number, at = READ) => names.map((b) => price(b, line, 1.91, 1.91, at));
   const listed = (over: Partial<CheatRow> = {}): CheatRow => ({
     section: "board",
@@ -609,30 +610,34 @@ describe("a number newer than the prices", () => {
 
   it("goes by the prices from after it went up, once four sportsbooks have one", () => {
     const [old, fresh] = [books(["pinnacle", ...FOUR], 19.5), books(FOUR, 16.5, "2026-12-14T17:56:00.000Z")];
-    const got = pricesSince([...old, ...fresh], UP, "NBA");
+    const got = pricesSince([...old, ...fresh], UP, POINTS);
     assert.deepEqual([got.prices, got.early], [fresh, false]);
-    const three = pricesSince([...old, ...fresh.slice(1)], UP, "NBA");
+    const three = pricesSince([...old, ...fresh.slice(1)], UP, POINTS);
     assert.deepEqual([three.prices.length, three.early], [8, true]);
     // Tennis has two to go by.
-    assert.equal(pricesSince([...old, ...fresh.slice(2)], UP, "TENNIS").early, false);
+    assert.equal(pricesSince([...old, ...fresh.slice(2)], UP, { league: "TENNIS", stat: "Total Games Won" }).early, false);
+    // So have first-quarter points: FanDuel and BetRivers.
+    const quarter = books(["fanduel", "betrivers"], 5.5, "2026-12-14T17:56:00.000Z");
+    assert.equal(pricesSince([...old, ...quarter], UP, { league: "NBA", stat: "1Q Points" }).early, false);
+    assert.equal(pricesSince([...old, ...quarter.slice(1)], UP, { league: "NBA", stat: "1Q Points" }).early, true);
     // An exchange nobody trades on isn't one of them.
-    assert.equal(pricesSince([...old, ...fresh.slice(1), ...books(["polymarket"], 16.5, UP)], UP, "NBA").early, true);
+    assert.equal(pricesSince([...old, ...fresh.slice(1), ...books(["polymarket"], 16.5, UP)], UP, POINTS).early, true);
   });
 
   it("takes them all when the number isn't any newer, or nobody knows", () => {
     const all = books(FOUR, 19.5);
-    for (const since of [undefined, null, "2026-12-14T12:00:00.000Z", "2026-12-14T17:42:00.000Z"]) assert.deepEqual(pricesSince(all, since, "NBA"), { prices: all, quotes: [], early: false });
-    assert.equal(pricesSince([], UP, "NBA").early, false);
+    for (const since of [undefined, null, "2026-12-14T12:00:00.000Z", "2026-12-14T17:42:00.000Z"]) assert.deepEqual(pricesSince(all, since, POINTS), { prices: all, quotes: [], early: false });
+    assert.equal(pricesSince([], UP, POINTS).early, false);
   });
 
   it("knows a price by when its source last checked it, or by the read where it only says when it changed", () => {
     const checked = (book: string, changedAt: string) => ({ ...price(book, 16.5, 1.91, 1.91, "2026-12-14T17:56:00.000Z"), changedAt });
     // Taken off the board before the news, and still in the answer.
-    assert.equal(pricesSince(FOUR.map((b) => checked(b, "2026-12-14T17:20:00.000Z")), UP, "NBA").early, true);
-    assert.equal(pricesSince(FOUR.map((b) => checked(b, "2026-12-14T17:55:30.000Z")), UP, "NBA").early, false);
+    assert.equal(pricesSince(FOUR.map((b) => checked(b, "2026-12-14T17:20:00.000Z")), UP, POINTS).early, true);
+    assert.equal(pricesSince(FOUR.map((b) => checked(b, "2026-12-14T17:55:30.000Z")), UP, POINTS).early, false);
     // Pinnacle's price is hours old and still stands.
     const three = FOUR.slice(1).map((b) => checked(b, "2026-12-14T17:55:30.000Z"));
-    assert.equal(pricesSince([...three, checked("pinnacle", "2026-12-14T09:00:00.000Z")], UP, "NBA").early, false);
+    assert.equal(pricesSince([...three, checked("pinnacle", "2026-12-14T09:00:00.000Z")], UP, POINTS).early, false);
   });
 
   it("counts half of what old prices say, until there are new ones", () => {

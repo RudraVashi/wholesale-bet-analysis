@@ -1,5 +1,6 @@
 import { mayNotPlay, type GoalieCheck } from "@/lib/availability";
 import type { InjuryNote } from "@/lib/context";
+import { isFirstQuarter } from "@/lib/first-quarter";
 import { dayKey } from "@/lib/format";
 import { normName } from "@/lib/names";
 import { ageShare, isCurrent, seenOnList, stillUp } from "@/lib/pricing/fresh";
@@ -429,8 +430,14 @@ export interface PickOutcome {
  * that looked good (424 games, from Oct 20) hit 51.
  */
 export const BOOKS_NEEDED = 4;
-/** Tennis is priced from two, one of them Pinnacle, whose chances for it moved by less than half a point on average from half a day ahead (838 matches, autumn 2026). */
-export const booksNeeded = (league: string): number => (league.toUpperCase() === "TENNIS" ? 2 : BOOKS_NEEDED);
+/**
+ * Tennis is priced from two, one of them Pinnacle, whose chances for it moved by less than half a point on average from
+ * half a day ahead (838 matches, autumn 2026). So are first-quarter points, from the two they were tested on (see
+ * lib/first-quarter).
+ */
+export const booksNeeded = ({ league, stat }: Pick<PickCandidate, "league" | "stat">): number => (league.toUpperCase() === "TENNIS" || isFirstQuarter(stat) ? 2 : BOOKS_NEEDED);
+/** The rule for the pages: "a pick needs …". */
+export const ENOUGH_BOOKS = `${BOOKS_NEEDED} or more books (2 in tennis and for first-quarter points)`;
 export const PICK_DEFAULTS = { horizonHours: 36 } as const;
 
 /** `age`: how much of its usable time the price has used up (see ageShare in pricing/fresh). */
@@ -487,7 +494,7 @@ export function numberHolds(c: PickCandidate, now: number): boolean {
 
 /** The first check a line fails, or null when it passes them all. */
 export function missReason(c: PickCandidate, opts: Omit<PickOptions, "pairMultiplier">): MissReason | null {
-  if (c.books.length < (opts.minBooks ?? booksNeeded(c.league))) return c.books.length === 0 ? "no_books" : "one_book";
+  if (c.books.length < (opts.minBooks ?? booksNeeded(c))) return c.books.length === 0 ? "no_books" : "one_book";
   if (!Number.isFinite(Date.parse(c.pricesAsOf ?? ""))) return "price_time_unknown";
   const fresh = { now: opts.now, startsAt: c.startsAt };
   if (!isCurrent(c.pricesAsOf, fresh)) return "stale_prices";
@@ -824,7 +831,7 @@ export function findPartner(
 }
 
 export interface MarketSummary {
-  /** Lines four or more books price with recent prices, starting in the window. */
+  /** Lines enough books price, with recent prices, starting in the window. */
   trusted: number;
   /** Of those, how many PrizePicks marks odds-adjusted. */
   adjusted: number;

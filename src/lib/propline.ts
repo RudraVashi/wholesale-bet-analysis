@@ -1,5 +1,6 @@
 import type { AppId, AppLine } from "@/lib/apps";
 import { mainPrice, playerKey, type ExtraPrice, type ExtraProp } from "@/lib/extra-books";
+import { FIRST_QUARTER_POINTS } from "@/lib/first-quarter";
 import { hourOf } from "@/lib/format";
 import type { BoardOffer, BoardPromo, BoardRead } from "@/lib/full-board";
 import { americanToDecimal } from "@/lib/pricing/odds";
@@ -112,6 +113,18 @@ const STATS: Record<Sport, Record<string, string>> = {
   },
 };
 
+/**
+ * Who counts for first-quarter points: PrizePicks for the number, and the two sportsbooks that set their own prices.
+ * Hard Rock has them too, half as far from FanDuel's as BetRivers' are, so it would be the same opinion twice. Hardly
+ * anyone prices the rest of PrizePicks' quarters and halves both ways (see lib/tested).
+ */
+const QUARTER_BOOKS: ReadonlySet<string> = new Set(["fanduel", "betrivers", PRIZEPICKS]);
+/** PrizePicks' name for the stat a market is on. Null for one the desk doesn't use. */
+const statOf = (league: string, names: Record<string, string>, book: string, m: Pick<PlMarket, "key" | "period">): string | null => {
+  if (!m.period) return names[m.key ?? ""] ?? null;
+  return league === "NBA" && m.period === "q1" && m.key === "player_points" && QUARTER_BOOKS.has(book) ? FIRST_QUARTER_POINTS : null;
+};
+
 const codes = (s: string) => new Map(s.split("|").map((x) => [x.slice(0, x.lastIndexOf(" ")), x.slice(x.lastIndexOf(" ") + 1)]));
 /** PrizePicks' short code for each team, by its full name. College teams have no shared codes: those come from the free list. */
 const TEAMS: Record<string, Map<string, string>> = {
@@ -138,6 +151,9 @@ export function propLineQuery(l: PropLineLeague): string {
     includeBookIds: "true",
     includeRestricted: "true",
     max_age: String(MAX_AGE_S),
+    // Whole games are all it sends unless asked, and there's no asking for those and one quarter: only for everything.
+    // In the NBA that makes the answer a tenth bigger, and it's still one request.
+    ...(l.league === "NBA" ? { period: "all" } : {}),
   });
   return `/sports/${l.key}/odds?${q}`;
 }
@@ -302,8 +318,8 @@ export function propLineGame(raw: unknown, { league, sport }: Pick<PropLineLeagu
     const app = APPS.has(b.key ?? "") ? (b.key as AppId) : null;
     if (!book && !app && b.key !== PRIZEPICKS) continue;
     for (const m of b.markets ?? []) {
-      const stat = names[m.key ?? ""];
-      if (!stat || m.period || m.suspended_at) continue;
+      const stat = statOf(league, names, b.key!, m);
+      if (!stat || m.suspended_at) continue;
       for (const p of pairsIn(m, stat)) {
         const either = p.over ?? p.under!;
         if (book) {

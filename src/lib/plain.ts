@@ -1,5 +1,6 @@
 import { mayNotPlay, sitSentence, surelyOut } from "@/lib/availability";
 import { bestEntries, fillLegs, type BuildReport, type BuiltEntry } from "@/lib/entry-builder";
+import { FIRST_QUARTER_BOARD, isFirstQuarter } from "@/lib/first-quarter";
 import { atTime, dayKey, money, monthDay, startTime, timeOfDay } from "@/lib/format";
 import type { GameMarket, LegPick } from "@/lib/gamelines";
 import type { LedgerSummary } from "@/lib/ledger";
@@ -35,6 +36,7 @@ import type { PayoutEntry, PayoutTable, Side } from "@/lib/types";
 // Picks in words
 
 const STAT_WORDS: Record<string, string> = {
+  "1qpoints": "first-quarter points",
   "3ptmade": "3-pointers made",
   "3ptattempted": "3-pointers attempted",
   fgmade: "field goals made",
@@ -114,13 +116,16 @@ export const pressWord = (side: Side) => (side === "over" ? "More" : "Less");
 /** "Less than 11.5 points". */
 export const plainPick = (p: PickLike) => `${pressWord(p.side)} than ${p.line} ${plainStat(p.stat)}`;
 
+type Placed = Pick<PickCandidate, "team" | "opponent" | "game" | "league" | "startsAt" | "stat">;
+
+/** First-quarter points aren't with the player's other lines in the app. */
+const underWords = ({ stat }: Pick<Placed, "stat">): string => (isFirstQuarter(stat) ? `, under ${FIRST_QUARTER_BOARD}` : "");
+
 /** Where to find a player in the app: "OKC, 7:00 PM". */
-export const whereWords = (p: Pick<PickCandidate, "team" | "opponent" | "game" | "league" | "startsAt">, now: number) =>
-  `${p.team ?? teamsIn(p)?.join(" vs ") ?? sportName(p.league)}, ${atTime(p.startsAt, now)}`;
+export const whereWords = (p: Placed, now: number) => `${p.team ?? teamsIn(p)?.join(" vs ") ?? sportName(p.league)}, ${atTime(p.startsAt, now)}${underWords(p)}`;
 
 /** Whose game it is and when: "PHX vs DET, Wed 6:00 PM". */
-export const gameWords = (p: Pick<PickCandidate, "team" | "opponent" | "game" | "league" | "startsAt">) =>
-  `${teamsIn(p)?.join(" vs ") ?? sportName(p.league)}, ${startTime(p.startsAt)}`;
+export const gameWords = (p: Placed) => `${teamsIn(p)?.join(" vs ") ?? sportName(p.league)}, ${startTime(p.startsAt)}${underWords(p)}`;
 
 /** Stats that don't only come in whole numbers, or can go below zero. */
 const UNEVEN = /fantasy|plusminus|timeonice|minutes/;
@@ -271,7 +276,9 @@ export function whyVerdict({ c, verdict, reason }: Judged, bars: Bars): string {
     case "started":
       return "The game has started, so it can't be played now.";
     case "unsure":
-      return reason === "moved_since" ? newNumberWords(c) : reason ? UNSURE[reason] : "There isn't enough to judge it on.";
+      if (reason === "moved_since") return newNumberWords(c);
+      if (reason === "one_book" && isFirstQuarter(c.stat)) return FIRST_QUARTER_WAITS;
+      return reason ? UNSURE[reason] : "There isn't enough to judge it on.";
   }
 }
 
@@ -409,6 +416,9 @@ const UNSURE: Record<Exclude<MissReason, "moved_since">, string> = {
   may_not_play: "The player may not play.",
   below_threshold: "It doesn't hit often enough.",
 };
+
+/** On the 125 games kept for the test BetRivers had its prices up 7 to 11 hours ahead, and FanDuel the night before. */
+const FIRST_QUARTER_WAITS = "It takes FanDuel's price and BetRivers' to judge first-quarter points, and only one of them has it now. BetRivers usually puts its up 7 to 11 hours before the game.";
 
 /** Why a pick that looks good has to wait: its number is newer than the prices. */
 const newNumberWords = (c: PickCandidate): string =>

@@ -152,9 +152,9 @@ export function ownOver(l: Pick<AppLine, "app" | "over" | "under">): number {
  * they think it is, so a price is held against that. Null with too few sportsbooks behind it.
  */
 export function appChance(l: AppLine, index: ExtraIndex, opts: PriceOptions = {}): { over: number; books: number; pricesAsOf: string } | null {
-  const { prices, early } = pricesSince(findPrices(index, l), l.since, l.league);
+  const { prices, early } = pricesSince(findPrices(index, l), l.since, l);
   const est = extraFair(prices, l.line, { ...opts, spread: spreadFor(l.league, l.stat, opts.spreads) });
-  if (!est || est.books.length < booksNeeded(l.league)) return null;
+  if (!est || est.books.length < booksNeeded(l)) return null;
   const pricesAsOf = prices.filter((p) => est.books.includes(p.book)).map((p) => p.fetchedAt).sort()[0]!;
   const own = logit(ownOver(l));
   const lean = logit(countedOver(invLogit(logit(est.over) - own), est.se));

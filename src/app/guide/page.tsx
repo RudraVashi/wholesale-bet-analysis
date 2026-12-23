@@ -24,6 +24,11 @@ function Say({ simple, analysis }: { simple: React.ReactNode; analysis: React.Re
 }
 
 const B = ({ children }: { children: React.ReactNode }) => <span className="font-bold text-[var(--fg)]">{children}</span>;
+const OutLink = ({ href, children }: { href: string; children: React.ReactNode }) => (
+  <a className="link" href={href} target="_blank" rel="noreferrer">
+    {children}
+  </a>
+);
 const To = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <Link className="link" href={href}>
     {children}
@@ -190,6 +195,23 @@ export default function GuidePage() {
         <p>So most nights the answer is &quot;skip&quot;. Leaving those alone is what saves you money.</p>
       </Part>
 
+      <Part title="Which PrizePicks boards it checks" id="boards">
+        <p>
+          All day it goes through the <B>NBA</B>, <B>NHL</B>, <B>NFL</B> and <B>college football</B> boards, normal and lowered numbers, and first-quarter points on
+          the <B>NBA1Q</B> board. While there&apos;s a tour on it does tennis too. Whatever is best on any of them comes first.
+        </p>
+        <p>
+          The other boards can&apos;t be judged, because there&apos;s nothing to judge them by. Sportsbooks sell only one side of most soccer picks. For the other quarters
+          and halves one of them has both sides, or none. Few college basketball players have a price, and no esports player has. A pick there may be good, but the desk
+          would be guessing.
+        </p>
+        <p>
+          First-quarter points are newer and rest on two sportsbooks, FanDuel and BetRivers, where other picks take four. In a test on 122 games the ones they made
+          look good hit 55 in 100, just what a 3-pick needs to break even: promising, not proven. PrizePicks&apos; <OutLink href="https://www.prizepicks.com/reboots">injury protection</OutLink> doesn&apos;t cover them: if the player
+          leaves hurt after two minutes, the pick still counts.
+        </p>
+      </Part>
+
       <Part title="What the answers mean" className="only-simple">
         <ul className="space-y-3">
           {(Object.keys(VERDICT_MEANS) as (keyof typeof VERDICT_MEANS)[]).map((v) => (
@@ -336,11 +358,11 @@ export default function GuidePage() {
         </p>
         <p>
           Early prices are rougher, so hours before a game a lean from one book counts for about a third less, and one that several share for a few percent less.
-          A pick takes <B>four books</B> to be called good (two in tennis): in 424 NBA games, the good-looking lines only one or two books priced hit 51 in 100.
+          A pick takes <B>four books</B> to be called good (two in tennis and for first-quarter points): in 424 NBA games, the good-looking lines only one or two books priced hit 51 in 100.
           And an entry has to clear break-even by a point for each pick, since that&apos;s how far off the chances can be.
         </p>
         <p>
-          Only prices from <B>after PrizePicks put its number up</B> say how good it is. Until four books have one, the older prices count for half and the line
+          Only prices from <B>after PrizePicks put its number up</B> say how good it is. Until that many books have one, the older prices count for half and the line
           can&apos;t be a good pick: in the same games, lines that looked good by prices from before a change hit 51 in 100, and 54 where the number hadn&apos;t
           changed. With PropLine both come in one read, minutes apart at most. Without it the desk reads that one game again, for one SportsGameOdds unit, up to 30
           times a day.

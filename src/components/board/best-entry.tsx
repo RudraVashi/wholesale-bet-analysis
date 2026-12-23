@@ -19,7 +19,7 @@ import type { SlipLeg } from "@/lib/client/desk";
 import { bentNote, bestEntries, buildEntry, byValue, tookAdjusted, type BuiltEntry } from "@/lib/entry-builder";
 import { pct, signedPct, startTime, timeOfDay, unbroken } from "@/lib/format";
 import { correlatedHitDistribution } from "@/lib/mvn";
-import { BOOKS_NEEDED, countedOf, matchup, usableCandidates, type PickCandidate } from "@/lib/pick";
+import { countedOf, ENOUGH_BOOKS, matchup, usableCandidates, type PickCandidate } from "@/lib/pick";
 import { entryKey, entryLabel, evaluateEntry, type EntryEval } from "@/lib/pricing/pickem";
 import type { PayoutTable } from "@/lib/types";
 import { bookLabel } from "@/lib/types";
@@ -180,7 +180,7 @@ export function BestEntry({
             </p>
           ) : null}
           {built.legs.length === 0 ? (
-            <p className="text-[14px] text-[var(--fg-muted)]">No lines with {BOOKS_NEEDED} books behind them are starting in the next 36 hours.</p>
+            <p className="text-[14px] text-[var(--fg-muted)]">No lines with enough books behind them are starting in the next 36 hours.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="desk-table">
@@ -256,7 +256,7 @@ export function BestEntry({
           <Fold label="How these are chosen">
             <p className="max-w-[72ch] text-[13px] leading-relaxed text-[var(--fg-muted)]">
               A {entryLabel(entry)} needs {n} picks, so this takes the best {n} from every line the desk can price, in every sport: saved boards and the free
-              cheat sheet, with {BOOKS_NEEDED} or more books behind each, prices recent enough for its start time, and a number PrizePicks probably still has. They&apos;re
+              cheat sheet, with {ENOUGH_BOOKS} behind each, prices recent enough for its start time, and a number PrizePicks probably still has. They&apos;re
               ranked and judged by their counted chance. A line only the cheat sheet prices keeps about a quarter of its lean, because the sheet&apos;s chances have run high. The tile above
               counts single picks on your {boardLeague} board alone: <span className="num text-[var(--fg)]">{boardClearing}</span> beat the{" "}
               <span className="num text-[var(--fg)]">{pct(entry.breakEven, 2)}</span> each pick needs.
@@ -334,7 +334,7 @@ export function BestEntry({
           ) : (
             <p className="text-[13px] text-[var(--fg-muted)]">
               Only {built.legs.length} usable pick{built.legs.length === 1 ? "" : "s"} right now, not enough for a {entryLabel(entry)}: every other line has
-              started, has old prices or a number that has probably changed, has fewer than {BOOKS_NEEDED} books behind it, or is on a player who may not play.
+              started, has old prices or a number that has probably changed, has too few books behind it, or is on a player who may not play.
             </p>
           )}
 

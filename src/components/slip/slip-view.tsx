@@ -26,7 +26,7 @@ import { oneTeam, type BuildReport } from "@/lib/entry-builder";
 import { money, pct, pts, signedPct, startTime } from "@/lib/format";
 import { entryKey, entryLabel, findEntry, powerCheck } from "@/lib/pricing/pickem";
 import { cn } from "@/lib/utils";
-import { BOOKS_NEEDED } from "@/lib/pick";
+import { ENOUGH_BOOKS } from "@/lib/pick";
 
 /**
  * Odds-adjusted lines change what PrizePicks pays and the payouts aren't
@@ -110,12 +110,12 @@ function buildWords(r: BuildReport): string {
   if (r.kind === "nothing") {
     return r.noLines
       ? "Nothing priced yet: load a board or wait for the free cheat sheet."
-      : `${r.found ? "Only 1 line" : "No lines"} in ${where} can be used right now: a pick needs ${BOOKS_NEEDED} or more books behind it, recent prices, a game that hasn't started and a player who's expected to play.${r.league ? " Try All sports." : ""}`;
+      : `${r.found ? "Only 1 line" : "No lines"} in ${where} can be used right now: a pick needs ${ENOUGH_BOOKS} behind it, recent prices, a game that hasn't started and a player who's expected to play.${r.league ? " Try All sports." : ""}`;
   }
   const n = r.legs.length;
   return [
     n < r.asked
-      ? `Built ${n} picks, not ${r.asked}: that's every player left in ${where} who's expected to play, with ${BOOKS_NEEDED} or more books, recent prices and a game still to start.`
+      ? `Built ${n} picks, not ${r.asked}: that's every player left in ${where} who's expected to play, with enough books, recent prices and a game still to start.`
       : `Built ${n} picks from ${where}.`,
     r.leftOut,
     r.bent,

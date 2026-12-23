@@ -1,4 +1,5 @@
 import "server-only";
+import { firstQuarterPoints } from "@/lib/first-quarter";
 import { lastName, normName, whoIs } from "@/lib/names";
 import { hasRecent, LAST_GAMES, recentKey, recentOf, type Recent, type RecentAsk } from "@/lib/recent";
 import { canonTeam, normalizeGamelog, researchLeague, type EspnGamelog, type GameLogEntry, type PlayerLogs, type ResearchLeague } from "@/lib/research";
@@ -128,6 +129,14 @@ export async function playerLogs(league: ResearchLeague, name: string, team: str
     seasons: [...new Set(logs.map((l) => l.season))],
   };
 }
+
+/** What each player scored in a finished NBA game's first quarter, by ESPN's player id (see lib/first-quarter). Asked for again later when its play-by-play can't say. */
+export const firstQuarterOf = (gameId: string): Promise<Record<string, number> | null> =>
+  cached(
+    `espn-quarter-NBA-${gameId}`,
+    (v) => (v ? PAST_TTL : REFETCH_GAP),
+    async () => firstQuarterPoints(await getJson(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${encodeURIComponent(gameId)}`)),
+  );
 
 /** Runs `work` for each item, a few at a time. */
 async function eachOf<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
