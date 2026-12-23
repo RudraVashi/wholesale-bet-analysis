@@ -150,7 +150,7 @@ function GroupsCard({ r }: { r: TrackReport }) {
   return (
     <div className="rounded-xl bg-[var(--panel)]">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--grid)] px-4 py-3">
-        <h2 className="text-[16px] font-semibold">Where the desk is right, and where it isn&apos;t</h2>
+        <h2 className="card-title">Where the desk is right, and where it isn&apos;t</h2>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Split the graded lines by">
           {slices.map(([l]) => (
             <button key={l} onClick={() => setAt(l)} aria-pressed={l === label} className={chip(l === label, "panel")}>
@@ -308,7 +308,7 @@ function CloseCard({ rows }: { rows: CloseRow[] }) {
   return (
     <div className="rounded-xl bg-[var(--panel)]">
       <div className="border-b border-[var(--grid)] px-4 py-3">
-        <h2 className="text-[16px] font-semibold">Did the books end up agreeing?</h2>
+        <h2 className="card-title">Did the books end up agreeing?</h2>
         <p className="mt-0.5 max-w-[80ch] text-[13px] leading-relaxed text-[var(--fg-muted)]">
           The books&apos; last price before a game is the best estimate there is, so it judges the desk long before there are enough results. Closing
           near the desk&apos;s chance means the price was right. Closing well below it means the edge was never there, or was gone by game time.
@@ -615,7 +615,7 @@ export function TrackView() {
   const checks =
     data?.learned || r?.books || r?.history ? (
       <div className="overflow-hidden rounded-xl bg-[var(--panel)]">
-        <h2 className="border-b border-[var(--grid)] px-4 py-3 text-[16px] font-semibold">Checks the desk runs on itself</h2>
+        <h2 className="border-b border-[var(--grid)] px-4 py-3 card-title">Checks the desk runs on itself</h2>
         {data?.learned ? <LearnedCard l={data.learned} /> : null}
         {r?.books ? <BooksCard b={r.books} /> : null}
         {r?.history ? <HistoryCard h={r.history} /> : null}
@@ -719,7 +719,7 @@ export function TrackView() {
 
               <div className="rounded-xl bg-[var(--panel)]">
                 <div className="border-b border-[var(--grid)] px-4 py-3">
-                  <h2 className="text-[16px] font-semibold">Said against what happened</h2>
+                  <h2 className="card-title">Said against what happened</h2>
                   <p className="mt-0.5 max-w-[90ch] text-[13px] leading-relaxed text-[var(--fg-muted)]">
                     Each dot is a band of lines by the counted chance of the side the desk favoured. On the diagonal, they hit as often as it said; above
                     the break-even line, often enough to profit at the standard 2-pick payout. Bars show the 95% range: with few lines they&apos;re wide.
@@ -743,7 +743,7 @@ export function TrackView() {
               {checks}
 
               <div className="rounded-xl bg-[var(--panel)]">
-                <h2 className="border-b border-[var(--grid)] px-4 py-3 text-[16px] font-semibold">Latest graded lines</h2>
+                <h2 className="border-b border-[var(--grid)] px-4 py-3 card-title">Latest graded lines</h2>
                 <RecentTable lines={data.recent} />
               </div>
             </>

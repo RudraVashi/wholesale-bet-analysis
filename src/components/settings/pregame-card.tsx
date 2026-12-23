@@ -46,7 +46,7 @@ export function PregameCard() {
   const r = s?.record;
   return (
     <Card id="evening" className="scroll-mt-20">
-      <CardHeader className="flex items-center justify-between text-[16px] font-semibold">
+      <CardHeader className="flex items-center justify-between card-title">
         <span>The check before games</span>
         <StatusPill {...pill(s)} />
       </CardHeader>

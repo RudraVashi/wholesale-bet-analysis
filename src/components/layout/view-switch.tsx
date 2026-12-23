@@ -10,10 +10,10 @@ const VIEWS: { id: View; label: string; title: string }[] = [
 ];
 
 /** Simple or Analysis, on every page. The lit half is styled off <html data-view>, so it's right before React loads. */
-export function ViewSwitch({ className }: { className?: string }) {
+export function ViewSwitch({ className, onChange }: { className?: string; onChange?: () => void }) {
   const { view, setView } = useView();
   return (
-    <div role="group" aria-label="View" className={cn("flex shrink-0 rounded-lg bg-[var(--panel-2)] p-[3px]", className)}>
+    <div role="group" aria-label="View" className={cn("flex shrink-0 gap-1 rounded-lg bg-[var(--panel-2)] p-1", className)}>
       {VIEWS.map((v) => (
         <button
           key={v.id}
@@ -21,8 +21,11 @@ export function ViewSwitch({ className }: { className?: string }) {
           data-view-tab={v.id}
           aria-pressed={view === v.id}
           title={v.title}
-          onClick={() => setView(v.id)}
-          className="h-8 rounded-md px-2.5 text-[13px] font-medium text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)] sm:px-3"
+          onClick={() => {
+            setView(v.id);
+            onChange?.();
+          }}
+          className="h-9 flex-1 rounded-[9px] px-3.5 text-[14px] font-semibold text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
         >
           {v.label}
         </button>

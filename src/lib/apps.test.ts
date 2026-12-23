@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { appChance, appEntry, appNeeds, appsNow, appsRecord, appsTitle, checkedWords, entryWords, joinApps, judgeApps, NORMAL_UNDERDOG, ownOver, type AppLine, type AppPick } from "@/lib/apps";
+import { appChance, appEntry, appNeeds, appsNow, appsRecord, appsTitle, checkedWords, entryWords, joinApps, judgeApps, NORMAL_UNDERDOG, ownOver, venueName, type AppLine, type AppPick } from "@/lib/apps";
 import { indexFeeds, type ExtraFeed, type ExtraPrice } from "@/lib/extra-books";
 import { canonStatKey } from "@/lib/research";
 
@@ -127,6 +127,13 @@ describe("a 2-pick at another app", () => {
       "Both hit about 32 times in 100, so it loses more often than it wins. At about 3.5×, every $10 gets back about $11.37 on average.",
       "Skip it if the app shows another number or pays less than 3.2×.",
     ]);
+  });
+});
+
+describe("where an entry was played", () => {
+  it("is said by name, and left out when it isn't an app or a sportsbook", () => {
+    assert.deepEqual(["prizepicks", "underdog", "sleeper", "fanduel"].map(venueName), ["PrizePicks", "Underdog", "Sleeper", "FanDuel"]);
+    assert.deepEqual(["other", "game-lines"].map(venueName), [null, null]);
   });
 });
 

@@ -105,7 +105,7 @@ export function ExtraBooksCard({ now }: { now: number }) {
 
   return (
     <Card>
-      <CardHeader className="flex items-center justify-between text-[16px] font-semibold">
+      <CardHeader className="flex items-center justify-between card-title">
         <span>Data: extra books</span>
         <StatusPill
           state={!health ? "unknown" : configured.length === 0 || failed ? "warn" : age == null ? "unknown" : age <= 30 * 60 ? "fresh" : age <= 3 * 3600 ? "aging" : "stale"}

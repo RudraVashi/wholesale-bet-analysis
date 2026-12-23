@@ -141,7 +141,7 @@ function PlayerDetail({ e, chances, now, onBack, discount }: { e: PlayerEntry; c
 
       {e.props.length ? (
         <Card>
-          <CardHeader className="text-[16px] font-semibold">PrizePicks lines, priced by the books</CardHeader>
+          <CardHeader className="card-title">PrizePicks lines, priced by the books</CardHeader>
           <div className="overflow-x-auto">
             <table className="desk-table">
               <thead>
@@ -234,7 +234,7 @@ function PlayerDetail({ e, chances, now, onBack, discount }: { e: PlayerEntry; c
 
       {e.alts.length ? (
         <Card>
-          <CardHeader className="flex flex-wrap items-center justify-between gap-2 text-[16px] font-semibold">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2 card-title">
             <span>Goblins and demons</span>
             <Link className="link text-[13px] font-normal" href="/alts">
               Full research on Goblins &amp; demons
@@ -272,7 +272,7 @@ function PlayerDetail({ e, chances, now, onBack, discount }: { e: PlayerEntry; c
 
       {e.esports.length ? (
         <Card>
-          <CardHeader className="flex flex-wrap items-center justify-between gap-2 text-[16px] font-semibold">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2 card-title">
             <span>Esports lines</span>
             <Link className="link text-[13px] font-normal" href="/esports">
               Open the esports tracker
@@ -424,7 +424,7 @@ export function PlayersView() {
       ) : (
         <Card>
           <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[16px] font-semibold">Most lines up right now</span>
+            <span className="card-title">Most lines up right now</span>
             <span className="text-[12px] text-[var(--fg-dim)]">
               {index.length.toLocaleString()} players{leagues.length ? ` · ${leagues.join(", ")}` : ""}
             </span>

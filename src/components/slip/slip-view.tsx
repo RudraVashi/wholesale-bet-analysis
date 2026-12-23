@@ -56,7 +56,7 @@ function PayoutCheck({
   const n = probs.length;
   return (
     <Card>
-      <CardHeader className="text-[16px] font-semibold">Payout check · {n}-pick Power</CardHeader>
+      <CardHeader className="card-title">Payout check · {n}-pick Power</CardHeader>
       <CardBody className="space-y-2 text-[13px] text-[var(--fg-muted)]">
         <p>
           {adjustedLegs > 0
@@ -250,14 +250,14 @@ export function SlipView() {
       </div>
 
       {flash ? (
-        <div role="status" className="rounded-lg bg-[var(--accent)]/20 px-3 py-2 text-[13px]">
+        <div role="status" className="rounded-lg bg-[var(--tint)] px-3 py-2 text-[13px]">
           {flash}
         </div>
       ) : null}
 
       <Card>
         <CardHeader className="flex items-center justify-between">
-          <span className="text-[16px] font-semibold">
+          <span className="card-title">
             Picks {slip.legs.length}/{MAX_LEGS}
           </span>
           <span className="text-[13px] text-[var(--fg-dim)]">Edge is against {selected ? `a ${entryLabel(selected.entry)}` : "the chosen entry"}</span>
@@ -475,7 +475,7 @@ export function SlipView() {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <CardHeader className="text-[16px] font-semibold">Entry types for {probs.length} picks</CardHeader>
+              <CardHeader className="card-title">Entry types for {probs.length} picks</CardHeader>
               <div className="overflow-x-auto">
               <table className="desk-table">
                 <thead>
@@ -533,7 +533,7 @@ export function SlipView() {
 
             {selected ? (
               <Card>
-                <CardHeader className="text-[16px] font-semibold">Outcomes · {entryLabel(selected.entry)}</CardHeader>
+                <CardHeader className="card-title">Outcomes · {entryLabel(selected.entry)}</CardHeader>
                 <div className="overflow-x-auto"><table className="desk-table">
                   <thead>
                     <tr>

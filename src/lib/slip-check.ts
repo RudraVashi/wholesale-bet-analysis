@@ -158,6 +158,8 @@ const MOVES: ReadonlySet<FindingKind> = new Set<FindingKind>(["moved", "gone", "
 export interface Finding {
   kind: FindingKind;
   level: CheckLevel;
+  /** A few words to go next to the pick. Null when it's about the whole sport. */
+  short: string | null;
   text: string;
   /** ESPN's own note. */
   detail?: string;
@@ -187,10 +189,10 @@ export const hasStarted = (l: { startsAt: string | null }, now: number) => ms(l.
 export function checkLeg(leg: CheckLeg, line: LineNow, who: Availability, opts: { now: number; stage: Stage }): LegCheck {
   const { now, stage } = opts;
   const findings: Finding[] = [];
-  const add: Add = (kind, level, text, detail) => findings.push({ kind, level, text, ...(detail ? { detail } : {}) });
+  const add: Add = (kind, level, short, text, detail) => findings.push({ kind, level, short, text, ...(detail ? { detail } : {}) });
 
   if (hasStarted(leg, now)) {
-    if (stage !== "logged") add("started", "look", `Its game started at ${timeOfDay(leg.startsAt)}, so PrizePicks won't take it now. If this entry is already in, ignore this.`);
+    if (stage !== "logged") add("started", "look", "Its game has started", `Its game started at ${timeOfDay(leg.startsAt)}, so PrizePicks won't take it now. If this entry is already in, ignore this.`);
   } else {
     whoPlays(leg, who, now, add);
     if (stage === "before") numberAndPrice(leg, line, now, add);
@@ -199,7 +201,7 @@ export function checkLeg(leg: CheckLeg, line: LineNow, who: Availability, opts: 
   return { leg, findings, level: findings[0]?.level ?? null };
 }
 
-type Add = (kind: FindingKind, level: CheckLevel, text: string, detail?: string | null) => void;
+type Add = (kind: FindingKind, level: CheckLevel, short: string | null, text: string, detail?: string | null) => void;
 
 function whoPlays(leg: CheckLeg, who: Availability, now: number, add: Add) {
   const i = who.injury;
@@ -210,6 +212,7 @@ function whoPlays(leg: CheckLeg, who: Availability, now: number, add: Add) {
     add(
       "sits",
       means === "out" ? "stop" : "look",
+      `Listed ${injuryLabel(i)}`,
       // Noon UTC: the same calendar day everywhere in the US.
       `Listed ${injuryLabel(i)}${i.updated ? ` as of ${stamp(i.updated)}` : ""}.${back ? ` Due back by ${dayLabel(`${back}T12:00:00Z`)}.` : ""}`,
       i.note,
@@ -220,63 +223,73 @@ function whoPlays(leg: CheckLeg, who: Availability, now: number, add: Add) {
     add(
       "sits",
       g.confirmed ? "stop" : "look",
+      g.confirmed ? `${g.starter} is in goal instead` : `${g.starter} may be in goal instead`,
       g.confirmed ? `${g.starter} is confirmed in goal for ${leg.team}, so this player shouldn't play.` : `ESPN expects ${g.starter} in goal for ${leg.team} instead.`,
     );
   } else if (who.asOf && isGoalieStat(leg.league, leg.stat) && !g?.confirmed) {
-    add("unconfirmed", "unknown", g ? "Expected to start in goal, but not confirmed yet." : `ESPN doesn't say yet who starts in goal for ${leg.team ?? "this team"}.`);
+    add("unconfirmed", "unknown", "Not confirmed in goal yet", g ? "Expected to start in goal, but not confirmed yet." : `ESPN doesn't say yet who starts in goal for ${leg.team ?? "this team"}.`);
   }
-  if (!who.asOf) add("no_report", "unknown", `No injury report the desk can read for ${leg.league}.`);
-  else if (oldReport(who.asOf, now)) add("old_report", "unknown", `The ${leg.league} injury report is from ${ago(ageSeconds(who.asOf, now))}: ESPN can't be reached for a newer one.`);
+  if (!who.asOf) add("no_report", "unknown", null, `No injury report the desk can read for ${leg.league}.`);
+  else if (oldReport(who.asOf, now)) add("old_report", "unknown", null, `The ${leg.league} injury report is from ${ago(ageSeconds(who.asOf, now))}: ESPN can't be reached for a newer one.`);
 }
 
 function numberAndPrice(leg: CheckLeg, line: LineNow, now: number, add: Add) {
   const { price, moved, listed, only } = line;
   if (only) {
-    add("gone", "look", `The desk only sees ${sideWord(only)} offered on this line now, not ${sideWord(leg.side)}: check the app still takes it.`);
+    add("gone", "look", `PrizePicks only shows ${sideWord(only)} on it now`, `The desk only sees ${sideWord(only)} offered on this line now, not ${sideWord(leg.side)}: check the app still takes it.`);
     return;
   }
   if (moved) {
     const seen = moved.seen ? ` (seen ${timeOfDay(moved.seen)})` : "";
     // Last seen before the pick went in: the number may have come back since.
     if (ms(moved.seen) < ms(leg.addedAt)) {
-      add("moved", "look", `The desk can't see ${leg.line} any more, and earlier PrizePicks had ${moved.line}${seen}. Check the number in the app.`);
+      add("moved", "look", `PrizePicks had ${moved.line} earlier`, `The desk can't see ${leg.line} any more, and earlier PrizePicks had ${moved.line}${seen}. Check the number in the app.`);
       return;
     }
     const easier = leg.side === "over" ? moved.line < leg.line : moved.line > leg.line;
     const chance = moved.pick ? ` The sportsbooks give ${sideWord(leg.side)} ${moved.line} a ${pct(moved.pick.fair)} chance.` : "";
-    add("moved", "stop", `PrizePicks has ${moved.line} now, not ${leg.line}${seen}: ${easier ? "easier" : "harder"} for a ${sideWord(leg.side)}.${chance}`);
+    add("moved", "stop", `PrizePicks has ${moved.line} now`, `PrizePicks has ${moved.line} now, not ${leg.line}${seen}: ${easier ? "easier" : "harder"} for a ${sideWord(leg.side)}.${chance}`);
     return;
   }
   if (!price && !listed) {
-    add("gone", "look", "The desk can't see this line any more. PrizePicks may have pulled it, or it only dropped off the free sheet: check the app still has it.");
+    add("gone", "look", "The desk can't see it any more", "The desk can't see this line any more. PrizePicks may have pulled it, or it only dropped off the free sheet: check the app still has it.");
     return;
   }
   if (!price) {
-    add("unpriced", "unknown", "No book has a recent price on this number, so its chance is the one from when you added it.");
+    add("unpriced", "unknown", "No price now, so that's from when you took it", "No book has a recent price on this number, so its chance is the one from when you added it.");
     return;
   }
   if (leg.fairAtAdd - price.fair >= FELL_BY) {
     const was = `${pct(leg.fairAtAdd)} when you added it`;
-    add("fell", "look", price.fair < 0.5 ? `The sportsbooks now lean the other way: a ${pct(price.fair)} chance, from ${was}.` : `Its chance is down to ${pct(price.fair)}, from ${was}.`);
+    add("fell", "look", `It was ${Math.round(leg.fairAtAdd * 100)} when you took it`, price.fair < 0.5 ? `The sportsbooks now lean the other way: a ${pct(price.fair)} chance, from ${was}.` : `Its chance is down to ${pct(price.fair)}, from ${was}.`);
   }
   const at = { now, startsAt: leg.startsAt };
-  if (!isCurrent(price.asOf, at)) add("old_prices", "unknown", `Its prices are from ${ago(ageSeconds(price.asOf, now))}, too old this close to the start.`);
+  if (!isCurrent(price.asOf, at)) add("old_prices", "unknown", `Its prices are from ${ago(ageSeconds(price.asOf, now))}`, `Its prices are from ${ago(ageSeconds(price.asOf, now))}, too old this close to the start.`);
   if (price.pick && goodOnOldPrices(price.pick)) {
     const at = price.pick.since ? ` at ${timeOfDay(price.pick.since)}` : "";
-    add("new_number", "look", `This number was new${at}, after the sportsbooks' prices were read. Most that look good on older prices don't on new ones, so wait for those.`);
+    add("new_number", "look", "A new number, so wait for newer prices", `This number was new${at}, after the sportsbooks' prices were read. Most that look good on older prices don't on new ones, so wait for those.`);
   }
   if (price.pick && turnedGood(price.pick)) {
     const seen = price.seen ? ` (at ${timeOfDay(price.seen)})` : "";
-    add("old_line", "look", `The sportsbooks' prices moved after the desk last saw PrizePicks with ${leg.line}${seen}, so it has probably changed. Keep this pick only if the app still shows ${leg.line}.`);
+    add("old_line", "look", "PrizePicks has probably changed this number", `The sportsbooks' prices moved after the desk last saw PrizePicks with ${leg.line}${seen}, so it has probably changed. Keep this pick only if the app still shows ${leg.line}.`);
   } else if (!isCurrent(price.seen, at) || (price.pick && !numberHolds(price.pick, now))) {
-    add("old_line", "unknown", `PrizePicks' number was last seen ${ago(ageSeconds(price.seen, now))}: check the app still shows ${leg.line}.`);
+    add("old_line", "unknown", `Last seen in PrizePicks ${ago(ageSeconds(price.seen, now))}`, `PrizePicks' number was last seen ${ago(ageSeconds(price.seen, now))}: check the app still shows ${leg.line}.`);
   }
+}
+
+/** What became of a pick since it was taken, next to it. Null when nothing did; what couldn't be checked only counts when that's all there is. */
+export function legNews({ findings }: LegCheck): string | null {
+  const said = findings.filter((f) => f.short != null);
+  const found = said.filter((f) => f.level !== "unknown");
+  return (found.length ? found : said.slice(0, 1)).map((f) => f.short).join(". ") || null;
 }
 
 // ---------------------------------------------------------------------------
 // The whole slip
 
 export interface SlipCheck {
+  /** Every pick, as it was checked, by its id. */
+  legs: Map<string, LegCheck>;
   stage: Stage;
   /** The worst thing found: null when every pick is clear. */
   level: CheckLevel | null;
@@ -301,6 +314,7 @@ export function checkSlip(checks: LegCheck[], opts: { stage: Stage; entry: strin
   const unsure = checks.filter((c) => c.level === "unknown");
   const sitting = flagged.filter((c) => c.findings.some((f) => f.kind === "sits")).map((c) => c.leg);
   return {
+    legs: new Map(checks.map((c) => [c.leg.id, c])),
     stage: opts.stage,
     level: flagged[0]?.level ?? (unsure.length ? "unknown" : null),
     headline: headlineOf(flagged, unsure.length, opts.stage),

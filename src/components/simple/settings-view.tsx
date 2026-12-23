@@ -5,6 +5,7 @@ import { AppsCard } from "@/components/settings/apps-card";
 import { BackupCard } from "@/components/settings/backup-card";
 import { PregameCard } from "@/components/settings/pregame-card";
 import { LimitsCard, NumField, PhoneCard } from "@/components/settings/settings-view";
+import { Headline } from "@/components/simple/parts";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
@@ -31,14 +32,11 @@ export function SimpleSettings() {
   if (!hydrated) return null;
   const { bankroll, maxEntryPct, kellyMultiplier } = settings;
   return (
-    <div className="mx-auto max-w-[1120px] space-y-5" key={JSON.stringify(settings)}>
-      <div>
-        <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">Settings</h1>
-        <p className="mt-1 text-[15px] text-[var(--fg-muted)]">Saved as you go, and shared with your other devices.</p>
-      </div>
+    <div className="space-y-5 lg:space-y-7" key={JSON.stringify(settings)}>
+      <Headline title="Settings">Saved as you go, and shared with your other devices.</Headline>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader className="text-[16px] font-semibold">Your budget</CardHeader>
+          <CardHeader className="card-title">Your budget</CardHeader>
           <CardBody className="space-y-4">
             <NumField
               label="Betting budget ($)"

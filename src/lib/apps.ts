@@ -7,7 +7,7 @@ import { isCurrent, seenOnList } from "@/lib/pricing/fresh";
 import { spreadFor } from "@/lib/pricing/move";
 import { invLogit, logit } from "@/lib/pricing/odds";
 import { countedOver, EARLY_KEEPS, kept } from "@/lib/pricing/trust";
-import type { GameHint, Side } from "@/lib/types";
+import { bookLabel, type GameHint, type Side } from "@/lib/types";
 
 /**
  * The other pick'em apps. Each sets its own numbers and says what a pick pays, so one PrizePicks has no edge on
@@ -16,6 +16,10 @@ import type { GameHint, Side } from "@/lib/types";
  */
 
 export type AppId = "underdog" | "sleeper";
+
+/** Where an entry was played, by name. Null when that isn't an app or a sportsbook. */
+export const venueName = (venue: string): string | null =>
+  venue === "prizepicks" ? "PrizePicks" : venue === "other" || venue === "game-lines" ? null : (APPS[venue as AppId]?.name ?? bookLabel(venue));
 
 export const APPS: Record<AppId, { name: string; pays: string; /** What its buttons say. */ press: Record<Side, string> }> = {
   // Its Standard entries, from its help pages (Dec 22, 2026).

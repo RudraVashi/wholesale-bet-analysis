@@ -58,7 +58,7 @@ function TeamButton({ name, fair, selected, onClick }: { name: string; fair: num
       title={fair == null ? "No usable price" : selected ? "In your combo: tap to remove" : "Add to the combo checker"}
       className={cn(
         "flex w-full min-w-0 items-center md:min-w-[128px] justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors disabled:opacity-40",
-        selected ? "bg-[var(--accent)]/30" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
+        selected ? "bg-[var(--tint)]" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
       )}
     >
       <span className="min-w-0">
@@ -84,7 +84,7 @@ function LineButton({ label, chance, selected, onClick, title }: { label: string
       title={chance == null ? "Not priced" : selected ? "In your combo: tap to remove" : title}
       className={cn(
         "flex w-full min-w-0 items-center md:min-w-[112px] justify-between gap-2 rounded-md px-2.5 py-2 text-left md:py-[3px] text-[13px] transition-colors disabled:opacity-40",
-        selected ? "bg-[var(--accent)]/30" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
+        selected ? "bg-[var(--tint)]" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
       )}
     >
       <span className="num whitespace-nowrap text-[var(--fg-muted)]">{label}</span>
@@ -310,7 +310,7 @@ function ComboChecker({ chance, now }: { chance: ChanceNow; now: number }) {
     <Card>
       <CardHeader className="flex items-center justify-between gap-2">
         <div>
-          <div className="text-[16px] font-semibold">Combo checker</div>
+          <div className="card-title">Combo checker</div>
           <div className="text-[12px] text-[var(--fg-dim)]">
             {legs.length === 0 ? "Tap teams, spreads or totals to add them" : `${legs.length} leg${legs.length === 1 ? "" : "s"} · max ${MAX_COMBO_LEGS}`}
           </div>

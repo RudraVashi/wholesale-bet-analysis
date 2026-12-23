@@ -8,6 +8,7 @@ import {
   checkLeg,
   checkSlip,
   ifTheySit,
+  legNews,
   lineIndex,
   lineNow,
   stageOf,
@@ -231,6 +232,31 @@ describe("checking a pick before you play", () => {
   });
 });
 
+describe("what's new on a pick, in a few words", () => {
+  const camara = leg({ player: "Toumani Camara" });
+  const news = (line: LineNow, who: Availability = CLEAR, l = camara) => legNews(check(l, line, who));
+
+  it("says what changed since it was taken", () => {
+    assert.equal(news(price()), null);
+    assert.equal(news({ price: null, listed: false, moved: { line: 5.5, seen: FRESH, pick: null } }), "PrizePicks has 5.5 now");
+    assert.equal(news({ price: null, listed: false, moved: { line: 5.5, seen: "2026-12-16T00:10:00Z", pick: null } }), "PrizePicks had 5.5 earlier", "seen before the pick went in");
+    assert.equal(news({ price: null, listed: true, moved: null, only: "under" }), "PrizePicks only shows Less on it now");
+    assert.equal(news({ price: null, listed: false, moved: null }), "The desk can't see it any more");
+    assert.equal(news(price({ fair: 0.53 })), "It was 56 when you took it");
+    assert.equal(news(price(), listed("questionable")), "Listed questionable (illness)");
+    assert.equal(news(price({ fair: 0.53 }), listed("questionable")), "Listed questionable (illness). It was 56 when you took it");
+  });
+
+  it("says what it couldn't check only when there's nothing else, once", () => {
+    const old = "2026-12-15T21:00:00Z";
+    assert.equal(news(price({ asOf: old, seen: old })), "Its prices are from 4h 0m ago");
+    assert.equal(news(price({ fair: 0.53, asOf: old, seen: old })), "It was 56 when you took it");
+    assert.equal(news({ price: null, listed: true, moved: null }), "No price now, so that's from when you took it");
+    // A missing injury report is said once for the whole slip, not next to every pick.
+    assert.equal(news(price(), { injury: null, goalie: null, asOf: null }), null);
+  });
+});
+
 describe("checking the whole slip", () => {
   const five = [
     leg({ player: "Toumani Camara" }),
@@ -244,6 +270,12 @@ describe("checking the whole slip", () => {
       legs.map((l) => over[l.player] ?? check(l, price())),
       { stage, entry: `flex-${legs.length}` },
     );
+
+  it("keeps every pick's own check, for the list of them", () => {
+    const c = run({ "Brock Faber": check(five[2]!, price({ fair: 0.5 })) });
+    assert.deepEqual([...c.legs.keys()], five.map((l) => l.id));
+    assert.deepEqual(five.map((l) => legNews(c.legs.get(l.id)!)), [null, null, "It was 56 when you took it", null, null]);
+  });
 
   it("says all clear only when everything was checked", () => {
     assert.match(run({}).headline, /^Nothing to fix/);

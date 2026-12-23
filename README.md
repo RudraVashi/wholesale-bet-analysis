@@ -10,20 +10,19 @@ It is a research tool. It places nothing, and nothing here is betting advice.
 
 ## Two views
 
-A switch at the top of every page picks how the desk talks to you. Each device remembers its own choice. The
-slip, results and settings behind the two are the same, so you can change over at any time.
+A switch under **More** picks how the desk talks to you. Each device remembers its own choice. The slip, results
+and settings behind the two are the same, so you can change over at any time.
 
 **Simple** (the default) is for deciding what to play and what to skip. It says "58 times in 100" and "for every
 $10 you'd get about $7.53 back", never EV, Kelly or de-vig:
 
 | Page | What it tells you |
 |------|-------------------|
-| **Picks** | One answer for right now: what's worth playing, or that nothing is and when the desk looks again (see The check before games). Below it, every pick by game with a label (Worth playing, Check the payout, Good in a 3-pick, Skip, May not play, Can't tell), the reason, and what the player did in the last 10 games. Picks that look hot but aren't good bets are called out. |
+| **Picks** | One answer for right now: what's worth playing, as a ticket with the buttons to open PrizePicks and to say "I played it", or that nothing is and when the desk looks again (see The check before games). A switch at the top shows the same for Underdog and Sleeper, at what those pay (Settings has which of them you use). Below it, every pick by game with a label (Worth playing, Check the payout, Good in a 3-pick, Skip, May not play, Can't tell), the reason, and what the player did in the last 10 games. |
 | **Good picks** | Every good pick of the day in one list, with the pick of the day marked: the ones to play now, the ones to check in the app first because PrizePicks has probably changed the number, and the ones that were good earlier with how they did, so a miss stays on it. A player gets one row, with their other good picks folded under it: those mostly hit or miss together. |
-| **My slip** | Whether the picks are worth playing together, what they pay, how often they hit, what $10 comes back as on average, how much to put on it, and who to swap out. Builds a slip of 2 to 6 picks for you, and saves what you played so it can keep score. |
-| **Other apps** | What's worth playing on Underdog and Sleeper, at what those apps pay, or that nothing is. Settings has which of them you use. |
+| **My slip** | The same ticket for picks of your own: whether they're worth playing together, what they pay, how often they hit, what $10 comes back as on average, and who to swap out. Builds a slip of 2 to 6 picks for you, and scores it once the games are over. |
 | **Games** | How often each team should win, and the least your app has to pay for one bet, or several together, to be worth it. |
-| **Results** | Whether you're up or down, each bet, how the desk's daily pick has done, and **Is the desk any good?**: what its picks have proven so far, and what they haven't. |
+| **Results** | Whether you're up or down, each entry you've tapped "I played it" on, how the desk's daily pick has done, and **Is the desk any good?**: what its picks have proven so far, and what they haven't. |
 | **Look up a player** | Every pick on a player or team, and what the desk makes of each. |
 | **Goblins & demons** | How often each hits, and the least a set of them has to pay. |
 | **How it works**, **What the words mean**, **Settings** | A two-minute guide, the glossary, and the settings that matter to everyone. |
@@ -217,6 +216,11 @@ An alert is something you can play as it is: a PrizePicks entry or a discount wi
 when to skip it. A player is in one alert a day at most, there are 12 a day at most (3 for each other app), and none
 between 11 PM and 9 AM Central. A quiet evening means nothing was good enough.
 
+It also says how an entry did. Tap **I played it** on one, and once its games are over your phone gets which picks
+hit and what the entry pays times your money, never how much you put in (`src/lib/result-alerts.ts`). Results come
+until 1 AM Central, and one that's later waits for 9 AM. An entry with a pick ESPN has no box scores for (college
+games, for one) has to be marked in Results instead.
+
 They're sent by the check before games (`src/lib/alerts.ts`, `src/lib/server/alerts.ts`), so the PC has to be on with
 the desk running. They go through ntfy's servers with nothing about you in them, and the name is all that keeps them
 private: anyone who has it can read them. Settings makes a new one when you want.
@@ -377,8 +381,9 @@ ones it called worth using.
 ## Other apps
 
 Underdog and Sleeper have the same kind of picks at their own numbers and payouts. PropLine has their lines too, so
-the desk holds them against the same sportsbook prices (`src/lib/apps.ts`), and **Other apps** says what's worth
-playing. **Settings → Apps you use** leaves one out, from the page and the alerts.
+the desk holds them against the same sportsbook prices (`src/lib/apps.ts`). What's worth playing is on **Picks**, with
+the switch at its top, and on **Other apps** in Analysis. **Settings → Apps you use** leaves one out, from the pages
+and the alerts.
 
 - **What they pay.** Two picks on Underdog's Standard pay 3.5 times, times each pick's own multiplier when it shows
   one; at Sleeper a pick shows its multiplier and an entry pays them multiplied together. So a normal pick on Underdog
@@ -389,8 +394,8 @@ playing. **Settings → Apps you use** leaves one out, from the page and the ale
 - **Don't expect many.** At midday on Dec 22, 2026, one of 1,791 lines was good enough. Their numbers follow the
   sportsbooks closely, and where one looks easy they pay less for it. The desk keeps score of each app apart.
 
-- **Getting them in.** Neither app has a link that fills picks in, as PrizePicks does. A button copies each player's
-  name to paste in the app's search, and Underdog opens where its picks are, from the page and from an alert.
+- **Getting them in.** Neither app has a link that fills picks in, as PrizePicks does. Tap a player's name to copy
+  it for the app's search. Underdog opens where its picks are, from the page and from an alert.
 - **Never against yourself.** The other side of a pick on your slip, or in an entry you saved, is left out.
 
 Whether an app is open to you depends on where you live, and changes. The desk doesn't know, so check there.

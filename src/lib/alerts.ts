@@ -15,14 +15,14 @@ import type { SeenDiscount } from "@/lib/types";
  *
  * Only what can be played as it is gets sent: an entry, at PrizePicks or another app you use, or a discount with
  * the pick to put next to it. A player is in one alert a day at most, so playing every one of them never puts the
- * same pick in two entries.
+ * same pick in two entries. How an entry you played did is sent too (see lib/result-alerts).
  * Pure: lib/server/alerts sends them.
  */
 
 const MIN = 60_000;
 
 export interface Alert {
-  kind: "discount" | "entry";
+  kind: "discount" | "entry" | "result";
   /** What it's about: each goes out once. */
   key: string;
   title: string;
@@ -53,15 +53,16 @@ export interface AlertStatus {
 export const ALERTS_A_DAY = 12;
 /** For each of the other apps. */
 export const APP_ALERTS_A_DAY = 3;
-/** Nothing goes out at night, US Central. */
+/** Nothing to play goes out at night, US Central. */
 export const ALERT_HOURS = { from: 9, to: 23 };
 /** Too close to the start to get it in. */
 const SOONEST_MS = 4 * MIN;
 
-const awake = (now: number) => {
+/** Whether it's between two hours, US Central. An end past 24 is that far into the night. */
+export function hourIn(now: number, { from, to }: { from: number; to: number }): boolean {
   const h = hourOf(new Date(now).toISOString());
-  return h >= ALERT_HOURS.from && h < ALERT_HOURS.to;
-};
+  return (h >= from && h < to) || h + 24 < to;
+}
 
 export interface AlertInput {
   candidates: PickCandidate[];
@@ -80,8 +81,9 @@ export interface AlertInput {
 }
 
 /** What to send now. */
-export function alertsDue({ candidates, judged, discounts, apps, opts, settled, sent, now }: AlertInput): Alert[] {
-  if (!awake(now) || sent.length >= ALERTS_A_DAY) return [];
+export function alertsDue({ candidates, judged, discounts, apps, opts, settled, sent: all, now }: AlertInput): Alert[] {
+  const sent = all.filter((s) => s.kind !== "result");
+  if (!hourIn(now, ALERT_HOURS) || sent.length >= ALERTS_A_DAY) return [];
   const used = new Set(sent.flatMap((s) => s.who));
   const had = new Set(sent.map((s) => s.key));
   const open = (c: Pick<PickCandidate, "player" | "startsAt">) => !used.has(normName(c.player)) && Date.parse(c.startsAt ?? "") - now > SOONEST_MS;

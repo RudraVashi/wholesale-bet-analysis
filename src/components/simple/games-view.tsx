@@ -3,7 +3,7 @@
 import { Check, ChevronDown, Plus, RefreshCw, X } from "lucide-react";
 import { useId, useState } from "react";
 import { Chips } from "@/components/simple/chips";
-import { Panel } from "@/components/simple/parts";
+import { Headline, Panel } from "@/components/simple/parts";
 import { FIELD, PayoutCheck } from "@/components/simple/payout-check";
 import { Button } from "@/components/ui/button";
 import { FloatingBar } from "@/components/ui/floating-bar";
@@ -30,15 +30,11 @@ export function SimpleGames() {
   }
 
   return (
-    <div className="mx-auto grid max-w-[1120px] items-start gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid items-start gap-x-9 gap-y-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0 space-y-5">
-        <div>
-          <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">Who&apos;s likely to win</h1>
-          <p className="mt-1 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
-            How often each team should win, going by people betting real money on Kalshi and Polymarket. A likely winner isn&apos;t a good bet by itself: it depends on what
-            your app pays. Tap a team to check that.
-          </p>
-        </div>
+        <Headline title="Who&apos;s likely to win">
+          Going by people betting real money on Kalshi and Polymarket. A likely winner isn&apos;t a good bet by itself: it depends on what your app pays. Tap a team to check that.
+        </Headline>
 
         <div className="space-y-3">
           <Chips label="Sport" options={GAME_LEAGUES.map((l) => ({ id: l.id, label: l.label }))} value={league} onChange={setLeague} />
@@ -66,7 +62,7 @@ export function SimpleGames() {
         ) : (
           days.map((d) => (
             <section key={d.key} className="space-y-3">
-              <h2 className="text-[16px] font-semibold text-[var(--fg)]">{d.label}</h2>
+              <h2 className="heading">{d.label}</h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 {d.games.map((g) => (
                   <GameCard key={g.id} g={g} desk={desk} />
@@ -160,7 +156,7 @@ function BetButton({ label, chance, on, onClick, big }: { label: string; chance:
       className={cn(
         "relative flex w-full items-center gap-2.5 overflow-hidden rounded-lg px-3 text-left transition-colors disabled:opacity-50",
         big ? "min-h-12 py-2" : "min-h-11 py-1.5",
-        on ? "bg-[var(--accent)]/15 ring-1 ring-inset ring-[var(--accent)]" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
+        on ? "bg-[var(--tint)] ring-1 ring-inset ring-[var(--accent)]" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
       )}
     >
       {on ? <Check size={16} className="shrink-0 text-[var(--accent)]" aria-hidden /> : <Plus size={16} className="shrink-0 text-[var(--fg-dim)]" aria-hidden />}
@@ -191,8 +187,8 @@ function CheckBet({ chance, now }: { chance: ChanceNow; now: number }) {
   const amountId = useId();
   if (legs.length === 0) {
     return (
-      <Panel className="px-4 py-4">
-        <h2 className="text-[16px] font-semibold text-[var(--fg)]">Check a bet</h2>
+      <Panel className="px-[18px] py-4">
+        <h2 className="heading">Check a bet</h2>
         <p className="mt-1 text-[15px] leading-relaxed text-[var(--fg-muted)]">
           Tap a team, or a few of them for a combo. You&apos;ll see how often it wins and how much your app has to pay for it to be worth it.
         </p>
@@ -208,9 +204,9 @@ function CheckBet({ chance, now }: { chance: ChanceNow; now: number }) {
     pushes ? "A tie is counted as a loss here; most apps just take that bet out." : null,
   ].filter(Boolean);
   return (
-    <Panel className="px-4 py-4">
+    <Panel className="px-[18px] py-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[16px] font-semibold text-[var(--fg)]">{legs.length === 1 ? "Check this bet" : `Check these ${legs.length} together`}</h2>
+        <h2 className="heading">{legs.length === 1 ? "Check this bet" : `Check these ${legs.length} together`}</h2>
         <Button variant="ghost" size="sm" className="-mr-2 h-9 px-2 text-[13px]" onClick={clearAll}>
           Clear
         </Button>

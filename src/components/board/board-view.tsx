@@ -814,7 +814,7 @@ export function BoardView() {
         <div className="rounded-lg bg-[var(--panel-2)] px-3 py-2 text-[13px] text-[var(--fg-muted)]">{payload.note}</div>
       ) : null}
       {flash ? (
-        <div className="rounded-lg bg-[var(--accent)]/20 px-3 py-2 text-[13px]">{flash}</div>
+        <div className="rounded-lg bg-[var(--tint)] px-3 py-2 text-[13px]">{flash}</div>
       ) : null}
 
       {/* KPIs */}

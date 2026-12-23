@@ -36,7 +36,7 @@ import { settledBy } from "@/lib/readings";
 import { rereadPlan } from "@/lib/reread";
 import { extraKey } from "@/lib/extra-books";
 import { boardForPage, boardReadings, type FullBoard } from "@/lib/full-board";
-import { alertStatus, sendAlerts } from "@/lib/server/alerts";
+import { alertStatus, sendAlerts, sendResults } from "@/lib/server/alerts";
 import { readJson, withLock, writeJson } from "@/lib/server/cache";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
 import {
@@ -96,6 +96,8 @@ const KEEP_PICKS = 60;
 /** For each of the other apps, one a player. */
 const KEEP_APP_PICKS = 20;
 const SCORE_BACK_MS = 7 * 86_400_000;
+/** How often to see whether an entry you played has finished. */
+const RESULTS_EVERY_MS = 5 * MIN;
 
 /** The leagues PropLine has PrizePicks' board for. */
 const PROPLINE_COVERS: ReadonlySet<string> = new Set(PROPLINE_LEAGUES.map((l) => l.league));
@@ -436,14 +438,35 @@ async function scoreNights(now: number): Promise<void> {
 let games: Wanted = new Map();
 let starts: number[] = [];
 let listedAt = 0;
+let resultsAt = 0;
 let busy = false;
 let lastError = "";
 
+function failed(what: string, err: unknown): void {
+  const said = `${what} failed, will try again: ${err instanceof Error ? err.message : "unknown error"}`;
+  if (said !== lastError) console.error(said);
+  lastError = said;
+}
+
+/** The entries you've played: how the finished ones did goes to your phone. */
+async function tellResults(now: number): Promise<void> {
+  if (now - resultsAt < RESULTS_EVERY_MS) return;
+  resultsAt = now;
+  try {
+    // The other desk's turn: soon again.
+    if ((await withLock(LOCK, STALE_MS, () => sendResults(now).then(() => true))) == null) resultsAt = 0;
+  } catch (err) {
+    failed("Looking up results", err);
+  }
+}
+
 async function tick(): Promise<void> {
-  if (busy || switchedOff() || !extraBooksConfigured()) return;
+  if (busy || switchedOff()) return;
   busy = true;
   try {
     const now = Date.now();
+    await tellResults(now);
+    if (!extraBooksConfigured()) return;
     if (now - listedAt >= IDLE_EVERY_MS) {
       const listed = (await getCheatSheets()).sheets.flatMap((s) => s.rows);
       games = wantedLeagues(listed);
@@ -461,9 +484,7 @@ async function tick(): Promise<void> {
     await withLock(LOCK, STALE_MS, () => look(every));
     lastError = "";
   } catch (err) {
-    const said = err instanceof Error ? err.message : "unknown error";
-    if (said !== lastError) console.error(`Check before games failed, will try again: ${said}`);
-    lastError = said;
+    failed("Check before games", err);
   } finally {
     busy = false;
   }

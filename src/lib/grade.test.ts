@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { gradeFromLogs, readyToGrade, type GradeRequest } from "./grade";
+import { canGrade, gradeFromLogs, readyToGrade, type GradeRequest } from "./grade";
 import type { GameLogEntry } from "./research";
 
 const HOUR = 3600_000;
@@ -39,6 +39,10 @@ describe("auto-grading", () => {
     const early = gradeFromLogs(req(), [game()], t0 + HOUR);
     assert.equal(early.result, null);
     assert.equal(early.retry, true);
+  });
+
+  it("knows which leagues it can look up", () => {
+    assert.deepEqual(["NBA", "nfl", "NHL", "TENNIS", "CFB", "CBB", "SOCCER"].map(canGrade), [true, true, true, true, false, false, false]);
   });
 
   it("grades hits, misses and pushes from the box score", () => {

@@ -197,12 +197,12 @@ function entryWords({ entry, legs }: NonNullable<Call["entry"]>, short: number, 
  */
 export function goodWords(list: GoodPicks, call: Call, bars: Bars, opts: { early?: boolean; nextLookAt?: string | null } = {}): { title: string; why: string; then: string | null; entry: boolean } {
   const n = goodCount(list);
-  const said = callWords(call, bars, opts);
-  if (n > 0 || call.entry) {
+  const said = call.kind === "play" || call.kind === "check" ? null : callWords(call.kind, call, bars, opts);
+  if (n > 0 || !said) {
     return {
       title: n > 0 ? `${plural(n, "good pick")} right now` : "No pick is good by itself right now",
       why: `A pick is good when it should hit at least ${needInHundred(bars.trio)} times in 100, enough to make money in a 3-pick over time. Good isn't safe: it still misses about 4 times in 10.`,
-      then: call.entry ? entryWords(call.entry, list.carried.length, n) : said.why,
+      then: call.entry ? entryWords(call.entry, list.carried.length, n) : (said?.why ?? null),
       entry: call.entry != null,
     };
   }

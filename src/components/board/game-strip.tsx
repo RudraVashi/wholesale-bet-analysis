@@ -32,13 +32,14 @@ export function GameChips({
   const chip = (active: boolean) =>
     cn(
       "flex shrink-0 flex-col items-start gap-0.5 rounded-lg px-3 py-1.5 text-left text-[13px] leading-tight transition-colors",
-      active ? "bg-[var(--accent)]/30 font-medium text-[var(--fg)]" : "bg-[var(--panel)] text-[var(--fg-muted)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)]",
+      active ? "bg-[var(--tint)] font-medium text-[var(--fg)]" : "bg-[var(--panel)] text-[var(--fg-muted)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)]",
     );
+  const count = (active: boolean) => cn("num whitespace-nowrap text-[12px]", active ? "text-[var(--fg-muted)]" : "text-[var(--fg-dim)]");
   return (
     <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Game">
       <button type="button" role="tab" aria-selected={selected === "all"} onClick={() => onSelect("all")} className={chip(selected === "all")}>
         <span>All games</span>
-        <span className="num text-[12px] text-[var(--fg-dim)]">
+        <span className={count(selected === "all")}>
           {views.length} game{views.length === 1 ? "" : "s"} · {total}
         </span>
       </button>
@@ -52,7 +53,7 @@ export function GameChips({
           className={chip(selected === v.game.key)}
         >
           <span className="whitespace-nowrap">{v.game.label}</span>
-          <span className="num whitespace-nowrap text-[12px] text-[var(--fg-dim)]">
+          <span className={count(selected === v.game.key)}>
             {v.game.started ? "Started" : startTime(v.game.startsAt)} · {v.shown.length}
             {v.clearing ? <span className="text-[var(--accent)]"> · {v.clearing} clear</span> : null}
           </span>

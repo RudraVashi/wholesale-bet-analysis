@@ -25,7 +25,7 @@ async function main() {
   const dir = await mkdtemp(path.join(tmpdir(), "desk-alerts-"));
   process.env.DESK_SHARED_DIR = dir;
   try {
-    const { alertStatus, renewTopic, sendAlerts, sendTest, setAlerts } = await import("@/lib/server/alerts");
+    const { alertStatus, renewTopic, sendAlerts, sendResults, sendTest, setAlerts } = await import("@/lib/server/alerts");
     const look = async (now = NOW) => {
       const before = asked.length;
       const input: Omit<AlertInput, "sent"> = { candidates: [cand("Ann", "1"), cand("Bob", "2")], judged: [], discounts: [], apps: [], opts: { payouts: FALLBACK_PAYOUTS, minEdge: 0.01, minEv: 0.02 }, settled: () => true, now };
@@ -63,6 +63,27 @@ async function main() {
     await save("desk.slip.v1", [pick]);
     await save("desk.settings.v1", { apps: ["underdog"] });
     Object.assign(out, { otherSlip: await goesAgainst(), otherApps: (await syncedApps()).includes("sleeper") });
+
+    // An entry saved on the other desk, once its games are over.
+    const leg = (player: string) => ({ label: player, fair: 0.6, result: "open", prop: { ...pick, player, team: null, opponent: null } });
+    await save("desk.ledger.v1", [{ id: "e1", placedAt: new Date(NOW).toISOString(), kind: "pickem", venue: "prizepicks", label: "", stake: 5, entryKey: "power-2", legs: [leg("Ann"), leg("Bob")], result: "open" }]);
+    let looked = 0;
+    const results = async (hours: number) => {
+      const before = asked.length;
+      await sendResults(NOW + hours * 3600_000, async (reqs) => {
+        looked += 1;
+        return reqs.map((r) => ({ id: r.id, result: "hit", actual: 9, note: "", retry: false }));
+      });
+      return asked.length - before;
+    };
+    out.duringGames = [await results(2), looked];
+    down = true;
+    await results(4);
+    down = false;
+    out.finished = [await results(4.1), await results(4.2), looked];
+    out.finishedSaid = asked.at(-1);
+    out.pastMidnight = await results(6);
+    out.countsToday = (await alertStatus(NOW + 4.2 * 3600_000)).sent.filter((s) => s.kind === "result").length;
     console.log(JSON.stringify(out));
   } finally {
     await rm(dir, { recursive: true, force: true });

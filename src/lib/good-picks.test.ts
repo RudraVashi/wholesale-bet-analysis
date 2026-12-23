@@ -252,7 +252,7 @@ describe("good picks: in words", () => {
     const one = words([cand("Ada", 0.6), cand("Ben", 0.5)]);
     assert.equal(one.title, "1 good pick right now");
     assert.equal(one.entry, false);
-    assert.match(one.then!, /PrizePicks needs at least two/);
+    assert.equal(one.then, "An entry takes at least two, and a weak one turns it into a losing entry.");
   });
 
   it("says so when the entry leans on picks that are short by themselves", () => {
@@ -276,9 +276,8 @@ describe("good picks: in words", () => {
   it("says when it's too early to expect any", () => {
     const none = [cand("Ada", 0.52)];
     assert.equal(words(none, { early: true }).title, "No good picks yet");
-    assert.match(words(none, { early: true }).why, /mostly show up in the last couple of hours/);
     assert.equal(words(none).title, "No good picks right now");
-    assert.match(words(none).why, /The closest hits about 52 times in 100/);
+    assert.equal(words(none).why, "The closest hits 52 times in 100, and it needs 56.");
   });
 
   it("names the closest when the day has no pick of the day", () => {

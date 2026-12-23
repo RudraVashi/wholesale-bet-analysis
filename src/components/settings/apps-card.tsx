@@ -10,7 +10,7 @@ export function AppsCard() {
   const { apps } = settings;
   return (
     <Card id="apps" className="scroll-mt-20">
-      <CardHeader className="text-[16px] font-semibold">Apps you use</CardHeader>
+      <CardHeader className="card-title">Apps you use</CardHeader>
       <CardBody className="space-y-3 text-[14px] leading-relaxed text-[var(--fg-muted)]">
         <p>The desk checks these for good picks too, and alerts you about them. Leave out any that aren&apos;t open to you where you live.</p>
         <ul className="space-y-1">

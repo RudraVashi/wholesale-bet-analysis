@@ -93,7 +93,7 @@ export function EvidenceCard({ report }: { report: TrackReport | null }) {
   return (
     <div className="overflow-hidden rounded-xl bg-[var(--panel)]">
       <div className="px-4 py-3">
-        <h2 className="text-[16px] font-semibold">Is the desk any good?</h2>
+        <h2 className="card-title">Is the desk any good?</h2>
         {got ? (
           <div className="max-w-[90ch] text-[13px] leading-relaxed text-[var(--fg-muted)]">
             <p className="mt-1">

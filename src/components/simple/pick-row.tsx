@@ -3,14 +3,16 @@
 import { Check, ChevronDown, Plus } from "lucide-react";
 import Link from "next/link";
 import { TopMark } from "@/components/good/marks";
-import { ChanceMeter, VerdictChip } from "@/components/simple/verdict";
+import { Standing } from "@/components/simple/standing";
+import { HitBar, Way } from "@/components/simple/ticket";
+import { OutOf, VerdictWord } from "@/components/simple/verdict";
 import { Button } from "@/components/ui/button";
 import { Details } from "@/components/ui/details";
 import { candidateSlipLeg } from "@/lib/client/candidates";
 import { MAX_LEGS, type useSlip } from "@/lib/client/desk";
 import { countedOf, type PickCandidate } from "@/lib/pick";
 import { monthDay, timeOfDay, unbroken } from "@/lib/format";
-import { didWords, gameWords, inEntryWords, isGood, mineWords, oneWayWords, plainStat, pressWord, pricedBy, recentWords, sinceShown, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
+import { didWords, gameWords, inEntryWords, isGood, oneWayWords, plainStat, pressWord, pricedBy, recentWords, sinceShown, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
 import type { PayoutEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -18,24 +20,11 @@ import { cn } from "@/lib/utils";
 export function PickWords({ pick, press = pressWord(pick.side), className }: { pick: PickLike; press?: string; className?: string }) {
   return (
     <span className={className}>
-      <span className="font-semibold text-[var(--fg)]">{press}</span> than {pick.line} {plainStat(pick.stat)}
-    </span>
-  );
-}
-
-/** Where a pick stands with you: it's yours already, or it isn't what the desk said before. Nothing for most. */
-export function Standing({ pick, className }: { pick: PickCandidate; className?: string }) {
-  const mine = mineWords(pick);
-  const since = sinceShown(pick);
-  if (!mine && !since) return null;
-  return (
-    <span className={cn("flex flex-wrap items-center gap-x-2 text-[13px] leading-snug text-[var(--fg-muted)]", className)}>
-      {mine ? (
-        <span className="inline-flex items-center gap-1 font-medium text-[var(--fg)]">
-          <Check size={13} className="shrink-0 text-[var(--accent)]" aria-hidden /> {mine}
-        </span>
-      ) : null}
-      {since?.short}
+      <Way side={pick.side} className="mr-1.5 inline-block h-[0.8em] w-[0.8em]" />
+      <span className="font-bold text-[var(--fg)]">
+        {press} than {pick.line}
+      </span>{" "}
+      <span className="inline-block">{plainStat(pick.stat)}</span>
     </span>
   );
 }
@@ -45,8 +34,8 @@ export function AddToSlip({ judged: { c, verdict }, slip, inEntry }: { judged: J
   const leg = candidateSlipLeg(c);
   if (slip.has(leg.id)) {
     return (
-      <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]">
-        <span className="inline-flex h-10 items-center gap-1.5 text-[var(--fg-muted)]">
+      <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
+        <span className="inline-flex h-11 items-center gap-1.5 text-[var(--fg-muted)]">
           <Check size={16} aria-hidden /> On your slip
         </span>
         <Link href="/slip" className="link">
@@ -58,13 +47,13 @@ export function AddToSlip({ judged: { c, verdict }, slip, inEntry }: { judged: J
   const full = slip.legs.length >= MAX_LEGS && !slip.legs.some((l) => l.rowId === leg.rowId);
   const good = isGood(verdict) || inEntry != null;
   return (
-    <Button variant={good ? "default" : "secondary"} className="h-10" disabled={full} onClick={() => slip.add(leg)}>
+    <Button variant={good ? "default" : "secondary"} size="mid" disabled={full} onClick={() => slip.add(leg)}>
       <Plus size={16} aria-hidden /> {full ? `Your slip is full (${MAX_LEGS})` : good || verdict === "number" ? "Add to my slip" : "Add it anyway"}
     </Button>
   );
 }
 
-/** A pick with its verdict; tap it for the reason. */
+/** A pick with how often it hits and its verdict; tap it for the reason. */
 export function PickRow({
   judged,
   bars,
@@ -73,6 +62,7 @@ export function PickRow({
   unnamed,
   top,
   where,
+  bar,
   open,
 }: {
   judged: Judged;
@@ -86,34 +76,40 @@ export function PickRow({
   top?: boolean;
   /** Say which game, where the list isn't already one game's. */
   where?: boolean;
+  /** Draw it against what it needs, where there are only a few. */
+  bar?: boolean;
   open?: boolean;
 }) {
   const { c, verdict } = judged;
   const rated = verdict !== "unsure" && verdict !== "started";
-  // In the entry the picks count together, so one a little short by itself isn't held to the bar.
-  const need = inEntry && countedOf(c) < bars.trio ? undefined : bars.trio;
+  const drawn = bar && rated;
   return (
     <Details
-      className="group/pick border-t border-[var(--grid)]"
+      className="group/pick border-t border-[var(--grid)] first:border-t-0"
       open={open}
       summary={
-        // On a phone the game and the last games get the full width, under the label.
-        <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3.5 hover:bg-[var(--panel-2)] sm:grid-cols-[minmax(0,1fr)_minmax(150px,230px)_172px] sm:gap-x-5 lg:max-xl:grid-cols-[minmax(0,1fr)_180px_172px] [&::-webkit-details-marker]:hidden">
+        // On a phone the game and the last games get the full width, under the number.
+        <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-4 py-3.5 hover:bg-[var(--panel-2)] lg:px-5 [&::-webkit-details-marker]:hidden">
           <span className="min-w-0">
             {top ? <TopMark className="mb-0.5" /> : null}
-            {unnamed ? null : <span className="block text-[16px] font-medium leading-snug text-[var(--fg)]">{c.player}</span>}
-            <PickWords pick={c} className={cn("block leading-snug text-[var(--fg-muted)]", unnamed ? "text-[16px]" : "text-[15px]")} />
+            {unnamed ? null : <span className="block text-[17px] font-bold leading-[22px]">{c.player}</span>}
+            <PickWords pick={c} className={cn("block text-[16px] leading-[22px]", unnamed ? "text-[17px]" : "text-[var(--fg-muted)]")} />
           </span>
-          <span className="flex items-center justify-end gap-2 sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:justify-between">
-            <VerdictChip verdict={inEntry ? (c.adjusted === false ? "play" : "check") : verdict} word={inEntry ? "In today's entry" : undefined} />
-            <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/pick:rotate-180" aria-hidden />
-          </span>
-          <span className="col-span-2 space-y-0.5 sm:col-span-1 sm:col-start-1 sm:row-start-2">
+          {drawn ? (
+            <span />
+          ) : (
+            <span className="w-[86px] text-right">
+              {rated ? <OutOf p={countedOf(c)} need={bars.trio} quiet={!isGood(verdict) && !inEntry} /> : null}
+              <VerdictWord verdict={inEntry ? "play" : verdict} word={inEntry ? "In today's entry" : undefined} />
+            </span>
+          )}
+          <ChevronDown size={18} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/pick:rotate-180" aria-hidden />
+          <span className="col-span-3 mt-0.5 space-y-0.5 text-[14px] leading-[19px] text-[var(--fg-dim)] empty:hidden">
             <Standing pick={c} />
-            {where ? <span className="block text-[13px] leading-snug text-[var(--fg-dim)]">{unbroken(gameWords(c))}</span> : null}
+            {where ? <span className="block">{unbroken(gameWords(c))}</span> : null}
             <Did pick={c} className="block" />
           </span>
-          {rated ? <ChanceMeter p={countedOf(c)} need={need} className="col-span-2 mt-2 sm:col-span-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0" /> : null}
+          {drawn ? <HitBar p={countedOf(c)} need={bars.trio} className="col-span-3 mt-2" /> : null}
         </summary>
       }
     >
@@ -125,23 +121,23 @@ export function PickRow({
 /** What the player did lately, in one short line. Nothing until it's read, or when box scores can't say. */
 export function Did({ pick, className }: { pick: PickCandidate; className?: string }) {
   const did = didWords(pick);
-  return did ? <span className={cn("text-[13px] leading-snug text-[var(--fg-dim)]", className)}>{did}</span> : null;
+  return did ? <span className={cn("text-[14px] leading-[19px] text-[var(--fg-dim)]", className)}>{did}</span> : null;
 }
 
 /** The numbers behind it, newest first, with the games the pick would have won standing out. */
-function LastGames({ pick: { recent, line, side } }: { pick: PickCandidate }) {
+export function LastGames({ pick: { recent, line, side } }: { pick: PickCandidate }) {
   if (!recent?.values.length) return null;
   const won = (v: number) => (side === "over" ? v > line : v < line);
   const any = recent.values.some(won);
   return (
     <div className="mt-1.5">
-      <ul className="flex flex-wrap gap-1">
+      <ul className="flex flex-wrap gap-1 text-[var(--fg)]">
         {recent.values.map((v, i) => (
           <li
             key={i}
             className={cn(
-              "min-w-8 rounded-md px-1.5 py-0.5 text-center text-[13px] tabular-nums",
-              won(v) ? "bg-[color-mix(in_srgb,var(--good)_16%,transparent)] font-semibold text-[var(--good-text)]" : "bg-[var(--panel-3)] text-[var(--fg-muted)]",
+              "max-w-10 flex-1 basis-[26px] rounded-md px-0.5 py-0.5 text-center text-[14px] tabular-nums",
+              won(v) ? "bg-[var(--tint)] font-bold text-[var(--tint-fg)]" : "bg-[var(--panel-3)] text-[var(--fg-muted)]",
             )}
           >
             {v}
@@ -149,7 +145,7 @@ function LastGames({ pick: { recent, line, side } }: { pick: PickCandidate }) {
           </li>
         ))}
       </ul>
-      <p className="mt-1 text-[13px] text-[var(--fg-dim)]">
+      <p className="mt-1 text-[14px] text-[var(--fg-dim)]">
         Newest first, starting {monthDay(recent.latest)}.{any ? " Green ones would have won." : ""}
       </p>
     </div>
@@ -177,8 +173,8 @@ function PickDetail({ judged, bars, slip, inEntry }: { judged: Judged; bars: Bar
   const notes = [oneWayWords(c), tieWords(c)].filter((n) => n != null);
   const since = verdict === "started" ? null : sinceShown(c);
   return (
-    <div className="space-y-3.5 px-4 pb-4 pt-0.5 text-[15px] leading-relaxed">
-      <p className="max-w-[62ch] text-[var(--fg)]">{(inEntry && inEntryWords(judged, inEntry, bars)?.why) ?? whyVerdict(judged, bars)}</p>
+    <div className="space-y-3.5 px-4 pb-5 pt-0.5 text-[15px] leading-relaxed lg:px-5">
+      <p className="max-w-[62ch]">{(inEntry && inEntryWords(judged, inEntry, bars)?.why) ?? whyVerdict(judged, bars)}</p>
       {since ? <p className="max-w-[62ch] text-[var(--fg-muted)]">{since.why}</p> : null}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 text-[14px]">
         {facts.map(([k, v]) => (

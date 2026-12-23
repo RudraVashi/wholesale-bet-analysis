@@ -1,15 +1,18 @@
 "use client";
 
-import { ChevronDown, RefreshCw, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { Children } from "react";
 import { VerdictChip } from "@/components/simple/verdict";
 import { Button } from "@/components/ui/button";
+import { Details } from "@/components/ui/details";
 import type { useDeskLines } from "@/lib/client/desk-lines";
-import { ageSeconds, ago, lineFreshness, timeOfDay } from "@/lib/format";
+import { useLedger } from "@/lib/client/desk";
+import { ageSeconds, ago, lineFreshness, money, timeOfDay } from "@/lib/format";
+import { settledResult } from "@/lib/ledger";
 import { VERDICT_MEANS } from "@/lib/plain";
 import type { PregameStatus } from "@/lib/pregame";
+import type { PayoutTable } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** One surface, no border: what the Simple pages are built from. */
@@ -24,20 +27,159 @@ export function Panel({ className, children, ...rest }: React.ComponentProps<"se
 export function Heading({ children, note, className }: { children: React.ReactNode; note?: React.ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5", className)}>
-      <h2 className="text-[18px] font-semibold text-[var(--fg)]">{children}</h2>
-      {note ? <span className="text-[13px] text-[var(--fg-dim)]">{note}</span> : null}
+      <h2 className="heading">{children}</h2>
+      {note ? <span className="text-[14px] text-[var(--fg-dim)]">{note}</span> : null}
     </div>
   );
+}
+
+/** Two columns where there's room: the answer, and everything else. One under the other on a phone. */
+export const COLUMNS = "grid gap-x-9 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]";
+
+/** A page in two columns: what it says first with what's worth knowing beside it, and the list. On a phone the list comes in between. */
+export function Columns({ head, aside, children }: { head: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className={cn(COLUMNS, "lg:grid-rows-[auto_1fr]")}>
+      {head}
+      <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">{children}</div>
+      {aside ? <div className="min-w-0">{aside}</div> : null}
+    </div>
+  );
+}
+
+/** "3-pick" stays on one line. */
+const whole = (n: React.ReactNode) => (typeof n === "string" ? n.replace(/(\d)-pick/g, "$1\u2011pick") : n);
+
+/** What a page says first, and the sentence under it. */
+export function Headline({ children, id, className, title }: { title: React.ReactNode; id?: string; className?: string; children?: React.ReactNode }) {
+  return (
+    <div className={className}>
+      <h1 id={id} className="headline">
+        {title}
+      </h1>
+      {children ? <div className="mt-1.5 max-w-[60ch] text-[16px] leading-[22px] text-[var(--fg-muted)] lg:mt-2.5 lg:text-[17px] lg:leading-6">{Children.map(children, whole)}</div> : null}
+    </div>
+  );
+}
+
+const ROW = "flex min-h-[52px] items-center justify-between gap-3 py-2.5 text-[16px] font-bold leading-snug lg:text-[17px]";
+const NOTE = "ml-auto text-right text-[14px] font-normal text-[var(--fg-dim)]";
+
+/** A line of its own that leads to another page. */
+export function RowLink({ href, note, children }: { href: string; note?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <Link href={href} className={cn(ROW, "border-t border-[var(--grid)] hover:text-[var(--fg-strong)]")}>
+      {children}
+      {note ? <span className={NOTE}>{note}</span> : null}
+      <ChevronRight size={20} className="shrink-0 text-[var(--fg-dim)]" aria-hidden />
+    </Link>
+  );
+}
+
+/** The same, opening right there. */
+export function Fold({ title, note, id, open, className, children }: { title: React.ReactNode; note?: React.ReactNode; id?: string; open?: boolean; className?: string; children: React.ReactNode }) {
+  return (
+    <div id={id} className={cn("scroll-mt-20 border-t border-[var(--grid)]", className)}>
+      <Details
+        className="group/fold"
+        open={open}
+        summary={
+          <summary className={cn(ROW, "cursor-pointer list-none hover:text-[var(--fg-strong)] [&::-webkit-details-marker]:hidden")}>
+            <span>{title}</span>
+            {note ? <span className={NOTE}>{note}</span> : null}
+            <ChevronDown size={20} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/fold:rotate-180" aria-hidden />
+          </summary>
+        }
+      >
+        <div className="pb-6 pt-1">{children}</div>
+      </Details>
+    </div>
+  );
+}
+
+/** And one that does something. */
+export function RowButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className={cn(ROW, "w-full border-t border-[var(--grid)] text-left hover:text-[var(--fg-strong)]")}>
+      {children}
+    </button>
+  );
+}
+
+/** One of a few, side by side. `text`: what's on it, when that isn't enough to say what it is, `name` does. */
+export function Segments<T extends string | number>({ label, options, value, onChange, className }: { label: string; options: { value: T; text: React.ReactNode; name?: string }[]; value: T | null; onChange: (value: T) => void; className?: string }) {
+  return (
+    <div role="group" aria-label={label} className={cn("flex gap-1 rounded-xl bg-[var(--panel-2)] p-1", className)}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={o.value === value}
+          aria-label={o.name}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            "min-h-11 flex-1 rounded-[14px] px-2 text-[15px]",
+            o.value === value ? "bg-[var(--chosen)] font-bold text-[var(--fg-strong)]" : "font-semibold text-[var(--fg-muted)] hover:text-[var(--fg)]",
+          )}
+        >
+          {o.text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A few lines you can put away, with an × in the corner. */
+export function Note({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <section className="relative rounded-xl bg-[var(--bar)] px-[18px] pb-4 pr-12 pt-4" aria-label={title}>
+      <h2 className="text-[17px] font-bold">{title}</h2>
+      {children}
+      <button
+        type="button"
+        onClick={onClose}
+        className="absolute right-1.5 top-1.5 flex h-11 w-11 items-center justify-center rounded-lg text-[var(--fg-dim)] hover:text-[var(--fg)]"
+        aria-label="Got it, hide this"
+      >
+        <X size={20} />
+      </button>
+    </section>
+  );
+}
+
+/** Picks that aren't good enough, set back from the ones that are. */
+export function Nearest({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
+  return (
+    <section aria-labelledby="nearest" className="overflow-hidden rounded-[20px] bg-[var(--bar)] lg:rounded-[22px]">
+      <div className="px-4 pb-1.5 pt-4 lg:px-5 lg:pt-5">
+        <h2 id="nearest" className="heading">
+          {title}
+        </h2>
+        <p className="mt-0.5 text-[15px] leading-[21px] text-[var(--fg-muted)]">{note}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** What you have riding. An entry's own `result` stays open: it's settled by its picks. */
+export function YoursOpen({ payouts }: { payouts: PayoutTable }) {
+  const { bets } = useLedger();
+  const open = bets.filter((b) => settledResult(b, payouts) === "open");
+  return open.length ? (
+    <RowLink href="/ledger" note={money(open.reduce((s, b) => s + b.stake, 0), 2).replace(/\.00$/, "")}>
+      You&apos;re in on {open.length} {open.length === 1 ? "entry" : "entries"}
+    </RowLink>
+  ) : null;
 }
 
 /** Until saved lines, prices and the injury report are in. */
 export function Checking({ className }: { className?: string }) {
   return (
-    <Panel className={cn("px-4 py-5 sm:px-6", className)} role="status">
-      <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">Checking today&apos;s picks…</h1>
-      <p className="mt-1.5 text-[15px] text-[var(--fg-muted)]">Reading prices, lines and injury reports. This takes a few seconds.</p>
-      <div className="mt-5 h-2.5 w-full animate-pulse rounded-full bg-[var(--panel-3)]" />
-    </Panel>
+    <div className={className} role="status">
+      <Headline title="Checking the picks…">Reading prices, numbers and injury reports. This takes a few seconds.</Headline>
+      <Panel className="mt-4 h-[340px] max-w-[560px] animate-pulse" aria-hidden />
+    </div>
   );
 }
 
@@ -70,58 +212,16 @@ export function AlertsLink({ pregame }: { pregame: PregameStatus | undefined }) 
   ) : null;
 }
 
-/** A way in for a pick someone else suggested. */
-export function LookUpBox({ className }: { className?: string }) {
-  const router = useRouter();
-  const [q, setQ] = useState("");
-  const id = useId();
-  return (
-    <form
-      className={cn("rounded-xl bg-[var(--panel)] px-4 py-3.5", className)}
-      role="search"
-      onSubmit={(e) => {
-        e.preventDefault();
-        router.push(q.trim() ? `/players?q=${encodeURIComponent(q.trim())}` : "/players");
-      }}
-    >
-      <label htmlFor={id} className="text-[15px] font-medium text-[var(--fg)]">
-        Already have a pick in mind?
-      </label>
-      <div className="mt-2 flex gap-2">
-        <span className="relative min-w-0 flex-1">
-          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--fg-dim)]" aria-hidden />
-          <input
-            id={id}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Player or team"
-            className="h-10 w-full rounded-lg bg-[var(--panel-3)] pl-9 pr-3 text-[16px] text-[var(--fg)] placeholder:text-[var(--fg-dim)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-          />
-        </span>
-        <Button variant="secondary" className="h-10" type="submit">
-          Look it up
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-/** What each label means, folded away once you know. */
+/** What each label means. */
 export function LabelKey() {
   return (
-    <details className="group/key rounded-xl bg-[var(--panel)]">
-      <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl px-4 py-3.5 text-[15px] font-medium text-[var(--fg)] [&::-webkit-details-marker]:hidden">
-        What the labels mean
-        <ChevronDown size={18} className="text-[var(--fg-dim)] transition-transform group-open/key:rotate-180" aria-hidden />
-      </summary>
-      <ul className="space-y-3.5 px-4 pb-4">
-        {(Object.keys(VERDICT_MEANS) as (keyof typeof VERDICT_MEANS)[]).map((v) => (
-          <li key={v} className="space-y-1">
-            <VerdictChip verdict={v} />
-            <p className="text-[14px] leading-relaxed text-[var(--fg-muted)]">{VERDICT_MEANS[v]}</p>
-          </li>
-        ))}
-      </ul>
-    </details>
+    <ul className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+      {(Object.keys(VERDICT_MEANS) as (keyof typeof VERDICT_MEANS)[]).map((v) => (
+        <li key={v} className="space-y-1">
+          <VerdictChip verdict={v} />
+          <p className="max-w-[52ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">{VERDICT_MEANS[v]}</p>
+        </li>
+      ))}
+    </ul>
   );
 }

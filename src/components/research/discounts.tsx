@@ -1,18 +1,19 @@
 "use client";
 
-import { ChevronDown, CircleCheck, ExternalLink } from "lucide-react";
+import { ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { useMemo } from "react";
 import { DiscountHint, DiscountRules, NextToIt } from "@/components/research/discount-check";
 import { Heading, Panel } from "@/components/simple/parts";
 import { Did, PickWords } from "@/components/simple/pick-row";
-import { ChanceMeter, VerdictChip } from "@/components/simple/verdict";
+import { OutOf, VerdictWord } from "@/components/simple/verdict";
 import { buttonVariants } from "@/components/ui/button";
 import { Details } from "@/components/ui/details";
 import { mayNotPlay, sitSentence } from "@/lib/availability";
-import { canPlay, carriesPair, discountLink, foundDiscounts, loweredWords, pairPays, sharedPartner, type DiscountCall, type FoundDiscount } from "@/lib/discount";
+import { canPlay, carriesPair, discountLink, foundDiscounts, sharedPartner, type DiscountCall, type FoundDiscount } from "@/lib/discount";
 import { timeOfDay, unbroken } from "@/lib/format";
 import { normName, type PickCandidate } from "@/lib/pick";
-import { barsFrom, gameWords, hitWords, inHundred, judgeAll, pricedBy, times, tooFew, type Bars, type Verdict } from "@/lib/plain";
+import { barsFrom, gameWords, hitWords, inHundred, judgeAll, pricedBy, tooFew, type Bars, type Verdict } from "@/lib/plain";
 import type { PregameStatus } from "@/lib/pregame";
 import { canonStatKey } from "@/lib/research";
 import type { DeskSettings } from "@/lib/settings";
@@ -44,28 +45,17 @@ function useFound({ seen, candidates, payouts, settings: { minEdge, minEv }, now
   return { bars, found };
 }
 
-/** At the top of a page that may say nothing's good: the discounts that are. Nothing without one. */
-export function DiscountToPlay({ className, also, ...from }: From & { /** There are normal picks to play too. */ also: boolean; className?: string }) {
-  const { found } = useFound(from);
-  const good = found.filter(canPlay);
-  const n = good.length;
-  if (n === 0) return null;
-  return (
-    <p className={cn("flex items-start gap-2.5 rounded-lg bg-[var(--panel-2)] px-4 py-3 text-[15px] leading-relaxed text-[var(--fg-muted)]", className)}>
-      <CircleCheck size={18} className="mt-[3px] shrink-0 text-[var(--good)]" aria-hidden />
-      <span>
-        <span className="font-medium text-[var(--fg)]">
-          {also ? (n === 1 ? "There's a discount too" : `There are ${n} discounts too`) : n === 1 ? "One thing is worth playing" : `${n === 2 ? "Two" : n} things are worth playing`}: PrizePicks
-          lowered {loweredWords(good.map((f) => f.d.player))}.
-        </span>{" "}
-        {n === 1 ? "With a good pick next to it that comes" : "Each in its own entry, with a good pick next to it, they come"} out ahead over time, as long as your app still pays{" "}
-        {times(pairPays(from.payouts))}.{" "}
-        <a href="#discounts" className="link whitespace-nowrap">
-          {n === 1 ? "See both picks" : "See them"}
-        </a>
-      </span>
+/** On a page about normal picks: there are discounts to play too. Nothing without one. */
+export function DiscountsToo({ className, ...from }: From & { className?: string }) {
+  const n = useFound(from).found.filter(canPlay).length;
+  return n ? (
+    <p className={cn("text-[15px] leading-relaxed text-[var(--fg-muted)]", className)}>
+      {n === 1 ? "A discount is worth playing" : `${n} discounts are worth playing`} right now, too.{" "}
+      <Link href="/" className="link">
+        See {n === 1 ? "it" : "them"} on Picks
+      </Link>
     </p>
-  );
+  ) : null;
 }
 
 /**
@@ -76,6 +66,7 @@ export function Discounts({
   ready,
   player,
   record,
+  untitled,
   className,
   ...from
 }: From & {
@@ -84,6 +75,8 @@ export function Discounts({
   player?: string;
   /** How the ones the desk called worth using have done. */
   record?: PregameStatus["discounts"];
+  /** What it's in says what these are. */
+  untitled?: boolean;
   className?: string;
 }) {
   const { seen, payouts, now } = from;
@@ -93,8 +86,8 @@ export function Discounts({
   const worth = found.filter((f) => carriesPair(f.call) && !(f.known && mayNotPlay(f.known)));
   const shared = sharedPartner(worth);
   return (
-    <section id="discounts" aria-label="Discounts" className="scroll-mt-20 space-y-3">
-      <Heading note={`PrizePicks' board at ${timeOfDay(found[0]!.d.seenAt)}`}>Discounted right now</Heading>
+    <section aria-label="Discounts" className="space-y-3">
+      {untitled ? null : <Heading note={`PrizePicks' board at ${timeOfDay(found[0]!.d.seenAt)}`}>Lowered right now</Heading>}
       <p className="max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
         {player
           ? "PrizePicks has lowered a number of theirs for a while, so More is easier."
@@ -102,7 +95,7 @@ export function Discounts({
               worth.length ? (worth.length === found.length ? "" : `${worth.length === 1 ? "One of them is" : `${worth.length} of them are`} worth using.`) : `${found.length === 1 ? "It isn't" : "None of them are"} enough for a 2-pick.`
             }`}
       </p>
-      <Panel className="overflow-hidden [&>details:first-child]:border-t-0">
+      <Panel className="overflow-hidden">
         {found.map((f) => (
           <DiscountRow key={f.d.id} found={f} bars={bars} payouts={payouts} ready={ready} open={found.length === 1 && worth.length === 1} />
         ))}
@@ -132,28 +125,30 @@ function DiscountRow({ found: { d, p, call, partner, known }, bars, payouts, rea
   const link = discountLink(d, partner?.c ?? null);
   return (
     <Details
-      className="group/pick border-t border-[var(--grid)]"
+      className="group/pick border-t border-[var(--grid)] first:border-t-0"
       open={open}
       summary={
-        <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-3.5 hover:bg-[var(--panel-2)] sm:grid-cols-[minmax(0,1fr)_minmax(150px,230px)_172px] sm:gap-x-5 lg:max-xl:grid-cols-[minmax(0,1fr)_180px_172px] [&::-webkit-details-marker]:hidden">
+        <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-4 py-3.5 hover:bg-[var(--panel-2)] lg:px-5 [&::-webkit-details-marker]:hidden">
           <span className="min-w-0">
-            <span className="block text-[16px] font-medium leading-snug text-[var(--fg)]">{d.player}</span>
-            <PickWords pick={{ ...d, side: "over" }} className="block text-[15px] leading-snug text-[var(--fg-muted)]" />
+            <span className="block text-[17px] font-bold leading-[22px]">{d.player}</span>
+            <PickWords pick={{ ...d, side: "over" }} className="block text-[16px] leading-[22px] text-[var(--fg-muted)]" />
           </span>
-          <span className="flex items-center justify-end gap-2 sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:justify-between">
-            <VerdictChip verdict={verdict} word={word} />
-            <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/pick:rotate-180" aria-hidden />
+          <span className="w-[86px] text-right">
+            {p != null ? <OutOf p={p} need={bars.trio} quiet={!pairs && call?.verdict !== "trio"} /> : null}
+            <VerdictWord verdict={verdict} word={word} />
           </span>
-          <span className="col-span-2 space-y-0.5 sm:col-span-1 sm:col-start-1 sm:row-start-2">
-            {d.normal != null ? <span className="block text-[13px] leading-snug text-[var(--fg-muted)]">Normally {d.normal}</span> : null}
-            <span className="block text-[13px] leading-snug text-[var(--fg-dim)]">{unbroken(gameWords(d))}</span>
+          <ChevronDown size={18} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/pick:rotate-180" aria-hidden />
+          <span className="col-span-3 mt-0.5 space-y-0.5 text-[14px] leading-[19px] text-[var(--fg-dim)]">
+            <span className="block">
+              {d.normal != null ? <span className="text-[var(--fg-muted)]">Usually {d.normal}. </span> : null}
+              {unbroken(gameWords(d))}
+            </span>
             {pick ? <Did pick={pick} className="block" /> : null}
           </span>
-          {p != null ? <ChanceMeter p={p} need={bars.trio} className="col-span-2 mt-2 sm:col-span-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0" /> : null}
         </summary>
       }
     >
-      <div className="space-y-3.5 px-4 pb-4 pt-0.5 text-[15px] leading-relaxed">
+      <div className="space-y-3.5 px-4 pb-5 pt-0.5 text-[15px] leading-relaxed lg:px-5">
         <p className="max-w-[62ch] text-[var(--fg)]">
           {call ? call.why : d.normal == null ? "The board doesn't say what its normal number is, so the desk can't say how much easier this one is." : "The desk hasn't tested this stat on past games, so it can't say how often this hits."}
         </p>
@@ -169,8 +164,8 @@ function DiscountRow({ found: { d, p, call, partner, known }, bars, payouts, rea
         {call && call.verdict !== "no" ? (
           <>
             <div>
-              <a href={link.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary", className: "h-10" })}>
-                <ExternalLink size={16} aria-hidden /> {partner && !link.missing ? "Open both in PrizePicks" : "Open it in PrizePicks"}
+              <a href={link.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "secondary", size: "mid" })}>
+                {partner && !link.missing ? "Open both in PrizePicks" : "Open it in PrizePicks"}
               </a>
               <p className="mt-1.5 max-w-[62ch] text-[13px] leading-relaxed text-[var(--fg-dim)]">
                 Nothing is entered until you do it there.{partner && link.missing ? ` Add ${partner.c.player} by hand.` : ""} If the app shows another number, skip it.

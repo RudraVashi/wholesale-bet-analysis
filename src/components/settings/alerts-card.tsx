@@ -8,6 +8,7 @@ import { StatusPill } from "@/components/ui/status";
 import { ALERT_HOURS, type AlertStatus } from "@/lib/alerts";
 import { copyText } from "@/lib/client/copy";
 import { timeOfDay } from "@/lib/format";
+import { RESULT_HOURS } from "@/lib/result-alerts";
 
 type Answer = AlertStatus & { problem?: string };
 
@@ -59,14 +60,15 @@ export function AlertsCard() {
 
   return (
     <Card id="alerts" className="scroll-mt-20">
-      <CardHeader className="flex items-center justify-between text-[16px] font-semibold">
+      <CardHeader className="flex items-center justify-between card-title">
         <span>Alerts on your phone</span>
         <StatusPill {...(!s ? { state: "unknown", label: "Checking" } : s.on ? { state: "fresh", label: "On" } : { state: "unknown", label: "Off" })} />
       </CardHeader>
       <CardBody className="space-y-3 text-[14px] leading-relaxed text-[var(--fg-muted)]">
         <p>
           Good numbers can be gone in minutes. With this on, your phone tells you when the desk finds something you can play as it is: an entry, or a discount with a pick to
-          put next to it. Some days there&apos;s nothing, and then it stays quiet.
+          put next to it. Some days there&apos;s nothing, and then it stays quiet. When you&apos;ve tapped “I played it” on an entry, it also tells you how it did once the games
+          are over.
         </p>
         {s?.on && s.topic ? (
           <>
@@ -110,8 +112,8 @@ export function AlertsCard() {
               {s.failed ? ` One at ${timeOfDay(s.failed.at)} didn't go through: ${s.failed.why}.` : ""}
             </p>
             <p className="text-[13px] text-[var(--fg-dim)]">
-              Sent between {hour(ALERT_HOURS.from)} and {hour(ALERT_HOURS.to)}, while the PC is on and the desk is running. They go through ntfy&apos;s servers and say the picks, nothing
-              about you. Anyone who knows the topic can read them, so keep it to yourself.{" "}
+              Sent between {hour(ALERT_HOURS.from)} and {hour(ALERT_HOURS.to)}, results until {hour(RESULT_HOURS.to - 24)}, while the PC is on and the desk is running. They go through
+              ntfy&apos;s servers and say the picks and how they did, nothing about you or your money. Anyone who knows the topic can read them, so keep it to yourself.{" "}
               {renewing ? (
                 <>
                   A new one stops the old one, and you&apos;d subscribe again.{" "}

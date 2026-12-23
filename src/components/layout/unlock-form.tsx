@@ -41,7 +41,7 @@ export function UnlockForm() {
     <div className="mx-auto max-w-sm pt-10">
       <Card>
         <CardBody className="space-y-4">
-          <div className="flex items-center gap-2 text-[16px] font-semibold">
+          <div className="flex items-center gap-2 card-title">
             <Lock size={16} aria-hidden /> Enter your desk passcode
           </div>
           <p className="text-[13px] leading-relaxed text-[var(--fg-muted)]">

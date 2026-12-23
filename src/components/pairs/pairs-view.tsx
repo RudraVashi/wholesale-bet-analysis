@@ -139,7 +139,7 @@ export function PairsView() {
       </div>
 
       {flash ? (
-        <div role="status" className="rounded-lg bg-[var(--accent)]/20 px-3 py-2 text-[13px]">
+        <div role="status" className="rounded-lg bg-[var(--tint)] px-3 py-2 text-[13px]">
           {flash}{" "}
           <Link className="link" href="/slip">
             Open the Slip
@@ -172,7 +172,7 @@ export function PairsView() {
       {stackRows.length > 0 ? (
         <div className="rounded-xl bg-[var(--panel)]">
           <div className="border-b border-[var(--grid)] px-4 py-3">
-            <div className="text-[16px] font-semibold">One player&apos;s stats (Stacks)</div>
+            <div className="card-title">One player&apos;s stats (Stacks)</div>
             <p className="mt-0.5 text-[13px] leading-relaxed text-[var(--fg-muted)]">
               PrizePicks may pay different rates when you pick several stats of one player, and doesn&apos;t publish them, so there&apos;s no EV here.
               Build it in the app and play it only if the payout is at least the <span className="text-[var(--fg)]">Worth it at</span> figure.

@@ -83,7 +83,7 @@ export function SameGameLinks({
   const indep = legs.reduce((s, l) => s * countedOf(l), 1);
   return (
     <div className={cn("rounded-xl bg-[var(--panel)]", className)}>
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--grid)] px-4 py-3 text-[16px] font-semibold">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--grid)] px-4 py-3 card-title">
         <Link2 size={14} className="text-[var(--accent)]" aria-hidden />
         Same-game links
         <span className="text-[12px] font-normal text-[var(--fg-dim)]">

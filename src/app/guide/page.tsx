@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChanceMeter, VerdictChip } from "@/components/simple/verdict";
+import { Headline } from "@/components/simple/parts";
+import { HitBar } from "@/components/simple/ticket";
+import { VerdictChip } from "@/components/simple/verdict";
 import { barsFrom, needInHundred, VERDICT_MEANS, type Verdict } from "@/lib/plain";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
@@ -21,7 +23,7 @@ function Say({ simple, analysis }: { simple: React.ReactNode; analysis: React.Re
   );
 }
 
-const B = ({ children }: { children: React.ReactNode }) => <span className="font-medium text-[var(--fg)]">{children}</span>;
+const B = ({ children }: { children: React.ReactNode }) => <span className="font-bold text-[var(--fg)]">{children}</span>;
 const To = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <Link className="link" href={href}>
     {children}
@@ -30,8 +32,8 @@ const To = ({ href, children }: { href: string; children: React.ReactNode }) => 
 
 function Part({ title, id, className, children }: { title: string; id?: string; className?: string; children: React.ReactNode }) {
   return (
-    <section id={id} className={cn("scroll-mt-16 rounded-xl bg-[var(--panel)] px-4 py-5 sm:px-6", className)}>
-      <h2 className="text-[18px] font-semibold">{title}</h2>
+    <section id={id} className={cn("scroll-mt-16 rounded-xl bg-[var(--panel)] px-[18px] py-5 sm:px-6", className)}>
+      <h2 className="heading">{title}</h2>
       <div className="mt-2.5 max-w-[66ch] space-y-3 text-[15px] leading-relaxed text-[var(--fg-muted)]">{children}</div>
     </section>
   );
@@ -51,8 +53,8 @@ const STEPS: [string, React.ReactNode][] = [
       <Say
         simple={
           <>
-            Open <To href="/">Picks</To>. The answer is at the top, and <To href="/good-picks">Good picks</To> lists every good one of the day. From an hour and
-            a half before the games the desk goes through everything PrizePicks has up every few minutes, by itself. Good numbers are gone fast, so let it{" "}
+            Open <To href="/">Picks</To>. The answer is at the top: what to play, or that there&apos;s nothing good yet. From an hour and a half before the games the desk
+            goes through everything PrizePicks has up every few minutes, by itself. Good numbers are gone fast, so let it{" "}
             <To href="/settings#alerts">send an alert to your phone</To> when it finds one. If nothing comes, there was nothing worth betting that night.
           </>
         }
@@ -68,29 +70,31 @@ const STEPS: [string, React.ReactNode][] = [
     </>,
   ],
   [
-    "Put the good ones on your slip",
-    <>
-      <To href="/slip">
-        <Say simple="My slip" analysis="Slip" />
-      </To>{" "}
-      tells you whether the whole entry is worth playing, how to enter it and how much to put on it. It also looks for hurt players, for numbers PrizePicks has
-      changed, and for money you already have on the same games.
-    </>,
-  ],
-  [
-    "Enter them in the PrizePicks app yourself",
-    <>
-      The desk can&apos;t place anything. Before you pay, check each number: if the app has another one, that pick is off. Then check what the app says the entry
-      pays. If it&apos;s less than your slip expects, type it in there and the desk tells you if it&apos;s still enough.
-    </>,
-  ],
-  [
-    "Save what you played",
+    "Put them in the app yourself",
     <>
       <Say
         simple={
           <>
-            Tap <B>I played this</B> on your slip. It scores itself after the games and keeps your total in <To href="/ledger">Results</To>.
+            Tap <B>Open in PrizePicks</B> under the picks. The desk can&apos;t place anything, so you enter them, and pay, in the app. Check each number first: if the
+            app has another one, that pick is off. Then check what it says the entry pays. If it&apos;s less than the desk said, skip it.
+          </>
+        }
+        analysis={
+          <>
+            The desk can&apos;t place anything. Before you pay, check each number: if the app has another one, that pick is off. Then check what the app says the entry
+            pays. If it&apos;s less than your <To href="/slip">slip</To> expects, type it in there and the desk tells you if it&apos;s still enough.
+          </>
+        }
+      />
+    </>,
+  ],
+  [
+    "Say that you played it",
+    <>
+      <Say
+        simple={
+          <>
+            Tap <B>I played it</B>. It scores itself after the games, keeps your total in <To href="/ledger">Results</To>, and with alerts on your phone tells you how it did.
           </>
         }
         analysis={
@@ -100,6 +104,17 @@ const STEPS: [string, React.ReactNode][] = [
         }
       />{" "}
       Scoring is free and covers the NBA, NFL and NHL, and games won in tennis.
+    </>,
+  ],
+  [
+    "Got picks of your own?",
+    <>
+      Put them on{" "}
+      <To href="/slip">
+        <Say simple="My slip" analysis="the slip" />
+      </To>
+      . It tells you whether they&apos;re worth playing together, and looks for hurt players, for numbers PrizePicks has changed, and for money you already have on the same
+      games.
     </>,
   ],
 ];
@@ -135,11 +150,10 @@ const PAGES: [string, string, string][] = [
 
 export default function GuidePage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <div className="pb-1">
-        <h1 className="text-[24px] font-semibold leading-tight">How it works</h1>
-        <p className="mt-1 text-[15px] leading-relaxed text-[var(--fg-muted)]">What the desk does, what its answers mean and how to use it. Two minutes.</p>
-      </div>
+    <div className="max-w-[860px] space-y-4">
+      <Headline title="How it works" className="pb-1">
+        What the desk does, what its answers mean and how to use it. Two minutes.
+      </Headline>
 
       <Part title="The idea">
         <p>
@@ -159,13 +173,13 @@ export default function GuidePage() {
               ["A great one", 0.61, NEED, "play"],
             ] as [string, number, number, Verdict][]
           ).map(([name, p, need, verdict]) => (
-            <div key={name} className="grid items-center gap-x-4 gap-y-2 sm:grid-cols-[100px_minmax(0,1fr)_130px]">
+            <div key={name} className="grid items-center gap-x-4 gap-y-2 sm:grid-cols-[100px_minmax(0,1fr)_150px]">
               <div className="flex items-center justify-between text-[var(--fg)]">
                 {name}
                 <VerdictChip verdict={verdict} className="sm:hidden" />
               </div>
-              <ChanceMeter p={p} need={need} />
-              <VerdictChip verdict={verdict} className="max-sm:hidden" />
+              <HitBar p={p} need={need} />
+              <VerdictChip verdict={verdict} className="justify-self-start max-sm:hidden" />
             </div>
           ))}
         </div>
@@ -299,7 +313,7 @@ export default function GuidePage() {
 
       <Part title="Want every number?" className="only-simple">
         <p>
-          Switch to <B>Analysis</B> at the top of any page. It has the same picks with everything behind them, and tapping a word with a dotted line says what it
+          Tap <B>More</B>, then <B>Analysis</B>. It has the same picks with everything behind them, and tapping a word with a dotted line says what it
           means. <To href="/glossary">What the words mean</To> has them all in one place.
         </p>
       </Part>

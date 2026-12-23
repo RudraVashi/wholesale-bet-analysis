@@ -27,7 +27,7 @@ export const GoodPicksPage = byView(
 );
 
 export const AppsPage = byView(
-  dynamic(() => import("@/components/apps/apps-view").then((m) => m.SimpleApps), { ssr: false, loading }),
+  dynamic(() => import("@/components/simple/picks-view").then((m) => m.OtherPicks), { ssr: false, loading }),
   dynamic(() => import("@/components/apps/apps-view").then((m) => m.AppsView), { ssr: false, loading }),
 );
 

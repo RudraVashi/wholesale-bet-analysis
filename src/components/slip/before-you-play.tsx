@@ -4,10 +4,8 @@ import { AlertTriangle, CheckCircle2, CircleHelp, RefreshCw, XCircle } from "luc
 import { Button } from "@/components/ui/button";
 import { pct, startTime, timeOfDay } from "@/lib/format";
 import { countedOf, type PickCandidate } from "@/lib/pick";
-import { inHundred, plainPick } from "@/lib/plain";
 import type { CheckLeg, CheckLevel, LegCheck, LineNow, SlipCheck, Swap } from "@/lib/slip-check";
 import type { Side } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 const pickWord = (s: Side) => (s === "over" ? "More" : "Less");
 const lastName = (name: string) => name.replace(/ (jr|sr|ii|iii|iv)\.?$/i, "").split(" ").slice(-1)[0] ?? name;
@@ -36,7 +34,6 @@ export function BeforeYouPlay({
   onCheck,
   onUse,
   onRemove,
-  plain = false,
 }: {
   check: SlipCheck;
   /** Each pick's line right now, by leg id. */
@@ -55,8 +52,6 @@ export function BeforeYouPlay({
   /** Puts a line in a pick's place. */
   onUse: (leg: CheckLeg, c: PickCandidate) => void;
   onRemove: (leg: CheckLeg) => void;
-  /** The Simple view's words and sizes. */
-  plain?: boolean;
 }) {
   const top = ICON[ready ? (check.level ?? "clear") : "unknown"];
   // A green tick reads as a go-ahead, so it's grey on a slip that loses money.
@@ -97,7 +92,6 @@ export function BeforeYouPlay({
               c={c}
               moved={lines.get(c.leg.id)?.moved?.pick ?? null}
               swap={swaps.get(c.leg.id) ?? null}
-              plain={plain}
               locked={check.stage === "logged"}
               onUse={onUse}
               onRemove={onRemove}
@@ -109,7 +103,7 @@ export function BeforeYouPlay({
       {ready && check.moving ? (
         <p className="border-t border-[var(--grid)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--fg-muted)]">
           Already played it? Then there&apos;s nothing to fix: numbers and prices move both ways after you&apos;re in, and PrizePicks keeps the number you took.{" "}
-          {plain ? "Save it with \u201cI played this\u201d" : "Log it to the ledger"}, and the desk only watches for injuries from then on.
+          Log it to the ledger, and the desk only watches for injuries from then on.
         </p>
       ) : null}
 
@@ -139,7 +133,6 @@ function Flagged({
   c,
   moved,
   swap,
-  plain,
   locked,
   onUse,
   onRemove,
@@ -148,7 +141,6 @@ function Flagged({
   /** The same pick at PrizePicks' new number. */
   moved: PickCandidate | null;
   swap: Swap | null;
-  plain: boolean;
   /** The entry is in, so there's nothing left to change. */
   locked: boolean;
   onUse: (leg: CheckLeg, c: PickCandidate) => void;
@@ -156,38 +148,31 @@ function Flagged({
 }) {
   const { leg } = c;
   const { Icon, color, word } = ICON[c.level ?? "look"];
-  const text = "text-[14px]";
   return (
     <li className="space-y-1.5 px-4 py-3">
       <div className="flex items-start gap-2">
         <Icon size={14} strokeWidth={2.25} className="mt-[3px] shrink-0" style={{ color }} aria-label={word} />
         <div className="min-w-0">
           <span className="text-[15px] font-medium text-[var(--fg)]">{leg.player}</span>{" "}
-          <span className={cn("text-[var(--fg-muted)]", text, !plain && "num")}>{plain ? plainPick(leg) : `${pickWord(leg.side)} ${leg.line} ${leg.stat}`}</span>
+          <span className="num text-[14px] text-[var(--fg-muted)]">
+            {pickWord(leg.side)} {leg.line} {leg.stat}
+          </span>
           {c.findings.map((f) => (
-            <p key={f.kind} className={cn("leading-relaxed text-[var(--fg-muted)]", text)}>
+            <p key={f.kind} className="text-[14px] leading-relaxed text-[var(--fg-muted)]">
               {f.text}
               {f.detail ? <span className="text-[var(--fg-dim)]"> ESPN: {f.detail}</span> : null}
             </p>
           ))}
           {swap && !locked ? (
-            plain ? (
-              <p className={cn("leading-relaxed text-[var(--fg-muted)]", text)}>
-                Next best: <span className="text-[var(--fg)]">{swap.c.player}</span>, {plainPick(swap.c)} ({startTime(swap.c.startsAt)}). Hits about{" "}
-                {inHundred(countedOf(swap.c))} times in 100.
-                {swap.bent.includes("same_game") ? " It's in the same game as another of your picks." : ""}
-              </p>
-            ) : (
-              <p className={cn("leading-relaxed text-[var(--fg-muted)]", text)}>
-                Next best: <span className="text-[var(--fg)]">{swap.c.player}</span>{" "}
-                <span className="num">
-                  {pickWord(swap.c.side)} {swap.c.line} {swap.c.stat}
-                </span>{" "}
-                ({startTime(swap.c.startsAt)}), counted <span className="num text-[var(--fg)]">{pct(countedOf(swap.c))}</span>
-                {swap.c.adjusted ? ", odds-adjusted" : ""}
-                {swap.bent.includes("same_game") ? ", shares a game with another pick" : ""}.
-              </p>
-            )
+            <p className="text-[14px] leading-relaxed text-[var(--fg-muted)]">
+              Next best: <span className="text-[var(--fg)]">{swap.c.player}</span>{" "}
+              <span className="num">
+                {pickWord(swap.c.side)} {swap.c.line} {swap.c.stat}
+              </span>{" "}
+              ({startTime(swap.c.startsAt)}), counted <span className="num text-[var(--fg)]">{pct(countedOf(swap.c))}</span>
+              {swap.c.adjusted ? ", odds-adjusted" : ""}
+              {swap.bent.includes("same_game") ? ", shares a game with another pick" : ""}.
+            </p>
           ) : null}
         </div>
       </div>

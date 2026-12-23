@@ -7,7 +7,7 @@ import { BehindBadge } from "@/components/board/behind-badge";
 import { PastBadge, TopMark } from "@/components/good/marks";
 import { Discounts } from "@/components/research/discounts";
 import { PricesAsOf } from "@/components/simple/parts";
-import { Standing } from "@/components/simple/pick-row";
+import { Standing } from "@/components/simple/standing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -112,7 +112,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   return (
     <Card>
       <div className="border-b border-[var(--grid)] px-4 py-3">
-        <h2 className="text-[16px] font-semibold text-[var(--fg)]">{title}</h2>
+        <h2 className="card-title">{title}</h2>
         {note ? <p className="mt-0.5 max-w-[80ch] text-[13px] leading-relaxed text-[var(--fg-muted)]">{note}</p> : null}
       </div>
       <div className="overflow-x-auto">{children}</div>

@@ -37,7 +37,7 @@ export function ProofCard() {
   const { Icon, color } = LOOK[proof.level];
   return (
     <section aria-labelledby={id} className="rounded-xl bg-[var(--panel)] px-4 py-4">
-      <h2 id={id} className="text-[16px] font-semibold text-[var(--fg)]">
+      <h2 id={id} className="card-title">
         Is the desk any good?
       </h2>
       <div className="mt-2 flex items-start gap-2.5">

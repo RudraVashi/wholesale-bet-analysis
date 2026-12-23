@@ -1,0 +1,42 @@
+import { pickemOutcome, type LedgerBet, type LegResult } from "@/lib/ledger";
+import { countWord, times } from "@/lib/plain";
+import type { PayoutTable } from "@/lib/types";
+
+/** How a slip is doing once its games start: what's hit so far, and what the entry pays, or still can. Pure and client-safe. */
+
+export interface SlipScore {
+  hits: number;
+  misses: number;
+  /** Picks that don't count: the player sat, or landed right on the number. */
+  out: number;
+  open: number;
+  /** What it pays times the money put in, with everything left hitting. Null without an entry to go by. */
+  pays: number | null;
+}
+
+export function slipScore(results: LegResult[], entry: Pick<LedgerBet, "entryKey" | "allHitPays">, payouts: PayoutTable): SlipScore {
+  const count = (...of: LegResult[]) => results.filter((r) => of.includes(r)).length;
+  return {
+    hits: count("hit"),
+    misses: count("miss"),
+    out: count("void", "push"),
+    open: count("open"),
+    pays: pickemOutcome({ ...entry, legs: results.map((r) => ({ result: r === "open" ? "hit" : r })) }, payouts).multiplier,
+  };
+}
+
+export function scoreTitle({ hits, misses, out, open }: SlipScore): string {
+  const counted = hits + misses;
+  if (open === 0) return counted ? `${hits} of ${counted} hit` : "None of these counted";
+  return counted + out === 0 ? "Nothing finished yet" : `${hits} hit, ${misses} missed so far`;
+}
+
+/** Under it: what that comes to. */
+export function scoreLine({ hits, misses, out, open, pays }: SlipScore, power: boolean): string {
+  const smaller = out ? ` ${out === 1 ? "One doesn't" : `${countWord(out).replace(/^./, (c) => c.toUpperCase())} don't`} count, so it pays as a smaller entry.` : "";
+  if (pays == null) return "Each pick is scored once its game is over.";
+  if (open === 0) return `${pays === 0 ? "It pays nothing." : pays === 1 ? "You get your money back." : `It pays ${times(pays)} your money.`}${smaller}`;
+  if (pays === 0) return `It has already lost: ${power ? "one miss ends a Power Play" : "that's too many misses for a Flex Play"}.`;
+  if (hits + misses + out === 0) return `It pays ${times(pays)} if they all hit. Each is scored once its game is over.`;
+  return `Still alive: it pays ${times(pays)} if ${open === 1 ? "the last one hits" : "the rest hit"}.${smaller}`;
+}

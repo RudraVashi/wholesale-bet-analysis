@@ -231,14 +231,6 @@ export function foundDiscounts<T extends PickCandidate>(
     .sort((a, b) => (a.call ? RANK[a.call.verdict] : RANK.no) - (b.call ? RANK[b.call.verdict] : RANK.no) || (b.p ?? 0) - (a.p ?? 0));
 }
 
-/** Whose number PrizePicks lowered, for a sentence about one or more discounts: "A's number", "A's and B's numbers", "3 numbers". */
-export function loweredWords(players: string[]): string {
-  const who = [...new Set(players)].map((p) => `${p}'s`);
-  if (players.length === 1) return `${who[0]} number`;
-  if (who.length === 1) return `${players.length} of ${who[0]} numbers`;
-  return who.length === 2 ? `${who.join(" and ")} numbers` : `${players.length} numbers`;
-}
-
 /** The pick that's next to more than one of these, and next to how many: when it misses, each of those entries loses. Null when they all have their own. */
 export function sharedPartner(found: Pick<FoundDiscount, "partner">[]): { player: string; entries: number } | null {
   const next = new Map<string, number>();

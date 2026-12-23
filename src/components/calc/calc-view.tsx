@@ -94,7 +94,7 @@ export function CalcView() {
       <PageHead title="Calculators">For bets the Board doesn&apos;t carry: game lines, futures, any Kalshi or Polymarket contract.</PageHead>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader className="text-[16px] font-semibold">Odds converter</CardHeader>
+          <CardHeader className="card-title">Odds converter</CardHeader>
           <CardBody className="space-y-3">
             <PriceInput label="Price" value={conv} fmt={convFmt} onValue={setConv} onFmt={setConvFmt} />
             <div>
@@ -107,7 +107,7 @@ export function CalcView() {
         </Card>
 
         <Card>
-          <CardHeader className="text-[16px] font-semibold">De-vig a two-way market</CardHeader>
+          <CardHeader className="card-title">De-vig a two-way market</CardHeader>
           <CardBody className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <Field label="Side A (American)">
@@ -138,7 +138,7 @@ export function CalcView() {
         </Card>
 
         <Card>
-          <CardHeader className="text-[16px] font-semibold">EV and stake</CardHeader>
+          <CardHeader className="card-title">EV and stake</CardHeader>
           <CardBody className="space-y-3">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <div className="col-span-2 sm:col-span-1">
@@ -176,7 +176,7 @@ export function CalcView() {
         </Card>
 
         <Card>
-          <CardHeader className="text-[16px] font-semibold">PrizePicks entry pricer</CardHeader>
+          <CardHeader className="card-title">PrizePicks entry pricer</CardHeader>
           <CardBody className="space-y-3">
             <Field label="Fair probability of each leg, in % (2 to 6 legs)">
               <Input className="h-8" value={legsRaw} onChange={(e) => setLegsRaw(e.target.value)} />

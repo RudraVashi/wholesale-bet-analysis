@@ -7,7 +7,7 @@ import { useAvailability, type AvailabilityState } from "@/lib/client/availabili
 import { readBoard, useLedger, useSlip, type SlipLeg } from "@/lib/client/desk";
 import { useRecent } from "@/lib/client/recent";
 import { gatherLines } from "@/lib/gather";
-import type { PickCandidate } from "@/lib/pick";
+import { slipIds, type PickCandidate } from "@/lib/pick";
 import type { DeskSettings } from "@/lib/settings";
 import { picksOfYours, withSides, type Yours } from "@/lib/shown";
 import type { BoardPayload, CheatSheetPayload, PayoutTable } from "@/lib/types";
@@ -84,14 +84,9 @@ export function usePickCandidates({
   return { candidates, boardsReady, rows: gathered.rows, availability };
 }
 
-/** Slip legs from the cheat sheet have no board row; they're keyed by prop and side instead. */
-export const SHEET_ROW = "sheet:";
-
 export function candidateSlipLeg(c: PickCandidate): SlipLeg {
-  const rowId = c.rowId ?? `${SHEET_ROW}${c.key}`;
   return {
-    id: `${rowId}:${c.side}`,
-    rowId,
+    ...slipIds(c),
     league: c.league,
     side: c.side,
     player: c.player,

@@ -15,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { StatTile } from "@/components/ui/stat-tile";
 import { Term } from "@/components/ui/term";
 import { UndoBar, type Undoable } from "@/components/ui/undo-bar";
+import { venueName } from "@/lib/apps";
 import { newId, useLedger, useSettings, useStatus } from "@/lib/client/desk";
 import { useLedgerGraders } from "@/lib/client/ledger-graders";
 import { useLimitCheck } from "@/lib/client/limits";
@@ -31,16 +32,14 @@ import {
 import { americanFromDecimal, money, pct, pts, signedMoney, signedPct, stamp } from "@/lib/format";
 import { americanToDecimal } from "@/lib/pricing/odds";
 import { entryLabel, findEntry } from "@/lib/pricing/pickem";
-import { BOOKS, bookLabel, type PayoutTable } from "@/lib/types";
+import { BOOKS, type PayoutTable } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const VENUES = [...Object.keys(BOOKS), "prizepicks", "other"];
 const BET_RESULTS = ["open", "won", "lost", "push", "void"] as const;
 const LEG_RESULTS = ["open", "hit", "miss", "push", "void"] as const;
 
-function venueLabel(v: string) {
-  return v === "prizepicks" ? "PrizePicks" : v === "other" ? "Other" : v === "game-lines" ? "Game lines" : bookLabel(v);
-}
+const venueLabel = (v: string) => venueName(v) ?? (v === "other" ? "Other" : "Game lines");
 
 function percentInput(v: number | null | undefined) {
   return v == null ? "" : String(Math.round(v * 1000) / 10);
@@ -351,7 +350,7 @@ export function LedgerView() {
 
       {curve.length >= 2 ? (
         <Card>
-          <CardHeader className="text-[16px] font-semibold">Running profit: actual vs expected</CardHeader>
+          <CardHeader className="card-title">Running profit: actual vs expected</CardHeader>
           <CardBody>
             <EquityChart points={curve} />
           </CardBody>

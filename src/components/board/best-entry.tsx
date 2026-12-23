@@ -3,7 +3,7 @@
 import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BehindBadge } from "@/components/board/behind-badge";
-import { Standing } from "@/components/simple/pick-row";
+import { Standing } from "@/components/simple/standing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { chip } from "@/components/ui/chip";
@@ -139,7 +139,7 @@ export function BestEntry({
   return (
     <section aria-labelledby="best-entry-title" className="rounded-xl bg-[var(--panel)]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--grid)] px-4 py-3">
-        <h2 id="best-entry-title" className="text-[16px] font-semibold">
+        <h2 id="best-entry-title" className="card-title">
           Best {entryLabel(entry)} right now
         </h2>
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Sports">
@@ -364,7 +364,7 @@ export function BestEntry({
                       aria-pressed={k === key}
                       className={cn(
                         "flex min-h-9 items-center justify-between gap-2 rounded-lg px-3 py-1 text-left text-[13px] md:min-h-8",
-                        k === key ? "bg-[var(--accent)]/30" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
+                        k === key ? "bg-[var(--tint)]" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
                       )}
                     >
                       <span className="text-[var(--fg-muted)]">{entryLabel(b.entry)}</span>

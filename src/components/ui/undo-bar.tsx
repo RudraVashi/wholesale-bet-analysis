@@ -22,13 +22,13 @@ export function UndoBar({ change, onClose }: { change: Undoable; onClose: () => 
   return (
     <div
       role="status"
-      className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] z-30 flex items-center justify-between gap-3 rounded-xl border border-[var(--accent)] bg-[var(--panel)] px-4 py-2.5 text-[14px] shadow-xl md:inset-x-auto md:bottom-5 md:right-5 md:max-w-[440px]"
+      className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] z-30 flex items-center justify-between gap-3 rounded-xl bg-[var(--panel-3)] px-4 py-1.5 text-[15px] shadow-xl md:inset-x-auto md:bottom-5 md:right-5 md:max-w-[440px]"
     >
       <span className="min-w-0 text-[var(--fg)]">{change.text}</span>
       <span className="flex shrink-0 items-center gap-1">
         <button
           type="button"
-          className="h-9 px-2 font-medium text-[var(--accent)] hover:underline"
+          className="h-11 px-2 font-bold text-[var(--tint-fg)] hover:underline"
           onClick={() => {
             change.undo();
             onClose();
@@ -36,7 +36,7 @@ export function UndoBar({ change, onClose }: { change: Undoable; onClose: () => 
         >
           Undo
         </button>
-        <button type="button" className="flex h-9 w-8 items-center justify-center text-[var(--fg-dim)] hover:text-[var(--fg)]" onClick={onClose} aria-label="Dismiss">
+        <button type="button" className="flex h-11 w-9 items-center justify-center text-[var(--fg-muted)] hover:text-[var(--fg)]" onClick={onClose} aria-label="Dismiss">
           <X size={14} />
         </button>
       </span>

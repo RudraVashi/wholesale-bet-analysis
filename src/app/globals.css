@@ -1,47 +1,75 @@
 @import "tailwindcss";
 
 /*
- * Dark desk theme. Chart and status colors were validated against the panel
- * surface (#141518): diverging blue/red pass CVD separation (ΔE 20.7) and 3:1 contrast.
+ * The Ticket look in dark gray (Dec 22, 2026). Nothing here is bright on purpose: one soft green for what
+ * hits, one clay for what doesn't, and the light button for the thing to do next. Every color on a page is
+ * one of these, so another set can take their place. Checked on each surface it's used on: words 4.5:1 or
+ * more, marks 3:1, and the two lines of a chart apart for color-blind readers (ΔE 8 or more).
  */
 :root {
   color-scheme: dark;
-  --bg: #0b0b0c;
-  --panel: #141518;
-  --panel-2: #1b1d21;
-  --panel-3: #24272c;
-  --border: #2a2d33;
-  --grid: #26282d;
-  --axis: #474747;
-  --fg: #efefef;
-  --fg-muted: #9c9c9c;
-  --fg-dim: #8a8a8a;
-  --accent: #338ced;
-  /* Filled buttons: dark enough for white words on it (4.8:1). */
-  --accent-strong: #2473c8;
-  --accent-fg: #ffffff;
-  /* Diverging pair: positive edge / negative edge. Marks only, never text. */
-  --pos: #338ced;
-  --neg: #eb6263;
-  --mid: #383838;
+  --bg: #17191c;
+  /* The menus, and boxes that sit back from a ticket. */
+  --bar: #1e2125;
+  /* A ticket, and two steps up from it. */
+  --panel: #25292e;
+  --panel-2: #2d3238;
+  --panel-3: #363c44;
+  /* What's chosen, in a row of choices. */
+  --chosen: #40474f;
+  --border: #3a4048;
+  --grid: #3a4048;
+  --axis: #525a64;
+  --fg: #eceef0;
+  --fg-strong: #ffffff;
+  --fg-muted: #b4bac1;
+  --fg-dim: #a0a8b1;
+  --accent: #86b8a6;
+  /* The button for the thing to do next: light, with dark words on it. */
+  --accent-strong: #eceef0;
+  --accent-fg: #17191c;
+  /* A label, or something you picked. */
+  --tint: #33413d;
+  --tint-fg: #bfe0d4;
+  /* More and money made, Less and money lost. */
+  --pos: #86b8a6;
+  --neg: #dca37e;
+  --mid: #4a515a;
   /* Series 2 (expected value line). */
-  --series-2: #e76624;
+  --series-2: #7f8fd6;
   /* Status: always paired with an icon and a word. */
-  --good: #0aac23;
-  --good-text: #53c556;
-  --warn: #fbb315;
-  --serious: #f18a59;
-  --critical: #dc3c3d;
-  --danger: #eb6263;
-  --font-display: "IBM Plex Mono", ui-monospace, monospace;
-  --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --good: #86b8a6;
+  --good-text: #a5d1c1;
+  --warn: #d8bd7c;
+  --serious: #dca37e;
+  --critical: #e39487;
+  --danger: #e39487;
+  --font-body: Archivo, ui-sans-serif, system-ui, sans-serif;
+  /* How wide a page gets, and the room beside it. */
+  --page: 1400px;
+  --gutter: 12px;
+}
+html[data-view="simple"] {
+  --page: 1200px;
+  --gutter: 18px;
+}
+@media (min-width: 768px) {
+  html,
+  html[data-view="simple"] {
+    --gutter: 24px;
+  }
 }
 
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--fg);
   --font-sans: var(--font-body);
-  --font-mono: var(--font-display);
+}
+
+@theme {
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1.125rem;
 }
 
 * {
@@ -55,6 +83,7 @@ body {
 
 body {
   margin: 0;
+  accent-color: var(--accent);
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-body);
@@ -64,8 +93,49 @@ body {
   background: color-mix(in oklab, var(--accent) 40%, transparent);
 }
 
-.mono {
-  font-family: var(--font-display);
+.page {
+  max-width: var(--page);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+/* Narrow and heavy: page titles, headings and the numbers that matter. */
+.headline,
+.title,
+.heading,
+.card-title,
+.big {
+  font-weight: 800;
+  font-stretch: 88%;
+}
+.headline {
+  font-size: 40px;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.title {
+  font-size: 28px;
+  line-height: 1.1;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+.heading {
+  font-size: 22px;
+  line-height: 1.2;
+}
+.card-title {
+  font-size: 19px;
+  line-height: 1.25;
+}
+@media (min-width: 1024px) {
+  .headline {
+    font-size: 52px;
+    line-height: 1.02;
+  }
+  .heading {
+    font-size: 25px;
+  }
 }
 
 .num {
@@ -86,17 +156,10 @@ html[data-view="analysis"] .only-simple,
 html[data-view="simple"] .only-analysis {
   display: none !important;
 }
-/* Lined up with the Simple pages, which are narrower. */
-@media (min-width: 1152px) {
-  html[data-view="simple"] .page-foot {
-    max-width: 1120px;
-    padding-inline: 0;
-  }
-}
 html[data-view="simple"] [data-view-tab="simple"],
 html[data-view="analysis"] [data-view-tab="analysis"] {
-  background: color-mix(in oklab, var(--fg) 15%, var(--panel-2));
-  color: var(--fg);
+  background: var(--chosen);
+  color: var(--fg-strong);
 }
 
 /* A word with a meaning behind it, and the box that says it (components/ui/term) */
@@ -117,7 +180,7 @@ html[data-view="analysis"] [data-view-tab="analysis"] {
   margin: 0;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--panel-3);
   color: var(--fg);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);

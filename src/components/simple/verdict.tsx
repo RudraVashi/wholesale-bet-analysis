@@ -1,53 +1,45 @@
 import { CircleAlert, CircleCheck, CircleHelp, CircleMinus, Clock3, Eye, UserX, type LucideIcon } from "lucide-react";
-import { inHundred, needInHundred, VERDICT_WORD, type Verdict } from "@/lib/plain";
+import { inHundred, VERDICT_WORD, type Verdict } from "@/lib/plain";
 import { cn } from "@/lib/utils";
 
-/** Only picks that deserve a second look get a color: a page of skips shouldn't be a wall of red. */
-const LOOK: Record<Verdict, { Icon: LucideIcon; icon: string; text: string; bg: string }> = {
-  play: { Icon: CircleCheck, icon: "var(--good)", text: "var(--good-text)", bg: "color-mix(in srgb, var(--good) 16%, transparent)" },
-  check: { Icon: CircleAlert, icon: "var(--warn)", text: "var(--fg)", bg: "color-mix(in srgb, var(--warn) 14%, transparent)" },
-  trio: { Icon: CircleCheck, icon: "var(--accent)", text: "var(--fg)", bg: "color-mix(in srgb, var(--accent) 14%, transparent)" },
-  number: { Icon: Eye, icon: "var(--warn)", text: "var(--fg)", bg: "color-mix(in srgb, var(--warn) 14%, transparent)" },
-  skip: { Icon: CircleMinus, icon: "var(--fg-dim)", text: "var(--fg-muted)", bg: "var(--panel-2)" },
-  sit: { Icon: UserX, icon: "var(--warn)", text: "var(--fg)", bg: "color-mix(in srgb, var(--warn) 14%, transparent)" },
-  unsure: { Icon: CircleHelp, icon: "var(--fg-dim)", text: "var(--fg-muted)", bg: "var(--panel-2)" },
-  started: { Icon: Clock3, icon: "var(--fg-dim)", text: "var(--fg-muted)", bg: "var(--panel-2)" },
+const GOOD = { Icon: CircleCheck, icon: "var(--good)", word: "font-bold text-[var(--good-text)]", box: "bg-[var(--tint)] text-[var(--tint-fg)]" };
+const LOOK_FIRST = { icon: "var(--warn)", word: "font-bold text-[var(--warn)]", box: "bg-[color-mix(in_srgb,var(--warn)_18%,transparent)] text-[var(--fg)]" };
+const QUIET = { icon: "var(--fg-dim)", word: "text-[var(--fg-dim)]", box: "bg-[var(--panel-2)] text-[var(--fg-muted)]" };
+
+/** Only picks that deserve a second look get a color: a page of skips shouldn't be a wall of it. */
+const LOOK: Record<Verdict, { Icon: LucideIcon; icon: string; word: string; box: string }> = {
+  play: GOOD,
+  trio: GOOD,
+  check: { ...LOOK_FIRST, Icon: CircleAlert },
+  number: { ...LOOK_FIRST, Icon: Eye },
+  sit: { ...LOOK_FIRST, Icon: UserX },
+  skip: { ...QUIET, Icon: CircleMinus },
+  unsure: { ...QUIET, Icon: CircleHelp },
+  started: { ...QUIET, Icon: Clock3 },
 };
 
-/** A pick's verdict: icon and words, never color alone. */
+/** A pick's verdict in a box of its own: icon and words, never color alone. */
 export function VerdictChip({ verdict, word, className }: { verdict: Verdict; /** In place of the usual words. */ word?: string; className?: string }) {
-  const { Icon, icon, text, bg } = LOOK[verdict];
+  const { Icon, icon, box } = LOOK[verdict];
   return (
-    <span className={cn("inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-medium", className)} style={{ background: bg, color: text }}>
-      <Icon size={15} strokeWidth={2.25} style={{ color: icon }} aria-hidden />
+    <span className={cn("inline-flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[14px] font-bold", box, className)}>
+      <Icon size={16} strokeWidth={2.25} className="shrink-0" style={{ color: icon }} aria-hidden />
       {word ?? VERDICT_WORD[verdict]}
     </span>
   );
 }
 
-/**
- * How often a pick hits, out of 100, against what it needs. The bar has to reach the line; the words
- * beside it say the same, so it reads without the picture. No `need` inside an entry already found
- * good enough: there the picks count together.
- */
-export function ChanceMeter({ p, need, big, className }: { p: number; need?: number; big?: boolean; className?: string }) {
-  const hits = inHundred(p, need);
-  const bar = need == null ? null : needInHundred(need);
+/** The same without the box, under a number. */
+export function VerdictWord({ verdict, word }: { verdict: Verdict; word?: string }) {
+  // On two lines it's "Good in a" and "3-pick", not "Good in a 3-" and "pick".
+  return <span className={cn("block text-balance text-[14px] leading-[17px]", LOOK[verdict].word)}>{(word ?? VERDICT_WORD[verdict]).replaceAll("-", "\u2011")}</span>;
+}
+
+/** "71 in 100", with the number standing out in a list. `quiet`: it isn't one to play. */
+export function OutOf({ p, need, quiet }: { p: number; need?: number; quiet?: boolean }) {
   return (
-    <span className={cn("flex items-center gap-3", className)}>
-      <span className={cn("relative min-w-0 flex-1 rounded-full bg-[var(--panel-3)]", big ? "h-2.5" : "h-1.5")} aria-hidden>
-        <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent)]" style={{ width: `${hits}%` }} />
-        {bar == null ? null : (
-          <span
-            className={cn("absolute w-0.5 -translate-x-1/2 rounded-full bg-[var(--fg)] ring-2 ring-[var(--panel)]", big ? "-inset-y-1.5" : "-inset-y-1")}
-            style={{ left: `${bar}%` }}
-          />
-        )}
-      </span>
-      <span className={cn("shrink-0 whitespace-nowrap tabular-nums text-[var(--fg-muted)]", big ? "text-[15px]" : "text-[13px]")}>
-        <span className="font-medium text-[var(--fg)]">{hits} in 100</span>
-        {bar == null ? null : `, needs ${bar}`}
-      </span>
+    <span className="block whitespace-nowrap">
+      <span className={cn("big text-[26px] leading-7", quiet && "text-[var(--fg-muted)]")}>{inHundred(p, need)}</span> <span className="text-[14px] text-[var(--fg-dim)]">in 100</span>
     </span>
   );
 }

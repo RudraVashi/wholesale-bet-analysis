@@ -189,7 +189,7 @@ export function AiAnalyst({
   return (
     <section aria-labelledby="ai-title" className="rounded-xl bg-[var(--panel)]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3">
-        <h2 id="ai-title" className="text-[16px] font-semibold text-[var(--fg)]">
+        <h2 id="ai-title" className="card-title">
           AI analyst
         </h2>
         <span className="text-[13px] text-[var(--fg-dim)]">A second opinion from {name} on today&apos;s best-priced lines</span>

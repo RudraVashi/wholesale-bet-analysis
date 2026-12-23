@@ -202,5 +202,10 @@ describe("sending them", () => {
     assert.equal(r.newTopic, true);
     // The other desk's slip and settings count too.
     assert.deepEqual([r.beforeSlip, r.otherSlip, r.otherApps], [false, true, false]);
+    // An entry you played: nothing until its games are over, then once, also after midnight.
+    assert.deepEqual([r.duringGames, r.finished, r.pastMidnight, r.countsToday], [[0, 0], [1, 0, 2], 0, 1]);
+    const { topic, ...said } = r.finishedSaid as Record<string, unknown>;
+    assert.notEqual(topic, r.topic);
+    assert.deepEqual(said, { title: "2 of 2 hit: pays 3×", message: "Hit: Ann, less than 20.5 points (9)\nHit: Bob, less than 20.5 points (9)\nYour 2-pick Power Play on PrizePicks.", priority: 3 });
   });
 });

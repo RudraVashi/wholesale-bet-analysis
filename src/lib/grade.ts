@@ -46,6 +46,9 @@ export interface GradeOutcome {
   retry: boolean;
 }
 
+/** Whether the desk can look up how a league's picks did. */
+export const canGrade = (league: string): boolean => researchLeague(league) != null || league.toUpperCase() === TENNIS;
+
 /** When a record is worth sending to be graded: its game should be over. */
 export function readyToGrade(r: Pick<GradeRequest, "league" | "startsAt">, now: number): boolean {
   const rl = researchLeague(r.league);

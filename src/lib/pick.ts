@@ -147,6 +147,15 @@ export function sideToShow<T extends PickCandidate>(c: T): T {
   return (keep ? c.side !== keep : countedOf(c) < 0.5 && !c.oneWay) ? (otherSide(c) as T) : c;
 }
 
+/** Rows from the cheat sheet have no board row; on the slip they go by prop and side instead. */
+export const SHEET_ROW = "sheet:";
+
+/** A pick's row and id on the slip. */
+export function slipIds(c: Pick<PickCandidate, "rowId" | "key" | "side">): { rowId: string; id: string } {
+  const rowId = c.rowId ?? `${SHEET_ROW}${c.key}`;
+  return { rowId, id: `${rowId}:${c.side}` };
+}
+
 export function propKey(player: string, stat: string, line: number): string {
   return `${normName(player)}|${normName(stat)}|${line}`;
 }

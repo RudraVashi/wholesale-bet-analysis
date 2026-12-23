@@ -14,7 +14,7 @@ export function Badge({
 }) {
   const tones = {
     default: "border-transparent text-[var(--fg)] bg-[var(--panel-3)]",
-    accent: "border-transparent text-[var(--fg)] bg-[var(--accent)]/25",
+    accent: "border-transparent text-[var(--tint-fg)] bg-[var(--tint)]",
     muted: "border-transparent px-0 text-[var(--fg-dim)] bg-transparent",
     outline: "border-[var(--border)] text-[var(--fg-muted)] bg-transparent",
   };

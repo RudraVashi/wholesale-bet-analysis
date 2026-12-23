@@ -3,31 +3,31 @@
 import {
   BookA,
   Calculator,
+  ChartNoAxesColumn,
   ChevronDown,
   CircleCheck,
   Cloud,
   CloudOff,
   Compass,
-  Ellipsis,
   Gamepad2,
   Ghost,
   LayoutList,
   Link2,
   ListChecks,
-  NotebookText,
+  Menu as MenuIcon,
   RefreshCw,
   Settings,
   Smartphone,
   Swords,
   Target,
   Ticket,
-  Trophy,
   UserSearch,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useState } from "react";
+import { HEAD_SLOT } from "@/components/layout/head-slot";
 import { LimitBanner } from "@/components/layout/limit-banner";
 import { ViewSwitch } from "@/components/layout/view-switch";
 import { useSlip } from "@/lib/client/desk";
@@ -39,95 +39,93 @@ import type { View } from "@/lib/view";
 interface NavItem {
   href: string;
   label: string;
-  /** For the phone tab bar, where the label doesn't fit. */
-  short?: string;
   Icon: LucideIcon;
 }
 
 interface Menu {
-  /** Always in reach: the phone tab bar, and first on a wide screen. */
+  /** Always in reach: the phone's tab bar, and first on a wide screen. */
   main: NavItem[];
-  /** Beside the main ones where there's room, under More on a phone. */
+  /** Beside those on a screen with the room, under More on one without. */
   wide: NavItem[];
   /** Under More everywhere. */
   more: NavItem[];
 }
 
 const GOOD: NavItem = { href: "/good-picks", label: "Good picks", Icon: CircleCheck };
-const APPS: NavItem = { href: "/apps", label: "Other apps", Icon: Smartphone };
 const PLAYERS: NavItem = { href: "/players", label: "Players", Icon: UserSearch };
 const ALTS: NavItem = { href: "/alts", label: "Goblins & demons", Icon: Ghost };
+const HELP: NavItem[] = [
+  { href: "/guide", label: "How it works", Icon: Compass },
+  { href: "/glossary", label: "What the words mean", Icon: BookA },
+];
 const SETTINGS: NavItem = { href: "/settings", label: "Settings", Icon: Settings };
 
 const MENUS: Record<View, Menu> = {
   simple: {
     main: [
       { href: "/", label: "Picks", Icon: ListChecks },
-      GOOD,
       { href: "/slip", label: "My slip", Icon: Ticket },
-      { href: "/games", label: "Games", Icon: Swords },
-      { href: "/ledger", label: "Results", Icon: Trophy },
+      { href: "/ledger", label: "Results", Icon: ChartNoAxesColumn },
     ],
     wide: [{ ...PLAYERS, label: "Look up a player" }],
-    more: [
-      APPS,
-      ALTS,
-      { href: "/guide", label: "How it works", Icon: Compass },
-      { href: "/glossary", label: "What the words mean", Icon: BookA },
-      SETTINGS,
-    ],
+    more: [GOOD, { href: "/games", label: "Who's likely to win", Icon: Swords }, ALTS, ...HELP, SETTINGS],
   },
   analysis: {
     main: [
       { href: "/", label: "Board", Icon: LayoutList },
-      GOOD,
-      { href: "/games", label: "Game lines", short: "Games", Icon: Swords },
       { href: "/slip", label: "Slip", Icon: Ticket },
-      { href: "/ledger", label: "Ledger", Icon: NotebookText },
+      { href: "/ledger", label: "Ledger", Icon: ChartNoAxesColumn },
     ],
-    wide: [ALTS, { href: "/track", label: "Track record", Icon: Target }, PLAYERS],
+    wide: [GOOD, { href: "/games", label: "Game lines", Icon: Swords }, ALTS, { href: "/track", label: "Track record", Icon: Target }, PLAYERS],
     more: [
-      APPS,
+      { href: "/apps", label: "Other apps", Icon: Smartphone },
       { href: "/pairs", label: "Same-game pairs", Icon: Link2 },
       { href: "/esports", label: "Esports", Icon: Gamepad2 },
       { href: "/calc", label: "Calculators", Icon: Calculator },
-      { href: "/guide", label: "How it works", Icon: Compass },
-      { href: "/glossary", label: "What the words mean", Icon: BookA },
+      ...HELP,
       SETTINGS,
     ],
   },
 };
 const VIEWS: View[] = ["simple", "analysis"];
+/** Where a view has the room for `wide`: beside the main pages, and gone from More. Whole class names, or Tailwind doesn't find them. */
+const ROOM: Record<View, { beside: string; under: string }> = {
+  simple: { beside: "md:inline-flex", under: "md:hidden" },
+  analysis: { beside: "min-[1180px]:inline-flex", under: "min-[1180px]:hidden" },
+};
 
 /** Pages only Analysis lists. Opened from Simple, they say they use betting terms. */
 const ANALYSIS_ONLY = ["/track", "/pairs", "/esports", "/calc"];
 
 const isActive = (href: string, pathname: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
-function SlipCount({ className }: { className?: string }) {
+/** How many picks are on the slip: a mark on the phone's tab, a number in brackets in the wide menu. */
+function SlipCount({ badge }: { badge?: boolean }) {
   const { legs, hydrated } = useSlip();
   if (!hydrated || legs.length === 0) return null;
-  return (
-    <span className={cn("rounded-full bg-[var(--accent-strong)] px-1.5 py-px text-[12px] font-medium leading-tight tabular-nums text-white", className)}>
+  return badge ? (
+    <span className="absolute left-[calc(50%+6px)] top-1.5 min-w-[18px] rounded-full bg-[var(--accent-strong)] px-1 text-center text-[12px] font-bold leading-[18px] text-[var(--accent-fg)]">
       {legs.length}
       <span className="sr-only"> on your slip</span>
     </span>
+  ) : (
+    <>&nbsp;({legs.length})</>
   );
 }
 
 const SYNC: Record<Exclude<SyncState, "off">, { Icon: LucideIcon; word: string; title: string }> = {
-  synced: { Icon: Cloud, word: "Synced", title: "Your slip, bets and settings match your other devices" },
-  syncing: { Icon: RefreshCw, word: "Syncing", title: "Matching your slip, bets and settings with your other devices" },
+  synced: { Icon: Cloud, word: "Same on all your devices", title: "Your slip, bets and settings match your other devices" },
+  syncing: { Icon: RefreshCw, word: "Updating your devices", title: "Matching your slip, bets and settings with your other devices" },
   offline: { Icon: CloudOff, word: "Not syncing", title: "Couldn't reach the desk. Changes are kept on this device until it's back." },
 };
 
-function SyncMark({ state }: { state: SyncState }) {
+function SyncMark({ state, className }: { state: SyncState; className?: string }) {
   if (state === "off") return null;
   const { Icon, word, title } = SYNC[state];
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-[var(--fg-dim)]" title={title}>
+    <span className={cn("inline-flex shrink-0 items-center gap-2 text-[13px] text-[var(--fg-muted)]", className)} title={title}>
       <Icon size={15} className={state === "offline" ? "text-[var(--warn)]" : undefined} aria-hidden />
-      <span className={state === "offline" ? "text-[var(--fg-muted)]" : "sr-only lg:not-sr-only"}>{word}</span>
+      {word}
     </span>
   );
 }
@@ -142,14 +140,24 @@ function MoreList({ items, pathname }: { items: NavItem[]; pathname: string }) {
         href={href}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] md:min-h-10 md:text-[14px]",
-          active ? "bg-[var(--panel-3)] text-[var(--fg)]" : "text-[var(--fg-muted)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)]",
+          "flex min-h-12 items-center gap-3.5 rounded-lg px-3 text-[17px] font-semibold md:min-h-11 md:text-[16px]",
+          active ? "bg-[var(--chosen)] text-[var(--fg-strong)]" : "text-[var(--fg)] hover:bg-[var(--panel-3)]",
         )}
       >
-        <Icon size={18} aria-hidden /> {label}
+        <Icon size={20} className={active ? undefined : "text-[var(--fg-muted)]"} aria-hidden /> {label}
       </Link>
     );
   });
+}
+
+/** Under the pages in More: which view this is, and whether your devices match. */
+function MoreFoot({ state, onView }: { state: SyncState; onView: () => void }) {
+  return (
+    <div className="mt-2 space-y-2.5 border-t border-[var(--border)] px-3 pb-2 pt-3">
+      <ViewSwitch className="w-full" onChange={onView} />
+      <SyncMark state={state} />
+    </div>
+  );
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -176,22 +184,23 @@ export function Shell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [moreOpen]);
 
-  if (bare) return <main className="mx-auto max-w-[1400px] px-3 py-4 pt-[max(1rem,env(safe-area-inset-top))]">{children}</main>;
+  if (bare) return <main className="page py-4 pt-[max(1rem,env(safe-area-inset-top))]">{children}</main>;
 
   const toggleMore = () => setMoreAt(moreOpen ? null : pathname);
+  const closeMore = () => setMoreAt(null);
   return (
     <div className="min-h-screen pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
-      {moreOpen ? <button className="fixed inset-0 z-40 cursor-default bg-black/50 md:bg-transparent" aria-label="Close menu" onClick={() => setMoreAt(null)} /> : null}
+      {moreOpen ? <button className="fixed inset-0 z-40 cursor-default bg-black/50 md:bg-transparent" aria-label="Close menu" onClick={closeMore} /> : null}
 
-      <header className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--bg)]/95 pt-[env(safe-area-inset-top)] backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-3 px-3 sm:px-4 lg:gap-6">
-          <Link href="/" className="mono shrink-0 text-[14px] font-medium tracking-[0.18em] text-[var(--fg)]">
-            EDGE DESK
-          </Link>
+      {/* A phone has no header, only a cover behind the clock and the battery so the page doesn't slide under them. */}
+      <div className="fixed inset-x-0 top-0 z-50 h-[env(safe-area-inset-top)] bg-[var(--bg)] md:hidden" aria-hidden />
+      <header className="sticky top-0 z-50 hidden bg-[var(--bar)] pt-[env(safe-area-inset-top)] md:block">
+        <div className="page flex min-h-16 items-center gap-6">
           {VIEWS.map((v) => {
             const { main, wide, more } = MENUS[v];
+            const link = cn("min-h-11 items-center whitespace-nowrap transition-colors", v === "simple" ? "text-[17px]" : "text-[15px]");
             return (
-              <nav key={v} className={cn("hidden min-w-0 items-center gap-0.5 md:flex", `only-${v}`)} aria-label="Main">
+              <nav key={v} className={cn("flex min-w-0 items-center", v === "simple" ? "gap-6" : "gap-5", `only-${v}`)} aria-label="Main">
                 {[...main, ...wide].map((item, i) => {
                   const active = isActive(item.href, pathname);
                   return (
@@ -200,13 +209,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       href={item.href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "h-9 items-center whitespace-nowrap rounded-lg px-2 text-[14px] transition-colors lg:px-2.5",
-                        i < main.length ? "inline-flex" : "hidden min-[1180px]:inline-flex",
-                        active ? "bg-[var(--panel-3)] text-[var(--fg)]" : "text-[var(--fg-muted)] hover:text-[var(--fg)]",
+                        link,
+                        i < main.length ? "inline-flex" : `hidden ${ROOM[v].beside}`,
+                        active ? "font-bold text-[var(--fg-strong)]" : "font-semibold text-[var(--fg-muted)] hover:text-[var(--fg)]",
                       )}
                     >
                       {item.label}
-                      {item.href === "/slip" ? <SlipCount className="ml-1.5" /> : null}
+                      {item.href === "/slip" ? <SlipCount /> : null}
                     </Link>
                   );
                 })}
@@ -216,35 +225,44 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     onClick={toggleMore}
                     aria-expanded={moreOpen}
                     className={cn(
-                      "inline-flex h-9 items-center gap-1 rounded-lg px-2 text-[14px] transition-colors hover:text-[var(--fg)] lg:px-2.5",
-                      moreOpen || more.some((m) => isActive(m.href, pathname)) ? "text-[var(--fg)]" : "text-[var(--fg-muted)]",
+                      link,
+                      "inline-flex gap-1 hover:text-[var(--fg)]",
+                      moreOpen || more.some((m) => isActive(m.href, pathname)) ? "font-bold text-[var(--fg-strong)]" : "font-semibold text-[var(--fg-muted)]",
                     )}
                   >
-                    More <ChevronDown size={14} className={cn("transition-transform", moreOpen && "rotate-180")} aria-hidden />
+                    More <ChevronDown size={16} className={cn("transition-transform", moreOpen && "rotate-180")} aria-hidden />
                   </button>
                   {moreOpen ? (
-                    <div className="absolute right-0 top-11 hidden w-60 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-1.5 shadow-2xl md:block">
-                      <div className="min-[1180px]:hidden">
+                    <div className="absolute left-0 top-12 hidden max-h-[calc(100dvh-80px)] w-72 overflow-y-auto rounded-xl bg-[var(--panel)] p-2 shadow-2xl ring-1 ring-[var(--border)] md:block">
+                      <div className={ROOM[v].under}>
                         <MoreList items={wide} pathname={pathname} />
                       </div>
                       <MoreList items={more} pathname={pathname} />
+                      <MoreFoot state={sync.state} onView={closeMore} />
                     </div>
                   ) : null}
                 </div>
               </nav>
             );
           })}
-          <div className="ml-auto flex items-center gap-3">
-            <SyncMark state={sync.state} />
-            <ViewSwitch />
+          <div className="ml-auto flex items-center gap-4">
+            {sync.state === "offline" ? <SyncMark state={sync.state} /> : null}
+            {/* Filled by the page: see head-slot. */}
+            <div id={HEAD_SLOT} />
+            <ViewSwitch className="only-analysis" />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1400px] px-3 py-4 sm:px-4 sm:py-6">
+      <main className="page pb-6 pt-[max(18px,calc(env(safe-area-inset-top)+10px))] md:pt-8">
+        {sync.state === "offline" ? (
+          <p role="status" className="mb-4 flex items-start gap-2.5 rounded-lg bg-[var(--bar)] px-4 py-3 text-[14px] leading-snug text-[var(--fg-muted)] md:hidden">
+            <CloudOff size={16} className="mt-px shrink-0 text-[var(--warn)]" aria-hidden /> Can&apos;t reach the desk. What you change stays on this phone until it&apos;s back.
+          </p>
+        ) : null}
         <LimitBanner />
         {ANALYSIS_ONLY.some((p) => isActive(p, pathname)) ? (
-          <div className="only-simple mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-[var(--panel)] px-4 py-3 text-[14px] text-[var(--fg-muted)]">
+          <div className="only-simple mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-[var(--bar)] px-4 py-3 text-[14px] text-[var(--fg-muted)]">
             This is an Analysis page, so it uses betting terms.
             <Link className="link" href="/glossary">
               What the words mean
@@ -256,7 +274,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         ) : null}
         {children}
       </main>
-      <footer className="page-foot mx-auto max-w-[1400px] px-4 pb-8 pt-2 text-[12px] leading-relaxed text-[var(--fg-dim)]">
+      <footer className="page pb-8 pt-2 text-[12px] leading-relaxed text-[var(--fg-dim)]">
         For research only: it places no bets, and it isn&apos;t betting or financial advice. Prices come from{" "}
         <a className="link" href="https://prizepicksapi.com/?ref=attribution" target="_blank" rel="noreferrer">
           Data by PrizePicks API
@@ -269,44 +287,30 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {VIEWS.map((v) => {
         const { main, wide, more } = MENUS[v];
         const rest = [...wide, ...more];
+        const tab = (active: boolean) =>
+          cn("relative flex h-16 flex-1 flex-col items-center justify-center gap-[3px] text-[13px]", active ? "font-bold text-[var(--fg-strong)]" : "font-semibold text-[var(--fg-muted)]");
         return (
           <div key={v} className={cn("md:hidden", `only-${v}`)}>
             {moreOpen ? (
-              <div className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] z-50 rounded-xl border border-[var(--border)] bg-[var(--panel)] p-1.5 shadow-2xl">
+              <div className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] z-50 max-h-[calc(100dvh-96px-env(safe-area-inset-bottom)-env(safe-area-inset-top))] overflow-y-auto rounded-xl bg-[var(--panel)] p-2 shadow-2xl ring-1 ring-[var(--border)]">
                 <MoreList items={rest} pathname={pathname} />
+                <MoreFoot state={sync.state} onView={closeMore} />
               </div>
             ) : null}
-            <nav
-              className="fixed inset-x-0 bottom-0 z-50 border-t border-[var(--border)] bg-[var(--bg)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
-              aria-label="Tabs"
-            >
-              {/* Widths follow the words, so six fit on the narrowest phone. */}
-              <div className="flex px-1">
-                {main.map(({ href, label, short, Icon }) => {
+            <nav className="fixed inset-x-0 bottom-0 z-50 bg-[var(--bar)] pb-[env(safe-area-inset-bottom)]" aria-label="Pages">
+              <div className="flex px-2">
+                {main.map(({ href, label, Icon }) => {
                   const active = isActive(href, pathname);
                   return (
-                    <Link
-                      key={href}
-                      href={href}
-                      aria-current={active ? "page" : undefined}
-                      className={cn("relative flex h-16 flex-auto flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-[12px]", active ? "text-[var(--fg)]" : "text-[var(--fg-dim)]")}
-                    >
-                      <Icon size={22} aria-hidden className={active ? "text-[var(--accent)]" : undefined} />
-                      {short ?? label}
-                      {href === "/slip" ? <SlipCount className="absolute right-[calc(50%-24px)] top-1.5" /> : null}
+                    <Link key={href} href={href} aria-current={active ? "page" : undefined} className={tab(active)}>
+                      <Icon size={24} strokeWidth={2.2} aria-hidden />
+                      {label}
+                      {href === "/slip" ? <SlipCount badge /> : null}
                     </Link>
                   );
                 })}
-                <button
-                  type="button"
-                  onClick={toggleMore}
-                  aria-expanded={moreOpen}
-                  className={cn(
-                    "flex h-16 flex-auto flex-col items-center justify-center gap-1 px-1 text-[12px]",
-                    moreOpen || rest.some((m) => isActive(m.href, pathname)) ? "text-[var(--fg)]" : "text-[var(--fg-dim)]",
-                  )}
-                >
-                  <Ellipsis size={22} aria-hidden />
+                <button type="button" onClick={toggleMore} aria-expanded={moreOpen} className={tab(moreOpen || rest.some((m) => isActive(m.href, pathname)))}>
+                  <MenuIcon size={24} strokeWidth={2.2} aria-hidden />
                   More
                 </button>
               </div>

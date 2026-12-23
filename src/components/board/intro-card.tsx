@@ -15,7 +15,7 @@ export function IntroCard() {
   const { setView } = useView();
   if (!hydrated || dismissed) return null;
   return (
-    <section className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-[var(--accent)]/15 py-3 pl-4 pr-2" aria-label="About these pages">
+    <section className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-[var(--tint)] py-3 pl-4 pr-2" aria-label="About these pages">
       <div className="min-w-0 flex-1 basis-[280px] text-[14px] leading-relaxed">
         <p className="font-medium text-[var(--fg)]">These pages show every number behind the picks.</p>
         <p className="text-[var(--fg-muted)]">

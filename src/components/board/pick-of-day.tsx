@@ -15,7 +15,6 @@ import { Term } from "@/components/ui/term";
 import { mayNotPlay, sitSentence, whyNotPlay, type Availability } from "@/lib/availability";
 import { behindOf, behindStory } from "@/lib/behind";
 import type { AvailabilityState } from "@/lib/client/availability";
-import { SHEET_ROW } from "@/lib/client/candidates";
 import type { SheetCheck, SlipLeg } from "@/lib/client/desk";
 import { usePickOfDay } from "@/lib/client/pick-of-day";
 import { ago, ageSeconds, clock, dayLabel, lineFreshness, pct, signedPct, stamp, startTime, timeOfDay } from "@/lib/format";
@@ -30,6 +29,7 @@ import {
   marketSummary,
   PICK_DEFAULTS,
   propKey,
+  SHEET_ROW,
   wasGood,
   type LockWait,
   type MissReason,
@@ -325,7 +325,7 @@ export function PickOfDay({
     >
       {/* Header */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--grid)] px-4 py-3">
-        <h2 id="potd-title" className="text-[16px] font-semibold text-[var(--fg)]">
+        <h2 id="potd-title" className="card-title">
           Pick of the Day
         </h2>
         {shown ? <span className="text-[13px] text-[var(--fg-muted)]">{dayLabel(shown.startsAt)}</span> : null}
@@ -649,7 +649,7 @@ export function PickOfDay({
           </div>
         ) : (
           <div className="space-y-2 text-[14px] leading-relaxed">
-            <div className="text-[16px] font-semibold text-[var(--fg)]">No pick today</div>
+            <div className="card-title">No pick today</div>
             {outcome.considered === 0 ? (
               <p className="text-[var(--fg-muted)]">
                 No priced standard lines in the next {PICK_DEFAULTS.horizonHours} hours.
