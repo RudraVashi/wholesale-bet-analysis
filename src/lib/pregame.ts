@@ -498,8 +498,8 @@ export interface PregameStatus {
    * credit for it, only the free list's without one, and none while it isn't looking.
    */
   confirms: "any" | "listed" | null;
-  /** PrizePicks' whole board: when it was last read, and the lines on it for games still to start. */
-  board: { at: string; lines: number } | null;
+  /** PrizePicks' whole board: when it was last read, and the lines on it for games still to start. `whole`: whole numbers too, so no credit is needed for those. */
+  board: { at: string; lines: number; whole: boolean } | null;
   /** The phone gets an alert when there's something to play. `sent`: what today's said to play. */
   alerts?: boolean;
   sent?: { at: string; play: KeptPlay }[];

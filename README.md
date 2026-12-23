@@ -336,10 +336,11 @@ free cheat sheet. The desk looks for them by itself, with no page open, for as l
   half-point number in five leagues, about 1,600 on a full night where the sheet has 200 (`src/lib/full-board.ts`).
   It's read about 50 minutes before each wave of games, again when an entry's numbers need checking, and when
   someone opens a page in the last 90 minutes and the last read is over 10 minutes old.
-- **What credits are for.** The board leaves out whole numbers and a few stats. Up to 3 PrizePicks credits a day
-  fill that in. A page costs 1 credit and is 100 standard lines of one stat for games that start close together:
-  the one where the books' prices have moved the most since they opened, on lines the board didn't have, and only
-  when that should turn up a good pick in at least one game.
+- **What credits are for.** PropLine's board has every normal line, so none are spent while it answers. OddsPapi's
+  leaves out whole numbers and a few stats, and up to 3 PrizePicks credits a day fill that in. A page costs 1 credit
+  and is 100 standard lines of one stat for games that start close together: the one where the books' prices have
+  moved the most since they opened, on lines the board didn't have, and only when that should turn up a good pick in
+  at least one game.
 - **Making sure of the numbers.** In the last hours before a game PrizePicks changes about one number in five an
   hour, and the good ones go first: half within 20 minutes. So a pick whose number hasn't been seen for 15
   minutes, or that only looks good since it was, is marked **Check the number**. And an entry whose numbers were
@@ -547,6 +548,9 @@ measured against today's line, and books move lines after streaks, so this measu
 streak beat the line posted at the time.
 
 ## API credits
+
+With a PropLine key the desk doesn't need them for its picks: PrizePicks' whole board comes free with it (see Extra
+books). They're the last resort, and what the Board's own buttons spend.
 
 The Free plan has 100 credits a month. One board page (100 priced props) costs 5; an esports check costs 1 per game with lines (a compact read of up to 100);
 coverage, the payout table and the public cheat sheet (`/prizepicks-plays-today`, used by

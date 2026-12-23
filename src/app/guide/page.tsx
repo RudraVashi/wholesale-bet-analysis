@@ -387,9 +387,10 @@ export default function GuidePage() {
 
       <Part title="What costs credits" className="only-analysis">
         <p>
-          New PrizePicks lines come from the PrizePicks API: 100 credits a month on the free plan. Buttons that spend them say how many, like{" "}
-          <B>Refresh page · 5 cr</B>, and the desk asks before it dips into the reserve you set. Everything else is free, including the cheat sheet, results, history
-          and game lines. No button on the Simple pages spends any.
+          Your picks don&apos;t: PropLine has PrizePicks&apos; whole board for free, and the desk reads it every few minutes. Credits are for the PrizePicks API, 100
+          a month on its free plan, and one brings 100 lines at most, so they come last. Buttons that spend them say how many, like <B>Refresh page · 5 cr</B>, and the
+          desk asks before it dips into the reserve you set. Everything else is free, including the cheat sheet, results, history and game lines. No button on the
+          Simple pages spends any.
         </p>
         <p>
           One thing can spend by itself: <To href="/settings#evening">the check before games</To>, up to 3 credits a day, or fewer if you say so in Settings. While
@@ -398,8 +399,9 @@ export default function GuidePage() {
           taken one down. The others each load 100 lines the board didn&apos;t have, of the stat where the sportsbooks&apos; prices have moved the most.
         </p>
         <p>
-          Credits buy rows, not games. The Board already lists every game on the free cheat sheet. To see more of one, pick it there and use{" "}
-          <B>Load every standard line · 1 cr</B>: up to 100 standard lines starting at that game&apos;s time, so games that start together share a read. PrizePicks
+          Credits buy rows, not games. The Board already lists every game on PrizePicks&apos; whole board and the free cheat sheet. To see more of one when PropLine
+          doesn&apos;t answer, pick it there and use <B>Load every standard line · 1 cr</B>: up to 100 standard lines starting at that game&apos;s time, so games that
+          start together share a read. PrizePicks
           sends them in its own order, so one read can be nearly all one game&apos;s; <B>Next 100 · 1 cr</B> reads further.
         </p>
         <p>

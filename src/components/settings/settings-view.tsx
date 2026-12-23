@@ -316,7 +316,8 @@ export function SettingsView() {
               <NumField label="Keep in reserve" value={settings.creditReserve} step="1" onCommit={(v) => set({ creditReserve: Math.round(v) })} />
             </div>
             <div className="text-[var(--fg-muted)]">
-              Each board page (100 priced props) costs 5 credits, and 100 of a game time&apos;s lines cost 1. Coverage and the payout table are free.
+              With a PropLine key your picks don&apos;t need these: PrizePicks&apos; whole board comes free with it. Each board page (100 priced
+              props) costs 5 credits, and 100 of a game time&apos;s lines cost 1. Coverage and the payout table are free.
               Nothing is spent unless you press a button, apart from the check before games (below), which keeps to its own limit. Answers are
               kept in <code className="num">.cache/</code>. Free plan prices run 5–10 minutes behind.{" "}
               <a className="link" href="https://prizepicksapi.com/pricing" target="_blank" rel="noreferrer">

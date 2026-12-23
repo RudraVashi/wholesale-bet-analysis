@@ -753,7 +753,7 @@ export function BoardView() {
           <StatusPill
             state={lineFreshness(ageSeconds(wholeBoard.at, now))}
             label={`Whole board ${ago(ageSeconds(wholeBoard.at, now))}`}
-            title={`${wholeBoard.lines.toLocaleString()} normal PrizePicks lines, read ${clock(wholeBoard.at)} without credits. It leaves out whole numbers, goblins and demons.`}
+            title={`${wholeBoard.lines.toLocaleString()} normal PrizePicks lines, read ${clock(wholeBoard.at)} without credits. ${wholeBoard.whole ? "Only goblins and demons aren't on it" : "It leaves out whole numbers, goblins and demons"}.`}
           />
         ) : null}
         {health?.nextUpdateAt ? (

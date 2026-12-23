@@ -80,9 +80,12 @@ export function PregameCard() {
             ))}
           </Select>
           <span className="mt-1 block text-[12px] text-[var(--fg-dim)]">
-            {s?.left != null ? `${s.left} left this month. ` : ""}The whole board leaves out whole numbers, like 8 where the sportsbooks have 8.5. Credits are for
-            those: each shows the desk up to {PAGE_LINES} picks of one stat, and one is kept to make sure an entry&apos;s numbers still hold. They cost no money: the
-            free plan gives 100 a month and stops there.
+            {s?.left != null ? `${s.left} left this month. ` : ""}
+            {s?.board?.whole
+              ? "None are needed now: PropLine has every normal number for free. When it doesn't answer, the board leaves out"
+              : "The whole board leaves out"}{" "}
+            whole numbers, like 8 where the sportsbooks have 8.5. Credits are for those: each shows the desk up to {PAGE_LINES} picks of one stat, and one is kept to
+            make sure an entry&apos;s numbers still hold. They cost no money: the free plan gives 100 a month and stops there.
           </span>
         </label>
         {t ? (

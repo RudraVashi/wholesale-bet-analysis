@@ -525,7 +525,7 @@ function boardSeen(board: FullBoard): PregameStatus["board"] {
   const reads = Object.entries(board).flatMap(([league, r]) => (covered(league) ? [r] : []));
   const newest = Math.max(...reads.map((r) => Date.parse(r.at)));
   const recent = reads.filter((r) => newest - Date.parse(r.at) <= 30 * 60_000);
-  return recent.length ? { at: recent.map((r) => r.at).sort()[0]!, lines: recent.reduce((n, r) => n + r.offers.length, 0) } : null;
+  return recent.length ? { at: recent.map((r) => r.at).sort()[0]!, lines: recent.reduce((n, r) => n + r.offers.length, 0), whole: recent.every((r) => r.whole) } : null;
 }
 
 /** How the check stands, given when the games the desk has lines for start. Spends nothing. */
