@@ -71,8 +71,18 @@ export async function accept(name: string): Promise<void> {
   await fs.writeFile(path.join(inFolder(name), "said.json"), JSON.stringify(now, null, 1));
 }
 
-/** Keeps a few looks of a league's night. False when there weren't enough before its busiest start. */
+/** Drops the evenings there are too many of. Once a run: two at a time get in each other's way. */
+export async function pruneEvenings(): Promise<void> {
+  for (const old of (await evenings()).slice(KEEP)) await fs.rm(inFolder(old), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
+/**
+ * Keeps a few looks of a league's night. False when there weren't enough before its busiest start. One that's kept
+ * already stays as it is, however often its night is gone over: only accept() changes what the desk should say of it.
+ */
 export async function keepEvening(league: string, day: string, lines: LineScore[]): Promise<boolean> {
+  const name = `${day}-${league}`;
+  if (await fs.stat(path.join(inFolder(name), "said.json")).catch(() => null)) return true;
   const start = busiestStart(lines);
   const files = (await filesOf(league, day)).filter((f) => !f.spare);
   const looks: Entry[] = [];
@@ -83,10 +93,8 @@ export async function keepEvening(league: string, day: string, lines: LineScore[
   // With each look go the apps' lines and the rules it went by: the newest by then, which are saved moments after it.
   const by = (kind: Entry["kind"], at: number) => files.findLast((x) => x.kind === kind && x.at <= at + 5_000) ?? files.find((x) => x.kind === kind);
   const all = new Set([...looks, ...looks.flatMap((f) => [by("apps", f.at), by("rules", f.at)])].flatMap((f) => f?.path ?? []));
-  const name = `${day}-${league}`;
   await fs.mkdir(inFolder(name), { recursive: true });
   for (const from of all) await fs.copyFile(from, path.join(inFolder(name), path.basename(from)));
   await accept(name);
-  for (const old of (await evenings()).slice(KEEP)) await fs.rm(inFolder(old), { recursive: true, force: true });
   return true;
 }

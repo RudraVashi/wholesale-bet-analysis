@@ -33,11 +33,11 @@ export interface Silence {
 }
 
 /**
- * The league whose prices have stopped with a game near: the one that starts the soonest. Null when none have.
+ * The leagues whose prices have stopped with a game near, the one that starts the soonest first.
  * `last`: when each league last had new ones. `awake`: since when the desk has been running without a break, as a PC that
  * just woke up has old prices and nothing's wrong.
  */
-export function silentLeague(games: Iterable<readonly [string, readonly number[]]>, last: ReadonlyMap<string, number>, awake: number, now: number): Silence | null {
+export function silentLeagues(games: Iterable<readonly [string, readonly number[]]>, last: ReadonlyMap<string, number>, awake: number, now: number): Silence[] {
   const out: Silence[] = [];
   for (const [league, starts] of games) {
     const start = Math.min(...starts.filter((t) => t > now));
@@ -45,25 +45,28 @@ export function silentLeague(games: Iterable<readonly [string, readonly number[]
     const read = last.get(league) ?? null;
     if (now - Math.max(read ?? 0, start - LEAD_MS, awake) >= STOPPED_MS) out.push({ league, last: read, start });
   }
-  return out.sort((a, b) => a.start - b.start)[0] ?? null;
+  return out.sort((a, b) => a.start - b.start);
 }
 
 const iso = (t: number) => new Date(t).toISOString();
 
 /** What to say about prices now, given what went out today: that they stopped, that they're back, or nothing. `last`: when each league last had new ones. */
-export function alarmDue(sent: SentAlert[], silence: Silence | null, last: ReadonlyMap<string, number>, now: number): Alert | null {
-  const said = sent.findLast((s) => s.kind === "prices");
-  const [, what, of] = said?.key.split("|") ?? [];
+export function alarmDue(sent: SentAlert[], silent: Silence[], last: ReadonlyMap<string, number>, now: number): Alert | null {
+  // The last thing said of each league. One whose games ran out before its prices came back stays as it was, and is nothing to the others.
+  const told = new Map(sent.flatMap((s) => {
+    const [kind, what, league] = s.key.split("|");
+    return kind === "prices" ? [[league!, { what, at: Date.parse(s.at) }] as const] : [];
+  }));
   const say = (state: "stopped" | "back", league: string, title: string, message: string): Alert => ({ kind: "prices", key: `prices|${state}|${league}|${iso(now)}`, title, message, url: null, who: [] });
-  if (what === "stopped") {
-    const read = last.get(of!) ?? 0;
-    return read > Date.parse(said!.at) ? say("back", of!, "Prices are back", `New ${of} prices came in at ${timeOfDay(iso(read))}. What the desk shows is up to date again.`) : null;
+  for (const [league, { what, at }] of told) {
+    const read = last.get(league) ?? 0;
+    if (what === "stopped" && read > at) return say("back", league, "Prices are back", `New ${league} prices came in at ${timeOfDay(iso(read))}. What the desk shows for them is up to date again.`);
   }
-  // `said` is the last "back" by now, which came after the last "stopped".
+  const silence = silent.find(({ league }) => told.get(league)?.what !== "stopped");
   if (!silence || sent.some((s) => s.key.startsWith("prices|stopped") && now - Date.parse(s.at) < AGAIN_MS)) return null;
   const { league, last: read, start } = silence;
   const since = read == null ? `The desk has no ${league} prices` : `No new ${league} prices since ${atTime(iso(read), now)}`;
-  return say("stopped", league, "Prices have stopped", `${since}, and the next game starts at ${timeOfDay(iso(start))}. What the desk shows may be out of date, so hold off until you hear they're back.`);
+  return say("stopped", league, "Prices have stopped", `${since}, and the next game starts at ${timeOfDay(iso(start))}. What the desk shows for ${league} may be out of date, so hold off on those until you hear they're back.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +206,9 @@ export function nightCheck(tonight: ScoredLeague[], before: ScoredLeague[] = [],
   }
   return out;
 }
+
+/** What to say when the prices it reads can't be saved, since `at`. */
+export const logFinding = (at: string): Finding => ({ id: "log", level: "wrong", text: `The prices it reads haven't been saved since ${timeOfDay(at)}, so games since then can't be scored. The PC's disk may be full.` });
 
 /** For the phone, when something's wrong. Null when nothing is. */
 export function checkAlert(day: string, findings: Finding[]): Alert | null {

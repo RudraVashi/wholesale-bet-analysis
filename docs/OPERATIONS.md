@@ -45,6 +45,7 @@ what its tab says either: the passcode is at the top.
 |---|---|
 | Every 3 minutes by day, 2 with a game near, 20 at night | Reads prices and boards, keeps each read in the price log, looks for something worth playing, and tells the phone |
 | Prices stop for 15 minutes with a game near | Tells the phone, once an hour at most |
+| Prices can't be saved for 15 minutes | Says so on Track record and tells the phone, once a day |
 | Once a night's games are over | Says how the entries did |
 | The morning after | Goes over the whole night from the log, scores every line, checks itself, and says so if something's wrong |
 

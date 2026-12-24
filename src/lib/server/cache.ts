@@ -139,9 +139,10 @@ export async function removeJson(key: string): Promise<void> {
  * Not a cache: the synced slip, bets and settings (sync-*), the saved prices behind the Track
  * record (track-*), what the check before games spent and found (pregame), how what it judged turned out (scored-*), the
  * phone alerts' address and what was sent (alerts), the sides you've been shown (shown), and the extra books' reads
- * (books-*), which come out of an allowance and expire on their own. The price log is a folder, which this never touches.
+ * (books-*), which come out of an allowance and expire on their own, and which build the phone app runs (phone-*). The
+ * price log is a folder, which this never touches.
  */
-const KEPT = ["sync-", "track-", "books-", "pregame", "alerts", "shown", "scored"];
+const KEPT = ["sync-", "track-", "books-", "pregame", "alerts", "shown", "scored", "phone-"];
 
 /** Removes cached API answers, shared ones included. Keeps the credit ledger so the budget guard still knows what is left. */
 export async function clearCache(keep: string[] = []): Promise<number> {

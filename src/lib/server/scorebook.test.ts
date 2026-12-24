@@ -21,7 +21,10 @@ interface Out {
   early: Brief;
   got: Brief;
   kept: number;
-  evening: { enough: boolean[]; name: string; copies: string[]; looks: string[]; near: string[]; same: boolean; other: boolean };
+  evening: { enough: boolean[]; name: string; copies: string[]; looks: string[]; near: string[]; same: boolean; other: boolean; untouched: boolean };
+  died: unknown[];
+  stands: boolean;
+  lost: unknown[];
   notYet: unknown;
   checked: string;
   days: unknown[];
@@ -50,12 +53,16 @@ it("goes over a night from the prices it saved, the morning after", async (t) =>
   assert.deepEqual(o.due, { soon: null, first: day, again: null, later: day, after: null });
   assert.deepEqual([o.early.waiting, o.early.asked], [1, ["games of 20261225", "game 1"]]);
   assert.deepEqual([o.got.waiting, o.got.asked], [0, ["games of 20261225", "game 2"]]);
-  assert.deepEqual([o.notYet, o.checked, o.days], [null, day, [[day, true, ["NBA"]]]]);
+  assert.deepEqual([o.notYet, o.checked, o.days], [null, day, [["2026-12-24", false, []], [day, true, ["NBA"]]]]);
 
   // Five looks before the busiest start, six minutes apart, kept for the tests.
   const { near, ...evening } = o.evening;
-  assert.deepEqual(evening, { enough: [true, false], name: `${day}-NBA`, copies: [...Array(5).fill("apps"), ...Array(5).fill("lines"), "rules", "said"], looks: ["23:34", "23:40", "23:46", "23:52", "23:58"], same: true, other: false });
+  assert.deepEqual(evening, { enough: [true, false], name: `${day}-NBA`, copies: [...Array(5).fill("apps"), ...Array(5).fill("lines"), "rules", "said"], looks: ["23:34", "23:40", "23:46", "23:52", "23:58"], same: true, other: false, untouched: true });
   assert.ok(near.some((l) => /^Steady Edge under 7\.5 Rebounds: 0\.59\d\d, check$/.test(l)), near.join("\n"));
+
+  assert.deepEqual(o.died, [null, [["wrong", "Part of the night couldn't be gone over: it stopped before it was done."]]]);
+  assert.equal(o.stands, true, "a try that did save something is left alone");
+  assert.deepEqual(o.lost, ["2027-01-05T18:00:00.000Z", null], "since the first one that couldn't be saved, until one can");
 
   // The desk's record had 25 points where the box score has 24.
   assert.deepEqual(o.findings, [["prices", "fine"], ["again", "fine"], ["sides", "fine"], ["results", "wrong"], ["scored", "fine"]]);

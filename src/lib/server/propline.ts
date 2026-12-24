@@ -280,7 +280,7 @@ async function fillIn(st: State, starts: Starts): Promise<boolean> {
       league,
       { at, lines: [...(apps[league]?.lines ?? []).filter((a) => !own.some(({ g, game }) => inAnswer(a, g, game))), ...own.flatMap(({ game }) => game.apps)] },
     ]);
-    const read = got.map(({ g, game }) => ({ league: g.league, id: g.mine, game: { ...game, props: game.props.map((p) => ({ ...p, source: "parlay" as const })) } }));
+    const read = got.map(({ g, game }) => ({ league: g.league, id: g.mine, game: { ...game, source: "parlay" as const, props: game.props.map((p) => ({ ...p, source: "parlay" as const })) } }));
     await Promise.all([putGames(read, at), putApps(Object.fromEntries(lines) as SavedApps, true)]);
   });
   await writeJson(STATE, st);

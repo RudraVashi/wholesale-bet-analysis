@@ -18,6 +18,10 @@ const tests = ["scripts", "src"].flatMap((folder) =>
     .map((f) => path.join(folder, f)),
 );
 
+/** What's being checked. Null with anything not committed: only a commit can be known by name. */
+const commit = () => (git(root, "status", "--porcelain") ? null : git(root, "rev-parse", "HEAD^{tree}"));
+const from = commit();
+
 const lint = (name, ...folders) => node(bin("eslint", "bin", "eslint.js"), ...folders, "--cache", "--cache-location", path.join(saved, `eslint-${name}`));
 /** Each one's name, what runs it, and the lines worth showing when it fails. */
 const parts = [
@@ -46,6 +50,6 @@ for (const [name, going, why] of parts) {
   }
 }
 if (failed) process.exit(1);
-// Only a commit can be known by name: with anything not committed there's nothing to write down.
-if (!git(root, "status", "--porcelain")) writeJson(path.join(saved, "checked.json"), { tree: git(root, "rev-parse", "HEAD^{tree}"), at: new Date().toISOString() });
+// One that came in meanwhile hasn't been looked at from the start.
+if (from && from === commit()) writeJson(path.join(saved, "checked.json"), { tree: from, at: new Date().toISOString() });
 console.log("All of it passed.");

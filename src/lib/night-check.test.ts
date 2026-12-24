@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SentAlert } from "@/lib/alerts";
-import { alarmDue, checkAlert, nightCheck, nightFacts, silentLeague, type NightFacts } from "@/lib/night-check";
+import { alarmDue, checkAlert, nightCheck, nightFacts, silentLeagues, type NightFacts } from "@/lib/night-check";
 import type { NightPick } from "@/lib/pregame";
 import type { Band, LineScore, PickScore, ScoredLeague } from "@/lib/scorebook";
 import type { TrackLine } from "@/lib/track";
@@ -13,7 +13,7 @@ const iso = (t: number) => new Date(t).toISOString();
 
 describe("prices that stop", () => {
   const TIP = SIX + 60 * MIN;
-  const silent = (last: number | null, now = SIX, awake = 0, starts = [TIP]) => silentLeague([["NBA", starts]], new Map(last == null ? [] : [["NBA", last]]), awake, now);
+  const silent = (last: number | null, now = SIX, awake = 0, starts = [TIP]) => silentLeagues([["NBA", starts]], new Map(last == null ? [] : [["NBA", last]]), awake, now)[0] ?? null;
 
   it("are noticed with a game near, and not otherwise", () => {
     assert.equal(silent(SIX - 14 * MIN), null, "the spare reads each game every ten minutes");
@@ -29,30 +29,40 @@ describe("prices that stop", () => {
     assert.deepEqual(silent(null)?.last, null);
   });
 
-  it("are told for the league with the next game", () => {
-    const got = silentLeague([["NBA", [SIX + 80 * MIN]], ["NFL", [SIX + 30 * MIN]], ["NHL", [SIX + 20 * MIN]]], new Map([["NHL", SIX]]), 0, SIX);
-    assert.equal(got?.league, "NFL");
+  it("are told for the league with the next game first", () => {
+    const got = silentLeagues([["NBA", [SIX + 70 * MIN]], ["NFL", [SIX + 30 * MIN]], ["NHL", [SIX + 20 * MIN]]], new Map([["NHL", SIX]]), 0, SIX);
+    assert.deepEqual(got.map((s) => s.league), ["NFL", "NBA"]);
   });
 
   it("make for one alert, and one when they're back", () => {
     const sent: SentAlert[] = [];
     const say = (last: number, now: number) => {
       const reads = new Map([["NBA", last]]);
-      const a = alarmDue(sent, silentLeague([["NBA", [TIP]]], reads, 0, now), reads, now);
+      const a = alarmDue(sent, silentLeagues([["NBA", [TIP]]], reads, 0, now), reads, now);
       if (a) sent.push({ kind: a.kind, key: a.key, title: a.title, who: a.who, at: iso(now) });
       return a && [a.title, a.message];
     };
     const stop = SIX - 15 * MIN;
-    assert.deepEqual(say(stop, SIX), ["Prices have stopped", "No new NBA prices since 5:45 PM, and the next game starts at 7:00 PM. What the desk shows may be out of date, so hold off until you hear they're back."]);
+    assert.deepEqual(say(stop, SIX), ["Prices have stopped", "No new NBA prices since 5:45 PM, and the next game starts at 7:00 PM. What the desk shows for NBA may be out of date, so hold off on those until you hear they're back."]);
     assert.equal(say(stop, SIX + MIN), null, "it isn't said twice");
-    assert.deepEqual(say(SIX + 20 * MIN, SIX + 21 * MIN), ["Prices are back", "New NBA prices came in at 6:20 PM. What the desk shows is up to date again."]);
+    assert.deepEqual(say(SIX + 20 * MIN, SIX + 21 * MIN), ["Prices are back", "New NBA prices came in at 6:20 PM. What the desk shows for them is up to date again."]);
     assert.equal(say(SIX + 20 * MIN, SIX + 22 * MIN), null);
     assert.equal(say(SIX + 20 * MIN, SIX + 40 * MIN), null, "coming and going, it's said once an hour");
   });
 
   it("aren't said to be back before there are new ones, whatever else changes", () => {
     const sent: SentAlert[] = [{ kind: "prices", key: `prices|stopped|NBA|${iso(SIX)}`, title: "", who: [], at: iso(SIX) }];
-    assert.equal(alarmDue(sent, null, new Map([["NBA", SIX - 30 * MIN]]), SIX + 61 * MIN), null);
+    assert.equal(alarmDue(sent, [], new Map([["NBA", SIX - 30 * MIN]]), SIX + 61 * MIN), null);
+  });
+
+  it("are told of one league while another's never came back", () => {
+    const noon = SIX - 6 * 60 * MIN;
+    const sent: SentAlert[] = [{ kind: "prices", key: `prices|stopped|CFB|${iso(noon)}`, title: "", who: [], at: iso(noon) }];
+    const reads = new Map([["CFB", noon - 20 * MIN], ["NBA", SIX - 20 * MIN]]);
+    const silent = silentLeagues([["CFB", [SIX + 10 * MIN]], ["NBA", [TIP]]], reads, 0, SIX);
+    assert.deepEqual(silent.map((s) => s.league), ["CFB", "NBA"]);
+    assert.match(alarmDue(sent, silent, reads, SIX)!.key, /^prices\|stopped\|NBA/);
+    assert.match(alarmDue(sent, silent, new Map([...reads, ["CFB", SIX]]), SIX)!.key, /^prices\|back\|CFB/);
   });
 });
 

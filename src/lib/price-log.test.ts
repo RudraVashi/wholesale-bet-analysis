@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AppLine } from "@/lib/apps";
-import type { SavedLeague } from "@/lib/propline";
+import { withOwnReads, type SavedLeague } from "@/lib/propline";
 import { fromSpare, logName, packApps, packLines, readLogName, unpackApps, unpackLines } from "@/lib/price-log";
 
 const AT = "2026-12-24T01:33:12.345Z";
@@ -76,6 +76,12 @@ describe("The price log", () => {
     assert.equal(fromSpare(LEAGUE), true);
     assert.equal(fromSpare({ feed: { ...LEAGUE.feed!, props: LEAGUE.feed!.props.slice(0, 1) }, board: undefined }), false);
     assert.equal(fromSpare({ feed: undefined, board: LEAGUE.board }), false);
+    // A game it had only PrizePicks' numbers for, and the same one once PropLine has read it.
+    const game = (source?: "parlay") => ({ id: "g9", startsAt: "2026-12-24T03:00:00.000Z", props: [], boardAt: AT, promos: [], apps: [], offers: [{ ...LEAGUE.board!.offers[0]!, game: "g9" }], ...(source ? { source } : {}) });
+    const own = { feed: { ...LEAGUE.feed!, props: LEAGUE.feed!.props.slice(0, 1) }, board: undefined };
+    const spare = withOwnReads(own, "NBA", [{ id: "g9", game: game("parlay") }], AT);
+    assert.equal(fromSpare(spare), true);
+    assert.equal(fromSpare(withOwnReads(spare, "NBA", [{ id: "g9", game: game() }], "2026-12-24T01:40:00.000Z")), false);
   });
 
   it("names its files so they sort by time and say what's in them", () => {

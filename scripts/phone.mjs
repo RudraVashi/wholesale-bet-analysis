@@ -96,6 +96,13 @@ const up = () => answers(`http://127.0.0.1:${port}/unlock`, START_MS, () => serv
 /** For `npm run ship`: what's running, and what became of the last one it asked for. */
 const say = (now, failed) => writeJson(LIVE, { ...now, pid: process.pid, at: new Date().toISOString(), ...(failed ? { failed } : {}) });
 
+/** The build asked for since. Null while that can't be read: what's running stays then. */
+function asked() {
+  const dir = readJson(WANTED)?.dir;
+  const id = dir ? buildId(dir) : null;
+  return id ? { dir, id } : null;
+}
+
 let running = wanted();
 // From here on only what's asked for counts, not a folder that's being filled.
 writeJson(WANTED, { dir: running.dir });
@@ -105,7 +112,7 @@ const stops = [];
 for (;;) {
   await sleep(500);
   if (ending) continue;
-  const next = wanted();
+  const next = asked();
   if (next && next.id !== running.id) {
     console.log(`\nChanging over to a newer build (${next.id})…`);
     await stop();

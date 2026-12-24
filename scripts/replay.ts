@@ -50,7 +50,8 @@ async function one(league: BoxLeague, day: string): Promise<OneDay> {
     keepScores(league, day, got.lines, got.spare);
     await logSaved();
     const { keepEvening } = await import("@/lib/server/evenings");
-    await keepEvening(league, day, got.lines);
+    // Something for the tests: the night is scored without it.
+    await keepEvening(league, day, got.lines).catch((err: unknown) => console.error(`${league} on ${day} wasn't kept for the tests: ${err instanceof Error ? err.message : String(err)}`));
   }
   return { league, day, scored: got?.scored ?? null, waiting: got?.waiting ?? 0, ms: Math.round(performance.now() - from) };
 }
@@ -131,6 +132,8 @@ async function main(): Promise<void> {
   await Promise.all(Array.from({ length: args.save ? 2 : Math.max(2, Math.min(6, Math.floor(availableParallelism() / 3))) }, worker));
   const scored = got.flatMap((r) => (r.scored ? [r.scored] : [])).sort((a, b) => (a.day + a.league < b.day + b.league ? -1 : 1));
   if (args.save) {
+    const { pruneEvenings } = await import("@/lib/server/evenings");
+    await pruneEvenings().catch((err: unknown) => console.error(err instanceof Error ? err.message : String(err)));
     const { saveScored } = await import("@/lib/server/scorebook");
     for (const day of days) {
       const { findings } = await saveScored(day, scored.filter((s) => s.day === day), got.reduce((n, r) => n + (r.day === day && r.scored ? r.waiting : 0), 0), failed);

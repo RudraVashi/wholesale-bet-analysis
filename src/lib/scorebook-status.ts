@@ -14,6 +14,8 @@ export interface ScoredDay {
   /** When that last began, and how many times it has. */
   at: string;
   tries: number;
+  /** It's being gone over now, so what's here is from the time before. */
+  open?: true;
   /** Everything's in: nothing failed, and no game is still to come. */
   done: boolean;
   failed: string[];

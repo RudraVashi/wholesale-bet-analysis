@@ -787,7 +787,7 @@ only ones where the sportsbooks have another number than PrizePicks, and taking 
 numbers have to be the ones its free list had. Two sources have to agree on how each pick ended. And the chances have to have
 come true within what luck does. It also mentions a gap in the prices before games, a pick that turned around and a night full
 of one player. What it finds is on Track record, and on Results in Simple. A fault goes to your phone if alerts are on, and so
-does it when prices stop coming for 15 minutes with a game near. With the PC off or asleep nothing can say so.
+does it when prices stop coming for 15 minutes with a game near, or can't be saved. With the PC off or asleep nothing can say so.
 
 ## Changing it
 

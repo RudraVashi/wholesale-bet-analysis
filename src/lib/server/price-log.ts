@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -6,13 +7,14 @@ import { brotliCompress, brotliDecompress, constants } from "node:zlib";
 import { fromSpare, logName, packApps, packLines, readLogName, type LogFile, type PackedApps, type PackedLines } from "@/lib/price-log";
 import type { AppLine } from "@/lib/apps";
 import type { SavedLeague } from "@/lib/propline";
-import { folderFor } from "@/lib/server/cache";
+import { folderFor, readJson, writeJson } from "@/lib/server/cache";
 import { gameDay } from "@/lib/track";
 
 /**
  * The price log on disk (see lib/price-log): a folder for each day (US Eastern), a file for each read of a league.
  * On the busiest evening of Dec 23, 2026 a read of the NBA came to 190 KB, and a day to about 30 MB. Saving takes a
- * twentieth of a second and nothing waits for it. When it fails the desk goes on as before, and the night check says so.
+ * twentieth of a second and nothing waits for it. When it fails the desk goes on as before, and says so on the pages and to
+ * the phone (see logTrouble).
  */
 
 const FOLDER = "prices";
@@ -27,9 +29,10 @@ const QUALITY = { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } };
 const dayFolder = (day: string) => path.join(folderFor(FOLDER), day);
 const dayOf = (at: number) => gameDay(new Date(at).toISOString());
 
-/** What went wrong with the last file that couldn't be saved. Null once one has been since. */
-let trouble: { at: string; why: string } | null = null;
-export const logTrouble = () => trouble;
+/** One for the whole program: the pages and the check before games each have a copy of this code. */
+const kept = globalThis as { deskLogTrouble?: { at: string; why: string } | null };
+/** Since when files can't be saved, and what went wrong with the last one. Null once one has been since. */
+export const logTrouble = () => kept.deskLogTrouble ?? null;
 
 const going = new Set<Promise<void>>();
 /** Until everything handed in so far is on disk. */
@@ -45,9 +48,10 @@ function put(file: LogFile, make: () => unknown): void {
       // Under another name until it's whole, so a crash leaves nothing that looks like a read.
       await fs.writeFile(`${to}.part`, packed);
       await fs.rename(`${to}.part`, to);
-      trouble = null;
+      kept.deskLogTrouble = null;
     } catch (err) {
-      trouble = { at: new Date(file.at).toISOString(), why: err instanceof Error ? err.message : "it couldn't be saved" };
+      const [first, at] = [logTrouble()?.at, new Date(file.at).toISOString()];
+      kept.deskLogTrouble = { at: first && first < at ? first : at, why: err instanceof Error ? err.message : "it couldn't be saved" };
     }
   })();
   going.add(saving);
@@ -69,12 +73,16 @@ export function keepScores(league: string, day: string, lines: object[], spare: 
   put({ at: Date.parse(`${day}T23:59:59.000Z`), league, kind: "scores", spare }, () => ({ v: 1, kind: "scores", league, day, lines }));
 }
 
-let lastRules = "";
-/** Keeps what else the chances hang on, when it isn't what it was. Each day begins with them. */
-export function keepRules(rules: object, now = Date.now()): void {
-  const said = `${dayOf(now)} ${JSON.stringify(rules)}`;
-  if (said === lastRules) return;
-  lastRules = said;
+/** The rules last kept, by either desk. */
+const LAST_RULES = "prices-rules";
+/**
+ * Keeps what else the chances hang on, when it isn't what it was. Each day begins with them. Two desks have settings of
+ * their own, so only a look before games keeps its rules, and the other's next look puts its own back.
+ */
+export async function keepRules(rules: object, now = Date.now()): Promise<void> {
+  const said = createHash("sha256").update(`${dayOf(now)} ${JSON.stringify(rules)}`).digest("hex");
+  if ((await readJson<string>(LAST_RULES)) === said) return;
+  await writeJson(LAST_RULES, said);
   put({ at: now, league: "ALL", kind: "rules", spare: false }, () => ({ v: 1, kind: "rules", at: new Date(now).toISOString(), ...rules }));
 }
 

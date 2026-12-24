@@ -37,7 +37,8 @@ import { settledBy } from "@/lib/readings";
 import { rereadPlan } from "@/lib/reread";
 import { extraKey } from "@/lib/extra-books";
 import { boardForPage, boardReadings, oldestOf, type FullBoard } from "@/lib/full-board";
-import { silentLeague } from "@/lib/night-check";
+import { logFinding, silentLeagues, STOPPED_MS } from "@/lib/night-check";
+import { ALERT_HOURS, hourIn } from "@/lib/alerts";
 import { alarmWaits, alertStatus, sendAlarm, sendAlerts, sendCheck, sendResults } from "@/lib/server/alerts";
 import { readJson, withLock, writeJson } from "@/lib/server/cache";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
@@ -61,7 +62,7 @@ import { gradePicks } from "@/lib/server/grade";
 import { judgeFresh, type Judgement } from "@/lib/server/judge";
 import { learnFromFinished, priceOptions } from "@/lib/server/learn";
 import { buyPage } from "@/lib/server/pages";
-import { pruneLog } from "@/lib/server/price-log";
+import { logTrouble, pruneLog } from "@/lib/server/price-log";
 import { apiConfigured, PrizePicksApiError, readUsage } from "@/lib/server/prizepicks-api";
 import { lastPrices, propLineEvery, propLineReads, type PropLineAsk } from "@/lib/server/propline";
 import { noteReadings, readAgain } from "@/lib/server/readings";
@@ -273,7 +274,7 @@ async function settle(nights: Night[], was: Judgement, late: boolean): Promise<J
     };
     const { left, live } = await boardAllowance(now);
     if (plan.every((c) => onBoard(c, live)) && left > 0 && (await readBoard(plan.map((c) => c.league)))) {
-      seen = await judgeFresh();
+      seen = await judgeFresh(true);
       const up = new Set(seen.candidates.filter((c) => Date.parse(c.lineAsOf ?? "") >= now - MIN).map((c) => c.key));
       note((c) => up.has(c.key));
       await save(nights);
@@ -293,7 +294,7 @@ async function settle(nights: Night[], was: Judgement, late: boolean): Promise<J
     await save(nights);
     if (!got) return seen;
     await noteReadings(got.readings, now);
-    seen = await judgeFresh();
+    seen = await judgeFresh(true);
     if (got.read) return seen;
   }
   return seen;
@@ -333,10 +334,10 @@ async function look(every: number): Promise<void> {
   if (await tennisDue(listed)) await refreshTennis(listed);
 
   night.unread = undefined;
-  let found = await settle(nights, await judgeFresh(), false);
+  let found = await settle(nights, await judgeFresh(true), false);
   const { bought, done } = await maybeBuy(nights, Date.now());
   if (bought) {
-    found = await judgeFresh();
+    found = await judgeFresh(true);
     const ids = new Set(bought.page.rows.map((r) => r.id));
     bought.note.found = found.judged.filter((j) => isGood(j.verdict) && j.c.rowId != null && ids.has(j.c.rowId)).length;
     found = await settle(nights, found, false);
@@ -498,12 +499,21 @@ const SLEPT_MS = 3 * MIN;
 async function watchPrices(now: number): Promise<void> {
   const last = await lastPrices(now);
   if (!last) return;
-  const silence = silentLeague([...games].filter(([league]) => propLineReads(league)), last, awake, now);
-  if (await alarmWaits(silence, last, now)) await withLock(LOCK, STALE_MS, () => sendAlarm(silence, last, now));
+  const silent = silentLeagues([...games].filter(([league]) => propLineReads(league)), last, awake, now);
+  if (await alarmWaits(silent, last, now)) await withLock(LOCK, STALE_MS, () => sendAlarm(silent, last, now));
 }
 
-/** Starts going over last night, and says what was wrong with it. */
+/** The day it was last said that prices can't be saved: when nothing can be, the list of what was sent doesn't know. */
+let toldTrouble = "";
+
+/** Starts going over last night, and says what was wrong with it. And at once when nothing's being kept to go over. */
 async function checkNight(now: number): Promise<void> {
+  const [trouble, today] = [logTrouble(), gameDay(iso(now))];
+  if (trouble && now - Date.parse(trouble.at) >= STOPPED_MS && toldTrouble !== today && hourIn(now, ALERT_HOURS)) {
+    toldTrouble = today;
+    const done = await withLock(LOCK, STALE_MS, async () => (await sendCheck(`${today}|log`, [logFinding(trouble.at)], now), true));
+    if (!done) toldTrouble = "";
+  }
   await goOver(now);
   const night = await lastChecked(now);
   if (night) await withLock(LOCK, STALE_MS, () => sendCheck(night.day, night.findings, now));

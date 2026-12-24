@@ -92,10 +92,12 @@ export interface GameRead {
 export function withGames(feed: ExtraFeed, answer: GameRead[], asked: string[], at: string): ExtraFeed {
   const now = Date.parse(at);
   const got = new Set(answer.map((g) => g.id));
-  const games = new Map(gamesIn(feed).map((g) => [g.id, { id: g.id, startsAt: iso(g.start), readAt: iso(g.read) }]));
+  // The last one for a game is its last read.
+  const from = new Map((feed.games ?? []).map((g) => [g.id, g.source ? { source: g.source } : {}]));
+  const games = new Map(gamesIn(feed).map((g) => [g.id, { id: g.id, startsAt: iso(g.start), readAt: iso(g.read), ...from.get(g.id) }]));
   for (const id of asked) if (games.has(id)) games.set(id, { ...games.get(id)!, readAt: at });
   for (const { id, startsAt } of answer) {
-    if (startsAt) games.set(id, { id, startsAt, readAt: at });
+    if (startsAt) games.set(id, { id, startsAt, readAt: at, ...from.get(id) });
     else games.delete(id);
   }
   const ahead = (startsAt: string | null) => !(Date.parse(startsAt ?? "") <= now);

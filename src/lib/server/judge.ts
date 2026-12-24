@@ -27,8 +27,8 @@ const LAST_KEEP_MS = 10 * 60_000;
 /** When PropLine was last read, for a league or a game: this desk or the other may have since. */
 const lastRead = async (): Promise<string> => (await propLineFeeds()).flatMap((f) => [f.fetchedAt, ...(f.games ?? []).map((g) => g.readAt)]).reduce((a, b) => (a > b ? a : b), "");
 
-/** Every line the desk has saved, judged as the pages judge it, and which sides that puts in front of you noted. Spends nothing. */
-async function judgeLines(now: number, cheat?: CheatSheetPayload) {
+/** Every line the desk has saved, judged as the pages judge it, and which sides that puts in front of you noted. Spends nothing. `look`: it's the check before games. */
+async function judgeLines(now: number, cheat?: CheatSheetPayload, look = false) {
   const read = await lastRead();
   const [{ sheets, discounts, apps, shown }, leagues, settings, payouts, health, yours, used] = await Promise.all([
     cheat ?? getCheatSheets(),
@@ -45,7 +45,7 @@ async function judgeLines(now: number, cheat?: CheatSheetPayload) {
   const bars = barsFrom(payouts, minEdge, minEv);
   const { know, candidates, judged } = judgedLines(all, { shown, yours, reports: health.reports, bars, now });
   await saveShown(judged, now);
-  keepRules({ price: await priceOptions(), payouts, minEdge, minEv, reports: health.reports }, now);
+  if (look) await keepRules({ price: await priceOptions(), payouts, minEdge, minEv, reports: health.reports }, now).catch(() => undefined);
   const opts = { payouts, minEdge, minEv };
   last = { at: now, read, candidates, judged, opts };
   return {
@@ -63,8 +63,8 @@ async function judgeLines(now: number, cheat?: CheatSheetPayload) {
  * Judges every saved line, and keeps what each is worth with its number (see lib/readings), so call this
  * right after reading lines, while the two belong together. Spends nothing.
  */
-export async function judgeSaved(now: number) {
-  const { boards, ...judgement } = await judgeLines(now);
+export async function judgeSaved(now: number, look = false) {
+  const { boards, ...judgement } = await judgeLines(now, undefined, look);
   const rows = boards.flatMap((b) => [b, ...(b.slots ?? []), ...(b.pages ?? [])].flatMap((x) => x.rows));
   const worths = withWorths(await readWorths(), judgement.candidates, now);
   await saveWorths(worths);
@@ -73,11 +73,11 @@ export async function judgeSaved(now: number) {
 }
 export type Judgement = Awaited<ReturnType<typeof judgeSaved>>;
 
-/** The same, once the sportsbooks have been asked again about the games whose picks hang on prices too old for them (see repricePlan in lib/reread). */
-export async function judgeFresh(): Promise<Judgement> {
+/** The same, once the sportsbooks have been asked again about the games whose picks hang on prices too old for them (see repricePlan in lib/reread). `look`: it's the check before games. */
+export async function judgeFresh(look = false): Promise<Judgement> {
   const now = Date.now();
-  const found = await judgeSaved(now);
-  return (await rereadGames(repricePlan(found.judged, now))) ? judgeSaved(Date.now()) : found;
+  const found = await judgeSaved(now, look);
+  return (await rereadGames(repricePlan(found.judged, now))) ? judgeSaved(Date.now(), look) : found;
 }
 
 /** What a page would put first now: the picks the desk would play together, then the other good ones and those to check in the app, the best first. */

@@ -100,6 +100,13 @@ test("a new build takes over, and one that doesn't work never does", async () =>
   assert.equal(await shows(), "second");
 });
 
+test("it stays with the build it has when nothing says which one it should be", async () => {
+  // The other folder has the third, which is the first one it would find.
+  rmSync(path.join(outer, ".cache/phone-build.json"));
+  await sleep(1_500);
+  assert.equal(await shows(), "second");
+});
+
 test("it's started again after a crash", async () => {
   await shows("/crash");
   assert.equal(await shows(), null);
@@ -117,6 +124,25 @@ test("nothing private goes to GitHub, not even in a commit that a later one undo
   assert.equal(git(hub, "log", "-1", "--format=%s", "main"), "first");
 
   writeFileSync(path.join(inner, ".env.local"), "");
+  // What git doesn't show the lines of, and a message with a list in it.
+  const scan = (range) => run(process.execPath, [path.join(inner, "scripts/private.mjs"), range, inner], { cwd: inner, env });
+  const start = git(inner, "rev-parse", "HEAD");
+  git(inner, "checkout", "-q", "-b", "aside");
+  mkdirSync(path.join(inner, ".cache/prices"), { recursive: true });
+  writeFileSync(path.join(inner, ".cache/prices/NBA_lines.json.br"), Buffer.from([0, 1, 2, 0]));
+  writeFileSync(path.join(inner, "big.bin"), Buffer.alloc(700_000));
+  git(inner, "add", "-f", ".cache/prices/NBA_lines.json.br", "big.bin");
+  git(inner, "commit", "-q", "-m", "prices");
+  git(inner, "rm", "-q", ".cache/prices/NBA_lines.json.br", "big.bin");
+  git(inner, "commit", "-q", "-m", "without them\n\n- a list\n- with not-a-real-key-1234 in it");
+  writeFileSync(path.join(inner, ".env.local"), "PRETEND_API_KEY=not-a-real-key-1234\n");
+  const { code, out } = await scan(`${start}..aside`);
+  assert.equal(code, 1, out);
+  assert.match(out, /NBA_lines\.json\.br: saved data/);
+  assert.match(out, /big\.bin: too big/);
+  assert.match(out, /its message: PRETEND_API_KEY/);
+  writeFileSync(path.join(inner, ".env.local"), "");
+  git(inner, "checkout", "-q", "pro-desk");
   const sent = await ship(null, "--push");
   assert.equal(sent.code, 0, sent.out);
   assert.equal(git(hub, "log", "-1", "--format=%s", "main"), "Merge: fourth");

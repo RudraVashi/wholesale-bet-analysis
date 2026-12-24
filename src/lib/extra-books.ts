@@ -72,7 +72,7 @@ export interface ExtraFeed {
   fetchedAt: string;
   props: ExtraProp[];
   /** SportsGameOdds: the games it has, with or without player prices yet, and when each was last read (see lib/game-reads). */
-  games?: { id: string; startsAt: string; readAt: string }[];
+  games?: { id: string; startsAt: string; readAt: string; /** Who that read was from, when it isn't the feed's own. */ source?: ExtraSource }[];
 }
 
 export interface SourcedPrice extends ExtraPrice {

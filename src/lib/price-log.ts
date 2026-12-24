@@ -57,8 +57,8 @@ const clockAt = (at: string) => {
   };
 };
 
-/** Whether any of a league's prices are the spare's, which can't be kept as long. */
-export const fromSpare = ({ feed }: SavedLeague): boolean => feed?.source === "parlay" || (feed?.props.some((p) => p.source === "parlay") ?? false);
+/** Whether any of this is the spare's, which can't be kept as long: a sportsbook's price, or a game it had only PrizePicks' numbers for. */
+export const fromSpare = ({ feed }: SavedLeague): boolean => [feed, ...(feed?.props ?? []), ...(feed?.games ?? [])].some((x) => x?.source === "parlay");
 
 export function packLines(league: string, { feed, board }: SavedLeague, at: string): PackedLines {
   const { ago } = clockAt(at);

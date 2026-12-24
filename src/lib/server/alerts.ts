@@ -121,17 +121,17 @@ export async function sendAlerts(input: Omit<AlertInput, "sent">): Promise<void>
 }
 
 /** Whether there's something to say about prices: that they've stopped with a game near, or that they're back. */
-export async function alarmWaits(silence: Silence | null, last: ReadonlyMap<string, number>, now: number): Promise<boolean> {
+export async function alarmWaits(silent: Silence[], last: ReadonlyMap<string, number>, now: number): Promise<boolean> {
   const [{ on, topic }, { sent }] = await Promise.all([readSetting(), readLog(now)]);
-  return on && topic != null && alarmDue(sent, silence, last, now) != null;
+  return on && topic != null && alarmDue(sent, silent, last, now) != null;
 }
 
 /** Says it, once. */
-export async function sendAlarm(silence: Silence | null, last: ReadonlyMap<string, number>, now: number): Promise<void> {
+export async function sendAlarm(silent: Silence[], last: ReadonlyMap<string, number>, now: number): Promise<void> {
   const { on, topic } = await readSetting();
   if (!on || !topic) return;
   const log = await readLog(now);
-  const due = alarmDue(log.sent, silence, last, now);
+  const due = alarmDue(log.sent, silent, last, now);
   if (due) await deliver(topic, log, [due], now);
 }
 

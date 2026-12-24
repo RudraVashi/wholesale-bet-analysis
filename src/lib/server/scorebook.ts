@@ -98,9 +98,9 @@ export async function scoredDays(most = 400): Promise<ScoredDay[]> {
 }
 
 /** Notes that going over a day begins, so one that never ends isn't begun forever. */
-async function noteTry(day: string, now: number): Promise<void> {
+export async function noteTry(day: string, now: number): Promise<void> {
   const had = await readScored(day);
-  await writeJson<ScoredDay>(`${KEY}${day}`, { day, done: false, failed: [], leagues: {}, findings: [], ...had, at: new Date(now).toISOString(), tries: (had?.tries ?? 0) + 1 });
+  await writeJson<ScoredDay>(`${KEY}${day}`, { day, done: false, failed: [], leagues: {}, findings: [], ...had, at: new Date(now).toISOString(), tries: (had?.tries ?? 0) + 1, open: true });
 }
 
 /** Saves what came of it, with what the desk has to say about the night. What an earlier try had of another league stays. */
@@ -130,7 +130,8 @@ export async function dayToScore(now: number): Promise<string | null> {
   const last = gameDay(new Date(now - OVER_MS).toISOString());
   for (const day of (await logDays()).filter((d) => d <= last && d > dayBefore(last, LAST_DAYS))) {
     const had = await readScored(day);
-    if (!had || (!had.done && had.tries < TRIES && now - Date.parse(had.at) >= AGAIN_MS)) return day;
+    // One that was begun and never ended, with the PC turned off on it, doesn't count as the last.
+    if (!had || ((had.open || (!had.done && had.tries < TRIES)) && now - Date.parse(had.at) >= AGAIN_MS)) return day;
   }
   return null;
 }
@@ -138,7 +139,12 @@ export async function dayToScore(now: number): Promise<string | null> {
 /** The last day that's over, once it has been gone over for good. */
 export async function lastChecked(now: number): Promise<ScoredDay | null> {
   const had = await readScored(gameDay(new Date(now - OVER_MS).toISOString()));
-  return had && (had.done || had.tries >= TRIES) ? had : null;
+  return had && !had.open && (had.done || had.tries >= TRIES) ? had : null;
+}
+
+/** When the program that goes over a day has ended: if it didn't get as far as saving anything, that's what is saved. */
+export async function closeTry(day: string): Promise<void> {
+  if ((await readScored(day))?.open) await saveScored(day, [], 0, ["it stopped before it was done"]);
 }
 
 let going = false;
@@ -153,6 +159,8 @@ export async function goOver(now: number): Promise<void> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/KEY|PASSCODE|TOKEN|SECRET/i.test(name))) as NodeJS.ProcessEnv;
   const child = spawn(process.execPath, ["--conditions=react-server", "--import", "tsx", "scripts/replay.ts", "--day", day, "--save"], { env, stdio: "ignore", windowsHide: true });
   child.once("spawn", () => child.pid && setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL));
-  for (const end of ["exit", "error"]) child.once(end, () => (going = false));
+  const ended = () => void closeTry(day).catch(() => undefined).finally(() => (going = false));
+  child.once("exit", ended);
+  // One that couldn't be started has no exit.
+  child.once("error", () => child.pid ?? ended());
 }
-

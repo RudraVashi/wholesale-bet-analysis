@@ -5,6 +5,7 @@
 // looks at every line those commits add, also ones a later commit took out: they'd still be there to find. It says where
 // something is and what kind, never what it is. Part of npm run check.
 
+import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { homedir, networkInterfaces, userInfo } from "node:os";
 import path from "node:path";
@@ -37,17 +38,33 @@ const look = (text, where) => {
 };
 
 if (range) {
+  // A merge is held against what it was merged into, so nothing can come in with one unseen.
+  const log = (...how) => git(folder, "-c", "core.quotePath=false", "log", "--no-color", "--no-ext-diff", "--no-renames", "--diff-merges=first-parent", ...how, range).split("\n");
   let commit = "";
   let file = "";
-  // A merge is held against what it was merged into, so nothing can come in with one unseen.
-  for (const line of git(folder, "log", "-p", "--no-color", "--no-ext-diff", "--diff-merges=first-parent", "--format=commit %h%n%B", range).split("\n")) {
+  for (const line of log("-p", "--format=commit %h")) {
     if (line.startsWith("commit ")) commit = line.slice(7);
-    else if (line.startsWith("+++ b/")) {
-      file = line.slice(6);
-      if (SAVED.test(file)) found.add(`${commit} ${file}: saved data or settings`);
-    } else if (line.startsWith("+")) look(line, `${commit} ${file}`);
-    else if (!/^[ @\-d]/.test(line)) look(line, `${commit}, its message`);
+    else if (line.startsWith("+")) {
+      if (line.startsWith("+++ b/")) file = line.slice(6);
+      look(line, `${commit} ${file}`);
+    }
   }
+  // By name and size as well: of a file that isn't text, like saved prices, the lines above say nothing.
+  const blobs = [];
+  for (const line of log("--raw", "--no-abbrev", "--diff-filter=d", "--format=commit %h")) {
+    if (line.startsWith("commit ")) commit = line.slice(7);
+    const [, blob, name] = /^:\d+ \d+ \w+ (\w+) \w+\t(.+)$/.exec(line) ?? [];
+    if (!blob) continue;
+    if (SAVED.test(name)) found.add(`${commit} ${name}: saved data or settings`);
+    blobs.push({ blob, where: `${commit} ${name}`, name });
+  }
+  const sizes = spawnSync("git", ["-C", folder, "cat-file", "--batch-check=%(objectsize)"], { input: blobs.map((b) => `${b.blob}\n`).join(""), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).stdout.split("\n");
+  blobs.forEach(({ where, name }, i) => {
+    // One whose size can't be read hasn't been looked at.
+    if (!(Number(sizes[i] || NaN) <= BIG) && !name.endsWith("package-lock.json")) found.add(`${where}: too big to be written by hand, so probably data`);
+  });
+  // Messages by themselves: next to the changes there's no telling a list in one from a line that was taken out.
+  for (const said of git(folder, "log", "--format=%x00%h%n%B", range).split("\0").filter(Boolean)) look(said, `${said.split("\n", 1)[0]}, its message`);
 } else {
   for (const file of git(root, "ls-files", "-co", "--exclude-standard").split("\n").filter(Boolean)) {
     if (SAVED.test(file)) found.add(`${file}: saved data or settings`);
