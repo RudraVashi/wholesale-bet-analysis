@@ -11,10 +11,10 @@ const CACHE_DIR = path.join(process.cwd(), ".cache");
  * the other's .cache folder, what comes out of a monthly allowance is kept there, along with its
  * locks, so nothing is bought or read twice: the credit count, bought lines and what's been seen of
  * them since, PrizePicks' whole board, the sportsbooks' prices and the log of them, the check before games, how
- * everything it judged turned out and the alerts it sends. So is the side of each line the desks have shown. The slip,
+ * everything it judged turned out, a few evenings for the tests and the alerts it sends. So is the side of each line the desks have shown. The slip,
  * bets, settings and track record stay each desk's own.
  */
-const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "books-propline", "books-parlay", "fullboard", "pregame", "readings", "alerts", "shown", "prices", "scored"];
+const SHARED = ["pp-usage", "board-", "slots-", "pages-", "books-state", "books-read", "books-feeds-", "books-finished-", "books-oddspapi-markets", "books-propline", "books-parlay", "fullboard", "pregame", "readings", "alerts", "shown", "prices", "scored", "evenings"];
 
 /** The other desk's folder, when this one uses it. */
 function sharedDir(): string | null {
@@ -24,7 +24,7 @@ function sharedDir(): string | null {
 const dirFor = (key: string): string => (SHARED.some((p) => key.startsWith(p)) ? sharedDir() : null) ?? CACHE_DIR;
 
 /** A folder of its own among the saved files, for what isn't one JSON file. */
-export const folderFor = (name: string): string => path.join(dirFor(name), name);
+export const folderFor = (name: string): string => path.join(/* turbopackIgnore: true */ dirFor(name), name);
 
 const safe = (key: string) => key.replace(/[^a-zA-Z0-9._-]/g, "_");
 
@@ -121,7 +121,7 @@ export async function withLock<T>(name: string, staleMs: number, fn: () => Promi
 
 export async function listKeys(prefix: string): Promise<string[]> {
   try {
-    const files = await fs.readdir(dirFor(prefix));
+    const files = await fs.readdir(/* turbopackIgnore: true */ dirFor(prefix));
     return files
       .filter((f) => f.endsWith(".json") && f.startsWith(prefix))
       .map((f) => f.slice(0, -5));

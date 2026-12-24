@@ -498,6 +498,17 @@ export const propLineBoard = async (): Promise<FullBoard> => (await readBig<Full
 export type SavedApps = Record<string, { at: string; lines: AppLine[] }>;
 export const propLineApps = async (): Promise<SavedApps> => (await readBig<SavedApps>(APPS)) ?? {};
 
+/** When each league last had new prices, ms: from a whole read, from one of a game that's still ahead, or from the spare. Null without a key. */
+export async function lastPrices(now = Date.now()): Promise<Map<string, number> | null> {
+  if (!keyOf()) return null;
+  const [st, feeds] = await Promise.all([readState(), propLineFeeds()]);
+  const games = (league: string) => (feeds.find((f) => f.league === league)?.games ?? []).flatMap((g) => (Date.parse(g.startsAt) > now ? (ms(g.readAt) ?? 0) : 0));
+  return new Map(PROPLINE_LEAGUES.map(({ league }) => [league, Math.max(ms(st.read[league]) ?? 0, ms(st.spare[league]) ?? 0, ...games(league))] as const).filter(([, at]) => at > 0));
+}
+
+/** The leagues it reads. */
+export const propLineReads = (league: string): boolean => PROPLINE_LEAGUES.some((l) => l.league === league);
+
 /** How it stands, for the Settings page. */
 export async function propLineHealth(starts: Starts, now = Date.now()): Promise<ExtraSourceHealth> {
   const st = await readState();

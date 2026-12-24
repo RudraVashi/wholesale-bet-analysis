@@ -19,6 +19,7 @@ import {
   LOOK_EVERY_MS,
   LOST_MS,
   MAX_CREDITS,
+  NIGHTS,
   pagesLeft,
   pregameRecord,
   recordOf,
@@ -36,7 +37,8 @@ import { settledBy } from "@/lib/readings";
 import { rereadPlan } from "@/lib/reread";
 import { extraKey } from "@/lib/extra-books";
 import { boardForPage, boardReadings, oldestOf, type FullBoard } from "@/lib/full-board";
-import { alertStatus, sendAlerts, sendResults } from "@/lib/server/alerts";
+import { silentLeague } from "@/lib/night-check";
+import { alarmWaits, alertStatus, sendAlarm, sendAlerts, sendCheck, sendResults } from "@/lib/server/alerts";
 import { readJson, withLock, writeJson } from "@/lib/server/cache";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
 import {
@@ -61,10 +63,11 @@ import { learnFromFinished, priceOptions } from "@/lib/server/learn";
 import { buyPage } from "@/lib/server/pages";
 import { pruneLog } from "@/lib/server/price-log";
 import { apiConfigured, PrizePicksApiError, readUsage } from "@/lib/server/prizepicks-api";
-import { propLineEvery, type PropLineAsk } from "@/lib/server/propline";
+import { lastPrices, propLineEvery, propLineReads, type PropLineAsk } from "@/lib/server/propline";
 import { noteReadings, readAgain } from "@/lib/server/readings";
 import { getCoverage } from "@/lib/server/reference";
 import { savedRows } from "@/lib/server/saved-board";
+import { goOver, lastChecked, readScored } from "@/lib/server/scorebook";
 import { syncedPicks } from "@/lib/server/shown";
 import { syncedSettings } from "@/lib/server/sync-store";
 import { against, playedBy } from "@/lib/shown";
@@ -84,7 +87,6 @@ import type { ApiUsage, StatPage } from "@/lib/types";
  */
 
 const MIN = 60_000;
-const NIGHTS = "pregame";
 const SETTING = "pregame-setting";
 const LOCK = "pregame-run";
 /** A look is a few reads, some waiting a minute for their turn: a lock older than this is a crashed run's. */
@@ -92,9 +94,10 @@ const STALE_MS = 10 * MIN;
 /** A page is bought only once the whole board has been read this recently: it's for what the board leaves out. */
 const BOARD_FIRST_MS = 60 * MIN;
 const KEEP_NIGHTS = 60;
-const KEEP_PICKS = 60;
+/** More than any night has had: stopping short would leave out the late ones, and the record with them. */
+const KEEP_PICKS = 200;
 /** For each of the other apps, one a player. */
-const KEEP_APP_PICKS = 20;
+const KEEP_APP_PICKS = 100;
 const SCORE_BACK_MS = 7 * 86_400_000;
 /** How often to see whether an entry you played has finished. */
 const RESULTS_EVERY_MS = 5 * MIN;
@@ -421,12 +424,31 @@ async function noteCloses(nights: Night[]): Promise<boolean> {
   return noted;
 }
 
+/** The finished games are read the morning after. By now they'd have been. */
+const CLOSE_BY_MS = 36 * 60 * MIN;
+/** What the finished games had no close on, the desk's own last prices before the start may have (see lib/scorebook): college football always. */
+async function fillCloses(nights: Night[], now: number): Promise<boolean> {
+  let filled = false;
+  for (const n of nights) {
+    const open = n.picks.filter((p) => p.close === null || (p.close === undefined && now - Date.parse(p.startsAt ?? "") > CLOSE_BY_MS));
+    const day = open.length ? await readScored(n.day) : null;
+    for (const p of open) {
+      const same = day?.leagues[p.league]?.picks.rules?.find((x) => x.side === p.side && x.line === p.line && playerKey(x.player) === playerKey(p.player) && canonStatKey(x.stat) === canonStatKey(p.stat));
+      if (same?.close == null) continue;
+      p.close = same.close;
+      filled = true;
+    }
+  }
+  return filled;
+}
+
 /** Scores the last week's picks whose games are over, from ESPN's box scores (free), and notes where the sportsbooks closed on them. */
 async function scoreNights(now: number): Promise<void> {
   const nights = await readNights();
   const since = gameDay(iso(now - SCORE_BACK_MS));
   const recent = nights.filter((n) => n.day >= since);
-  if (await noteCloses(recent)) await save(nights);
+  const [noted, filled] = [await noteCloses(recent), await fillCloses(recent, now)];
+  if (noted || filled) await save(nights);
   const waiting = recent.flatMap((n) => [...n.picks, ...(n.discounts ?? []), ...(n.apps ?? [])].filter((p) => !p.result && !p.skip && readyToGrade(p, now)).map((p) => ({ p, req: { ...p, id: `${n.day}|${p.id}` } })));
   if (waiting.length === 0) return;
   const got = new Map((await gradePicks(waiting.map((w) => w.req), now)).map((o) => [o.id, o]));
@@ -467,13 +489,35 @@ async function tellResults(now: number): Promise<void> {
   }
 }
 
+/** Since when the desk has been running without a break, and when it last was: a PC that slept has old prices, and nothing's wrong. */
+let awake = 0;
+let tickedAt = 0;
+const SLEPT_MS = 3 * MIN;
+
+/** Says so when prices stop coming with a game near, and when they're back. */
+async function watchPrices(now: number): Promise<void> {
+  const last = await lastPrices(now);
+  if (!last) return;
+  const silence = silentLeague([...games].filter(([league]) => propLineReads(league)), last, awake, now);
+  if (await alarmWaits(silence, last, now)) await withLock(LOCK, STALE_MS, () => sendAlarm(silence, last, now));
+}
+
+/** Starts going over last night, and says what was wrong with it. */
+async function checkNight(now: number): Promise<void> {
+  await goOver(now);
+  const night = await lastChecked(now);
+  if (night) await withLock(LOCK, STALE_MS, () => sendCheck(night.day, night.findings, now));
+}
+
 async function tick(): Promise<void> {
   if (busy || switchedOff()) return;
   busy = true;
   try {
     const now = Date.now();
+    if (now - tickedAt > SLEPT_MS) awake = now;
     await tellResults(now);
     if (!extraBooksConfigured()) return;
+    await watchPrices(now);
     if (now - listedAt >= IDLE_EVERY_MS) {
       const listed = (await getCheatSheets()).sheets.flatMap((s) => s.rows);
       games = wantedLeagues(listed);
@@ -484,6 +528,7 @@ async function tick(): Promise<void> {
       await learnFromFinished(now);
       await pruneLog(now);
       await withLock(LOCK, STALE_MS, () => scoreNights(now));
+      await checkNight(now);
     }
     const every = await lookEvery(games, starts, now);
     if (every == null) return;
@@ -495,6 +540,7 @@ async function tick(): Promise<void> {
     failed("Check before games", err);
   } finally {
     busy = false;
+    tickedAt = Date.now();
   }
 }
 

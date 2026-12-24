@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronRight, CircleHelp, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CalibrationChart } from "@/components/charts/calibration-chart";
+import { RulesCard } from "@/components/track/rules-card";
 import { EvidenceCard, Standouts } from "@/components/track/score-card";
 import { Button } from "@/components/ui/button";
 import { chip } from "@/components/ui/chip";
@@ -694,12 +695,14 @@ export function TrackView() {
                   : "The desk saves the cheat sheet's prices each time it reads them (every 10 minutes while a page is open or games are close), so this fills itself in. Open the Board to start."}
               </div>
               <EvidenceCard report={null} />
+              <RulesCard />
               {close}
               {checks}
             </>
           ) : (
             <>
               <EvidenceCard report={r} />
+              <RulesCard />
               <div className="grid gap-3 md:grid-cols-3">
                 <Tile title="The side the desk favoured" rate={r.overall} said="Desk said">
                   <Verdict

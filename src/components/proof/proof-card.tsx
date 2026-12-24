@@ -2,8 +2,11 @@
 
 import { CircleCheck, CircleHelp, CircleX, type LucideIcon } from "lucide-react";
 import { useId } from "react";
+import { NightCheck } from "@/components/proof/night-check";
 import { useProof } from "@/lib/client/proof";
+import { useScorebook } from "@/lib/client/scorebook";
 import type { Proof, ProofLevel } from "@/lib/proof";
+import { everyLine } from "@/lib/scorebook-status";
 
 const LOOK: Record<ProofLevel, { Icon: LucideIcon; color: string }> = {
   none: { Icon: CircleHelp, color: "var(--fg-muted)" },
@@ -32,8 +35,10 @@ export function ProofFacts({ facts }: Pick<Proof, "facts">) {
 export function ProofCard() {
   const id = useId();
   const got = useProof();
+  const scored = useScorebook();
   if (!got) return null;
   const { proof } = got;
+  const every = scored && everyLine(scored);
   const { Icon, color } = LOOK[proof.level];
   return (
     <section aria-labelledby={id} className="rounded-xl bg-[var(--panel)] px-4 py-4">
@@ -47,7 +52,7 @@ export function ProofCard() {
           <p className="mt-1 text-[14px] leading-relaxed text-[var(--fg-muted)]">{proof.why}</p>
         </div>
       </div>
-      <ProofFacts facts={proof.facts} />
+      <ProofFacts facts={every ? [...proof.facts, { label: "Every line", text: every }] : proof.facts} />
       {proof.older ? (
         <p className="mt-3 border-t border-[var(--grid)] pt-3 text-[14px] leading-relaxed text-[var(--fg-muted)]">
           <span className="text-[13px] text-[var(--fg-dim)]">Before the change</span>
@@ -55,6 +60,7 @@ export function ProofCard() {
           {proof.older}
         </p>
       ) : null}
+      {scored ? <NightCheck last={scored.last} className="mt-3 border-t border-[var(--grid)] pt-1" /> : null}
     </section>
   );
 }

@@ -64,25 +64,32 @@ export function keepApps(league: string, read: { at: string; lines: AppLine[] },
   put({ at: now, league, kind: "apps", spare }, () => packApps(league, read, new Date(now).toISOString()));
 }
 
+/** Keeps how a league's lines turned out, in the game day's own folder. Scoring a day again replaces it. */
+export function keepScores(league: string, day: string, lines: object[], spare: boolean): void {
+  put({ at: Date.parse(`${day}T23:59:59.000Z`), league, kind: "scores", spare }, () => ({ v: 1, kind: "scores", league, day, lines }));
+}
+
 let lastRules = "";
-/** Keeps what else the chances hang on, when it isn't what it was. */
+/** Keeps what else the chances hang on, when it isn't what it was. Each day begins with them. */
 export function keepRules(rules: object, now = Date.now()): void {
-  const said = JSON.stringify(rules);
+  const said = `${dayOf(now)} ${JSON.stringify(rules)}`;
   if (said === lastRules) return;
   lastRules = said;
   put({ at: now, league: "ALL", kind: "rules", spare: false }, () => ({ v: 1, kind: "rules", at: new Date(now).toISOString(), ...rules }));
 }
 
-/** A day's files in order of time. */
-export async function logOf(day: string): Promise<(LogFile & { path: string })[]> {
-  const names = await fs.readdir(dayFolder(day)).catch(() => [] as string[]);
+/** A folder's files in order of time. */
+export async function logIn(folder: string): Promise<(LogFile & { path: string })[]> {
+  const names = await fs.readdir(folder).catch(() => [] as string[]);
   return names
     .sort()
     .flatMap((name) => {
       const file = readLogName(name);
-      return file ? [{ ...file, path: path.join(dayFolder(day), name) }] : [];
+      return file ? [{ ...file, path: path.join(folder, name) }] : [];
     });
 }
+/** A day's. */
+export const logOf = (day: string) => logIn(dayFolder(day));
 
 /** The days there are files of. */
 export const logDays = async (): Promise<string[]> => (await fs.readdir(folderFor(FOLDER)).catch(() => [] as string[])).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).sort();

@@ -10,6 +10,7 @@
     "lint": "eslint",
     "test": "tsx --test \"src/lib/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
+    "replay": "tsx --conditions=react-server scripts/replay.ts",
     "backtest": "tsx --conditions=react-server scripts/backtest.ts",
     "backtest:corr": "tsx --conditions=react-server scripts/correlation-backtest.ts"
   },
