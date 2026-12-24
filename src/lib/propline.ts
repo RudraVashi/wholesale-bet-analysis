@@ -1,8 +1,9 @@
 import type { AppId, AppLine } from "@/lib/apps";
-import { mainPrice, playerKey, type ExtraPrice, type ExtraProp } from "@/lib/extra-books";
+import { mainPrice, playerKey, type ExtraFeed, type ExtraPrice, type ExtraProp } from "@/lib/extra-books";
 import { FIRST_QUARTER_POINTS } from "@/lib/first-quarter";
 import { hourOf } from "@/lib/format";
-import type { BoardOffer, BoardPromo, BoardRead } from "@/lib/full-board";
+import { withGameReads, type BoardOffer, type BoardPromo, type BoardRead } from "@/lib/full-board";
+import { withGames } from "@/lib/game-reads";
 import { americanToDecimal } from "@/lib/pricing/odds";
 import { canonStatKey } from "@/lib/research";
 import { isExchange, type BookId, type Side } from "@/lib/types";
@@ -153,10 +154,12 @@ export interface PropLinePart {
   appsOnly?: boolean;
   /** One share of the stats out of so many, about as heavy as the others. */
   share?: { at: number; of: number };
+  /** One game by itself, by its id: two or three seconds, with everything on it. */
+  game?: string;
 }
 
 /** What to ask for: every mapped stat, from the books, PrizePicks and the other apps. Its base address and the key are the server's. */
-export function propLineQuery(l: PropLineLeague, { appsOnly, share }: PropLinePart = {}): string {
+export function propLineQuery(l: PropLineLeague, { appsOnly, share, game }: PropLinePart = {}): string {
   const stats = Object.keys(STATS[l.sport]).filter((_, i) => !share || i % share.of === share.at);
   const q = new URLSearchParams({
     markets: stats.join(","),
@@ -169,7 +172,7 @@ export function propLineQuery(l: PropLineLeague, { appsOnly, share }: PropLinePa
     // In the NBA that makes the answer a tenth bigger, and it's still one request.
     ...(l.league === "NBA" && !appsOnly && stats.includes("player_points") ? { period: "all" } : {}),
   });
-  return `/sports/${l.key}/odds?${q}`;
+  return `/sports/${l.key}/${game ? `events/${encodeURIComponent(game)}/` : ""}odds?${q}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -455,6 +458,47 @@ export function boardOf(games: PropLineGame[], known: Iterable<string> = []): Bo
     whole: true,
     offers: games.flatMap((g) => g.offers.map((o) => (priced.has(canonStatKey(o.stat)) ? o : { ...o, unpriced: true }))),
     promos: games.flatMap((g) => g.promos),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// What's saved of a league.
+
+/** The sportsbooks' prices and PrizePicks' board. */
+export interface SavedLeague {
+  feed: ExtraFeed | undefined;
+  board: BoardRead | undefined;
+}
+
+/** A league with these games, each read by itself at `at`, in place of what it had on them. `id`: what a game is saved under. */
+export function withOwnReads({ feed, board }: SavedLeague, league: string, games: { id: string; game: PropLineGame }[], at: string): SavedLeague {
+  const had = feed ?? { source: "propline", league, fetchedAt: at, props: [] };
+  const read = games.map(({ id, game }) => ({ id, startsAt: game.startsAt, readAt: at }));
+  // An answer without any prices doesn't take away the ones there were: they run out by themselves.
+  const answer = games.flatMap(({ id, game }) => (game.props.length ? [{ id, startsAt: game.startsAt, props: game.props }] : []));
+  const priced = (board?.offers ?? []).flatMap((o) => (o.unpriced ? [] : [canonStatKey(o.stat)]));
+  const boards = games.flatMap(({ id, game }) => {
+    const own = boardOf([game], priced);
+    return own ? [{ id, read: own }] : [];
+  });
+  return { feed: withGames({ ...had, games: [...(had.games ?? []), ...read] }, answer, [], at), board: boards.length ? withGameReads(board, boards) : board };
+}
+
+/**
+ * A whole read of a league, as it's to be saved. It takes a quarter of a minute to come in, so a game that was read by
+ * itself since it began stays the way that read had it.
+ */
+export function withNewerGames(read: { feed: ExtraFeed; board: BoardRead | undefined }, had: SavedLeague): SavedLeague {
+  const own = new Set((had.feed?.games ?? []).flatMap((g) => (g.readAt > read.feed.fetchedAt ? [g.id] : [])));
+  if (own.size === 0) return read;
+  /** `of` with those games as `was` has them. */
+  const kept = <T>(of: T[] | undefined, was: T[] | undefined, id: (x: T) => string | null | undefined): T[] => {
+    const theirs = (x: T) => own.has(id(x) ?? "");
+    return [...(of ?? []).filter((x) => !theirs(x)), ...(was ?? []).filter(theirs)];
+  };
+  return {
+    feed: { ...read.feed, games: kept(read.feed.games, had.feed?.games, (g) => g.id), props: kept(read.feed.props, had.feed?.props, (p) => p.game) },
+    board: read.board && { ...read.board, offers: kept(read.board.offers, had.board?.offers, (o) => o.game) },
   };
 }
 

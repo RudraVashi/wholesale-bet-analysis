@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { it } from "node:test";
 import { promisify } from "node:util";
 
@@ -9,10 +12,16 @@ interface Step {
   /** Each league's lines: seconds after the start they were read, then who and what. */
   lines: Record<string, [number, ...string[]]>;
 }
+/** What a page then has for the player: PrizePicks' number, and the seconds it and the prices are from. */
+type Opened = Step & { page: [number, number, number] };
 
-it("reads only the other apps' lines again for someone who opens a page", async () => {
-  const { stdout } = await promisify(execFile)(process.execPath, ["--conditions=react-server", "--import", "tsx", "src/lib/server/app-lines.pretend.ts"]);
-  const o = JSON.parse(stdout) as Record<"everything" | "tooSoon" | "again" | "twice" | "down" | "meanwhile" | "late" | "opened" | "back", Step> & { untouched: boolean; picks: unknown[] };
+it("reads the other apps' lines and the best picks' games again for someone who opens a page", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "desk-app-lines-"));
+  // Windows only lets go of a folder once every program that was started in it has ended.
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
+  const { stdout } = await promisify(execFile)(process.execPath, ["--conditions=react-server", "--import", "tsx", "src/lib/server/app-lines.pretend.ts", dir]);
+  const o = JSON.parse(stdout) as Record<"everything" | "tooSoon" | "again" | "twice" | "down" | "meanwhile" | "late" | "opened" | "back", Step> &
+    Record<"good" | "moved" | "reloaded" | "nothing" | "before" | "after" | "noAnswer" | "outage" | "stillOut" | "over", Opened> & { untouched: boolean; picks: unknown[]; on: boolean; most: number };
   const nba = "the apps, basketball_nba";
   const dort = (line: number) => `Luguentz Dort (Lu Dort) ${line}`;
 
@@ -31,4 +40,22 @@ it("reads only the other apps' lines again for someone who opens a page", async 
   assert.deepEqual(o.opened.asked, [nba, "the apps, hockey_nhl"]);
   assert.deepEqual(o.picks, [["NBA", "Luguentz Dort", "Lu Dort", "over", 15.5]]);
   assert.deepEqual(o.back.asked, [nba]);
+
+  // PrizePicks had a good number, and another one by the time the page was opened: that's the one on it, with prices to match.
+  const game = "game g, basketball_nba";
+  assert.deepEqual(o.good.page, [17.5, 500, 500]);
+  assert.deepEqual([o.moved.asked.toSorted(), o.moved.page, o.moved.got], [[game, nba], [20.5, 560, 560], false]);
+  assert.deepEqual([o.reloaded.asked, o.reloaded.page], [[], [20.5, 560, 560]], "not again right away");
+  assert.deepEqual(o.nothing.asked, [nba], "with nothing good in it, its game isn't read by itself");
+  assert.deepEqual(o.before.page, [19.5, 1005, 1005]);
+  assert.deepEqual(o.after.page, [19.5, 1005, 1005], "a read of the whole league that began earlier doesn't put the older number back");
+  assert.deepEqual([o.noAnswer.asked.toSorted(), o.noAnswer.page], [[game, nba], [17.5, 1300, 1300]], "what was read before stands, with its time");
+
+  // Where whole leagues don't get through, their next games are read by themselves: after the first failure, then before trying again.
+  const games = [game, "game g, hockey_nhl"];
+  assert.deepEqual([o.outage.asked.slice(-2), o.outage.page, o.outage.got], [games, [20.5, 1500, 1500], true]);
+  assert.deepEqual([o.stillOut.asked.slice(0, 2), o.stillOut.page], [games, [18.5, 1900, 1900]]);
+  assert.equal(o.on, true, "it isn't given up on while games come through");
+  assert.deepEqual([o.over.page, o.over.lines.NBA], [[18.5, 2000, 2000], [2000, dort(15.5)]]);
+  assert.equal(o.most, 2, "it takes two requests this big at once, and no more");
 });

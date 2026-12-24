@@ -2,7 +2,7 @@ import { APP_IDS, appEntry, APPS, entryWords, openLink, type AppEntry, type AppI
 import { canPlay, discountLink, foundDiscounts, powerPays, type FoundDiscount } from "@/lib/discount";
 import { andList, gameDay, hourOf, startTime } from "@/lib/format";
 import { countedOf, normName, type PickCandidate, type ScoredPick } from "@/lib/pick";
-import { allHit, atLeast, backOnTen, barsFrom, entryTitle, inHundred, marginFor, often, payWords, plainStat, pressWord, sinceShown, times, tonightCall, worthAt, type Bars, type Call, type CallOptions, type Judged } from "@/lib/plain";
+import { allHit, atLeast, backOnTen, barsFrom, entryTitle, inHundred, marginFor, often, payWords, plainStat, pressWord, relatedWords, sinceShown, times, tonightCall, worthAt, type Bars, type Call, type CallOptions, type Judged } from "@/lib/plain";
 import { appPlay, discountPlay, entryPlay, keep, type KeptPlay, type Play } from "@/lib/plays";
 import { justSeen } from "@/lib/pricing/fresh";
 import { lineupLink } from "@/lib/readings";
@@ -158,7 +158,7 @@ export function entryAlert(call: Call, bars: Bars, minEv: number): Alert {
     title: `Worth playing: a ${entryTitle(entry)}`,
     message: [
       ...picks.map((c, i) => {
-        const since = sinceShown(c);
+        const since = sinceShown(c) ?? relatedWords(c);
         return `${i + 1}. ${c.player}: ${words(c)} (${inHundred(countedOf(c), picks.length > 1 ? undefined : bars.trio)} in 100)${since ? `. ${since.short}` : ""}`;
       }),
       `${allHit(picks.length)} ${often(result!.pAll)}${odds(result!.pAll)}. ${power ? "" : `${payWords(entry)} `}Played over and over, ${onAverage(result!.expectedReturn)}.`,

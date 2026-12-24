@@ -221,9 +221,10 @@ describe("a play in words", () => {
     assert.equal(playLine(own!, NOW), "Checked at 5:29 PM. Enter it before 7:00 PM.");
     assert.equal(playLine({ ...own!, old: true }, NOW), "PrizePicks had these numbers at 5:29 PM, and they may have changed since. If the app shows others, skip it.");
     assert.equal(playLine(own!, NOW, true), "It's in Results, and scores itself after the games.");
-    // Back on the page: the other apps are looked at again, and PrizePicks isn't.
+    // Back on the page: it's looked at again.
     assert.equal(playLine(app, NOW, false, true), "Checking that Underdog still has these\u2026");
-    assert.equal(playLine(own!, NOW, false, true), playLine(own!, NOW));
+    assert.equal(playLine({ ...own!, old: true }, NOW, false, true), "Checking that PrizePicks still has these\u2026");
+    assert.equal(playLine(own!, NOW, true, true), playLine(own!, NOW, true), "one you've played is played");
     // The first of two starts is the one that counts.
     const early = { ...own!, legs: [own!.legs[0]!, { ...own!.legs[1]!, startsAt: "2026-12-23T00:30:00.000Z" }] };
     assert.match(playLine(early, NOW), /before 6:30 PM\.$/);

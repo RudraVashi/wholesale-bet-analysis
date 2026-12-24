@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { PropRef } from "@/lib/ledger";
 import { countedOf, gameKey, likelierSides, propKey, usableCandidates, type PickCandidate } from "@/lib/pick";
-import { barsFrom, judgeAll, mineWords, sinceShown, tonightCall } from "@/lib/plain";
+import { barsFrom, judgeAll, mineWords, relatedWords, sinceShown, tonightCall } from "@/lib/plain";
 import { FALLBACK_PAYOUTS } from "@/lib/pricing/pickem";
 import { against, noteShown, picksOfYours, playedBy, withSides, type Shown, type Yours } from "@/lib/shown";
 
@@ -130,6 +130,42 @@ describe("another app's pick against yours", () => {
     assert.equal(there(), true);
     assert.deepEqual([there({ side: "under" }), there({ stat: "Points" }), there({ player: "Bea" }), there({ startsAt: "2026-12-24T01:00:00Z" })], [false, false, false, false]);
     assert.equal(against(onSlip({ side: "over" }), NOBODY), false);
+  });
+});
+
+describe("a pick against another of the player's", () => {
+  const both = (p: number, over: Partial<PickCandidate> = {}) => line("Ann", 1 - p, { stat: "Rebs+Asts", side: "over", fair: p, counted: p, ...over });
+  /** What's said next to Less on their rebounds, after a look at the other one. */
+  const next = (first: PickCandidate, yours = NOBODY, now = line("Ann", 0.57)) => relatedWords(judgeAll(withSides([now], look([first], {}, NOON).shown, yours), bars, NOON)[0]!.c);
+
+  it("says what the desk had near the top earlier, the other way", () => {
+    assert.deepEqual(next(both(0.55)), {
+      short: "Had More than 5.5 rebounds + assists at 12:00 PM",
+      why: "The desk had More than 5.5 rebounds + assists at 12:00 PM, at 55 in 100. If you played that, don't add this one: the two mostly cancel out.",
+    });
+    assert.equal(next(both(0.53)), null, "few will have played one that was further down");
+    assert.equal(next(line("Ann", 0.55, { stat: "Rebs+Asts" })), null, "the same way");
+    assert.equal(next(both(0.55, { stat: "Points" })), null, "nothing to do with rebounds");
+    assert.equal(next(both(0.55, { stat: "Rebounds" })), null, "the same stat is told by itself (see sinceShown)");
+    assert.equal(next({ ...both(0.55), startsAt: "2026-12-24T01:00:00Z" }), null, "another game");
+    // The side it's on now is what counts, whichever was listed.
+    assert.equal(next(both(0.55), NOBODY, line("Ann", 0.43))?.short, undefined);
+    assert.ok(next(both(0.55), NOBODY, line("Ann", 0.57, { side: "over", fair: 0.43, counted: 0.43 })));
+  });
+
+  it("remembers it after that one has turned as well", () => {
+    const turned = look([both(0.42)], look([both(0.55)], {}, NOON).shown, NOON + HOUR).shown;
+    const said = relatedWords(withSides([line("Ann", 0.57)], turned, NOBODY)[0]!);
+    assert.equal(said?.short, "Had More than 5.5 rebounds + assists at 12:00 PM");
+  });
+
+  it("puts one that's yours first", () => {
+    const leg = { label: "", fair: 0.55, result: "open" as const, prop: onSlip({ stat: "Pts+Rebs+Asts", side: "over", line: 12.5 }) };
+    assert.deepEqual(next(both(0.6), picksOfYours([], [{ result: "open", legs: [leg] }])), {
+      short: "You have More than 12.5 points + rebounds + assists in an entry",
+      why: "You have More than 12.5 points + rebounds + assists in an entry. Don't add this one: the two mostly cancel out.",
+    });
+    assert.equal(next(both(0.5), picksOfYours([onSlip({ stat: "Rebs+Asts", side: "over", line: 6 })], []))?.short, "You have More than 6 rebounds + assists on your slip");
   });
 });
 

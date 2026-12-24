@@ -12,7 +12,7 @@ import { candidateSlipLeg } from "@/lib/client/candidates";
 import { MAX_LEGS, type useSlip } from "@/lib/client/desk";
 import { countedOf, type PickCandidate } from "@/lib/pick";
 import { monthDay, timeOfDay, unbroken } from "@/lib/format";
-import { didWords, gameWords, inEntryWords, isGood, oneWayWords, plainStat, pressWord, pricedBy, recentWords, sinceShown, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
+import { didWords, gameWords, inEntryWords, isGood, oneWayWords, plainStat, pressWord, pricedBy, recentWords, relatedWords, sinceShown, tieWords, whyVerdict, winsWith, type Bars, type Judged, type PickLike } from "@/lib/plain";
 import type { PayoutEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -171,11 +171,15 @@ function PickDetail({ judged, bars, slip, inEntry }: { judged: Judged; bars: Bar
   if (verdict !== "started") facts.push(["Priced by", pricedBy(c)]);
   if (verdict !== "started" && c.lineAsOf) facts.push(["PrizePicks", `Had this number at ${timeOfDay(c.lineAsOf)}`]);
   const notes = [oneWayWords(c), tieWords(c)].filter((n) => n != null);
-  const since = verdict === "started" ? null : sinceShown(c);
+  const stands = verdict === "started" ? [] : [sinceShown(c), relatedWords(c)].filter((s) => s != null);
   return (
     <div className="space-y-3.5 px-4 pb-5 pt-0.5 text-[15px] leading-relaxed lg:px-5">
       <p className="max-w-[62ch]">{(inEntry && inEntryWords(judged, inEntry, bars)?.why) ?? whyVerdict(judged, bars)}</p>
-      {since ? <p className="max-w-[62ch] text-[var(--fg-muted)]">{since.why}</p> : null}
+      {stands.map(({ why }) => (
+        <p key={why} className="max-w-[62ch] text-[var(--fg-muted)]">
+          {why}
+        </p>
+      ))}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 text-[14px]">
         {facts.map(([k, v]) => (
           <div key={k} className="contents">

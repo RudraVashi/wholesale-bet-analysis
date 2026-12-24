@@ -34,6 +34,16 @@ export interface SideShown {
   line: number;
 }
 
+/** One side of another of the player's stats, one that counts some of the same things: rebounds + assists, next to rebounds. */
+export interface RelatedSide {
+  stat: string;
+  line: number;
+  /** The best the desk said of it, and when. */
+  said?: { p: number; at: string };
+  /** You're on it, and whether it's saved as played. */
+  mine?: { played: boolean };
+}
+
 /** A side you're on. */
 export interface SideTaken {
   side: Side;
@@ -103,6 +113,8 @@ export interface PickCandidate {
   shown?: SideShown & { before?: SideShown };
   /** The side you have on your slip, or in an entry you saved. */
   mine?: SideTaken;
+  /** By side, what of the player's related stats was good earlier or is yours: the other side of this pick mostly cancels it out. */
+  related?: Partial<Record<Side, RelatedSide>>;
 }
 
 export type PriceBasis = "books" | "sheet";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { alsoTitle, closestWords, goodCount, goodPicks, goodWords, onePerPlayer, pastScore, waitingWords, type GoodInput } from "@/lib/good-picks";
+import { alsoTitle, closestWords, goodCount, goodPicks, goodWords, numberNow, onePerPlayer, pastScore, waitingWords, type GoodInput } from "@/lib/good-picks";
 import { gameKey, propKey, type PickCandidate, type PickRecord } from "@/lib/pick";
 import { barsFrom, judgeAll, tonightCall } from "@/lib/plain";
 import type { NightPick } from "@/lib/pregame";
@@ -197,6 +197,38 @@ describe("good picks: earlier ones", () => {
     assert.equal(pastScore(g.past[0]!.picks), null);
   });
 
+  it("says what PrizePicks changed a number to, and whether it's still good", () => {
+    const [was, flat, still, turned] = ["Ada", "Ben", "Cole", "Dee"].map((p) => cand(p, 0.58)) as [PickCandidate, PickCandidate, PickCandidate, PickCandidate];
+    const up = [
+      cand("Ada", 0.51, { line: 10.5, since: at(-7) }),
+      // Seen before the pick was: there's no saying when it came back.
+      cand("Ben", 0.52, { line: 10.5, since: at(-60) }),
+      cand("Cole", 0.57, { line: 12.5, since: at(-7) }),
+      cand("Dee", 0.54, { line: 9.5, since: at(-7), side: "over" }),
+      // Another stat, another day.
+      cand("Ada", 0.5, { line: 4.5, stat: "Rebounds" }),
+      cand("Ada", 0.5, { line: 9.5, startsAt: at(26 * 60) }),
+    ];
+    const why = Object.fromEntries(list(up, { today: [was, flat, still, turned].map((c) => noted(c)) }).past[0]!.picks.map((p) => [p.player, p.why]));
+    assert.deepEqual(why, {
+      Ada: "PrizePicks changed it to 10.5 at 4:53 PM. At 10.5 it hits about 51 times in 100, and it needs 56.",
+      Ben: "PrizePicks changed it to 10.5. At 10.5 it hits about 52 times in 100, and it needs 56.",
+      Cole: "PrizePicks changed it to 12.5 at 4:53 PM. It's still good at 12.5, so that one's on the list now.",
+      Dee: "PrizePicks changed it to 9.5 at 4:53 PM. At 9.5 it hits about 46 times in 100, and it needs 56.",
+    });
+    // With too few prices on the new one there's nothing to say about how often it hits.
+    const [thin] = list([cand("Ada", 0.6, { line: 10.5, since: at(-7), books: ["fanduel"] })], { today: [noted(was)] }).past[0]!.picks;
+    assert.match(thin!.why!, /^PrizePicks changed it to 10\.5 at 4:53 PM\. .+/);
+    assert.doesNotMatch(thin!.why!, /in 100/);
+  });
+
+  it("goes by the number seen last, on the pick's own side", () => {
+    const c = cand("Ada", 0.58);
+    const [old, over, under] = [cand("Ada", 0.5, { line: 12.5, lineAsOf: at(-50) }), cand("Ada", 0.48, { line: 10.5, side: "over" }), cand("Ada", 0.52, { line: 10.5 })];
+    for (const lines of [[old, over, under], [under, over, old]]) assert.equal(numberNow(c, lines, (x) => x), under);
+    assert.equal(numberNow(c, [c, cand("Bea", 0.5, { line: 9.5 })], (x) => x), null);
+  });
+
   it("goes back to the last day that had any, by the game's own day", () => {
     const last = { startsAt: "2026-12-16T00:00:00Z", lineAsOf: null };
     const g = list([], { today: [noted(cand("Ada", 0.6, started))], before: [noted(cand("Ben", 0.6, last), { result: "hit" })] });
@@ -244,6 +276,7 @@ describe("good picks: in words", () => {
   it("counts them, says what good means, and what to do with them", () => {
     const three = words([cand("Ada", 0.6), cand("Ben", 0.6), cand("Cole", 0.6)]);
     assert.equal(three.title, "3 good picks right now");
+    assert.equal(words([cand("Ada", 0.6), cand("Ben", 0.6), cand("Cole", 0.6)], { again: true }).title, "Checking 3 good picks\u2026");
     assert.match(three.why, /at least 56 times in 100.*Good isn't safe/);
     assert.equal(three.then, "The desk would play all three together, as a 3-pick Power Play.");
     assert.equal(three.entry, true);
@@ -277,16 +310,19 @@ describe("good picks: in words", () => {
     const none = [cand("Ada", 0.52)];
     assert.equal(words(none, { early: true }).title, "No good picks yet");
     assert.equal(words(none).title, "No good picks right now");
+    assert.equal(words(none, { again: true }).title, "No good picks right now", "there's nothing to check");
     assert.equal(words(none).why, "The closest hits 52 times in 100, and it needs 56.");
   });
 
   it("names the closest when the day has no pick of the day", () => {
     const c = cand("Ada", 0.56);
     const lean = record(c, { kind: "lean", counted: 0.55 });
-    assert.equal(closestWords(lean, c, bars, NOW), "No pick of the day yet: that takes 58 in 100, enough for a 2-pick. The closest is Ada, less than 11.5 points, at about 56.");
-    assert.match(closestWords(lean, undefined, bars, NOW)!, /at about 55\.$/);
-    assert.equal(closestWords(record(c), c, bars, NOW), null);
-    assert.equal(closestWords(lean, c, bars, NOW + 90 * MIN), null);
-    assert.equal(closestWords(null, undefined, bars, NOW), null);
+    assert.equal(closestWords(lean, [c], bars, NOW), "No pick of the day yet: that takes 58 in 100, enough for a 2-pick. The closest is Ada, less than 11.5 points, at about 56.");
+    // Its number isn't up anymore.
+    assert.match(closestWords(lean, [], bars, NOW)!, /The closest was Ada, less than 11\.5 points, at about 55\. Since then PrizePicks changed its number or took it down\.$/);
+    assert.match(closestWords(lean, [cand("Ada", 0.5, { line: 10.5, since: at(-7) })], bars, NOW)!, /at about 55\. PrizePicks changed it to 10\.5 at 4:53 PM\.$/);
+    assert.equal(closestWords(record(c), [c], bars, NOW), null);
+    assert.equal(closestWords(lean, [c], bars, NOW + 90 * MIN), null);
+    assert.equal(closestWords(null, [], bars, NOW), null);
   });
 });

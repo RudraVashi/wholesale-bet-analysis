@@ -137,7 +137,7 @@ const AWAY_MS = 30_000;
 /**
  * The free cheat sheet. reload(true) is "Check again": it reads past the
  * server's 10-minute cache and reports whether newer prices came back.
- * `again`: you're back on the page, and the other apps' numbers are being read again.
+ * `again`: you've just opened the page, or are back on it, and the numbers of the best picks are being looked at again.
  */
 export function useCheatSheet() {
   const [data, setData] = useState<CheatSheetPayload | null>(null);
@@ -151,7 +151,7 @@ export function useCheatSheet() {
     lastAsked.current = Date.now();
     const before = newestSheetPrices(current.current);
     try {
-      const res = await fetch(`/api/cheat-sheet?now=1${fresh ? "&fresh=1" : ""}`, { cache: "no-store" });
+      const res = await fetch(fresh ? "/api/cheat-sheet?now=1&fresh=1" : "/api/cheat-sheet", { cache: "no-store" });
       const next = (await res.json()) as CheatSheetPayload;
       current.current = next;
       setData(next);
@@ -166,11 +166,26 @@ export function useCheatSheet() {
       setLoading(false);
     }
   }, []);
+  /** Quietly: no spinner, and a failed try keeps what's shown. `look`: the answer waits for the best picks' numbers to be looked at again. */
+  const ask = useCallback(async (look: boolean) => {
+    if (look) setAgain(true);
+    try {
+      const res = await fetch(look ? "/api/cheat-sheet?now=1" : "/api/cheat-sheet", { cache: "no-store" });
+      if (!res.ok) return;
+      const next = (await res.json()) as CheatSheetPayload;
+      current.current = next;
+      setData(next);
+    } catch {
+      // Keep what's shown.
+    } finally {
+      if (look) setAgain(false);
+    }
+  }, []);
+  // What was read last is up at once. Looking again takes a few seconds.
   useEffect(() => {
-    void reload();
-  }, [reload]);
-  // The server is reading the extra books after answering: ask again quietly once they're likely in (a few
-  // times at most). No spinner, and a failed try keeps what's shown.
+    void reload().then(() => ask(true));
+  }, [reload, ask]);
+  // The server is reading the extra books after answering: ask again once they're likely in (a few times at most).
   const followUps = useRef(0);
   useEffect(() => {
     if (!data?.books?.refreshing) {
@@ -178,47 +193,28 @@ export function useCheatSheet() {
       return;
     }
     if (followUps.current >= 6) return;
-    const t = setTimeout(async () => {
+    const t = setTimeout(() => {
       followUps.current += 1;
-      try {
-        const res = await fetch("/api/cheat-sheet", { cache: "no-store" });
-        if (!res.ok) return;
-        const next = (await res.json()) as CheatSheetPayload;
-        current.current = next;
-        setData(next);
-      } catch {
-        // Keep what's shown.
-      }
+      void ask(false);
     }, 15_000);
     return () => clearTimeout(t);
-  }, [data]);
-  // The sheet is free and rebuilt every few minutes: while the page is in view, ask again quietly
+  }, [data, ask]);
+  // The sheet is free and rebuilt every few minutes: while the page is in view, ask again
   // once the server's 10-minute copy has run out. Back on it from an app, sooner: the numbers there move within minutes.
   useEffect(() => {
-    const ask = async (after: number, back: boolean) => {
+    const due = (after: number, look: boolean) => {
       if (document.visibilityState !== "visible" || Date.now() - lastAsked.current < after) return;
       lastAsked.current = Date.now();
-      setAgain(back);
-      try {
-        const res = await fetch(back ? "/api/cheat-sheet?now=1" : "/api/cheat-sheet", { cache: "no-store" });
-        if (!res.ok) return;
-        const next = (await res.json()) as CheatSheetPayload;
-        current.current = next;
-        setData(next);
-      } catch {
-        // Keep what's shown.
-      } finally {
-        setAgain(false);
-      }
+      void ask(look);
     };
-    const t = setInterval(() => void ask(askEvery(current.current?.pregame?.every), false), 30_000);
-    const back = () => void ask(AWAY_MS, true);
+    const t = setInterval(() => due(askEvery(current.current?.pregame?.every), false), 30_000);
+    const back = () => due(AWAY_MS, true);
     document.addEventListener("visibilitychange", back);
     return () => {
       clearInterval(t);
       document.removeEventListener("visibilitychange", back);
     };
-  }, []);
+  }, [ask]);
   return { data, loading, reload, lastCheck, again };
 }
 

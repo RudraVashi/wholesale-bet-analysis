@@ -65,6 +65,27 @@ export interface BoardRead {
 /** The last read of each league. */
 export type FullBoard = Record<string, BoardRead>;
 
+/** A game by the id a board has for it. */
+export interface GameId {
+  league: string;
+  id: string;
+}
+
+/** The games these picks are in, each once, in the order of the picks. One the board doesn't have, or that has started, isn't there. */
+export function gamesOf(picks: Pick<CheatRow, "league" | "player" | "stat" | "startsAt">[], board: FullBoard, now: number): GameId[] {
+  const out = new Map<string, GameId>();
+  const leagues = new Set(picks.map((p) => p.league.toUpperCase()));
+  const offers = Map.groupBy(
+    [...leagues].flatMap((l) => (board[l]?.offers ?? []).filter((o) => o.game && time(o.startsAt) > now)),
+    (o) => propKeyOf(o.league, o.player, o.stat),
+  );
+  for (const p of picks) {
+    const o = offers.get(propKeyOf(p.league, p.player, p.stat))?.find((x) => Math.abs(time(x.startsAt) - time(p.startsAt)) <= SAME_GAME_MS);
+    if (o) out.set(`${o.league}|${o.game}`, { league: o.league, id: o.game! });
+  }
+  return [...out.values()];
+}
+
 /** When anything of it was last read, and the oldest of what's on it. */
 export const newestOf = (read: BoardRead): string => read.offers.reduce((t, o) => (o.at && o.at > t ? o.at : t), read.at);
 export const oldestOf = (read: BoardRead): string => read.offers.reduce((t, o) => ((o.at ?? read.at) < t ? (o.at ?? read.at) : t), newestOf(read));

@@ -9,6 +9,7 @@ import {
   recentRate,
   researchLine,
   researchNotes,
+  sharePart,
   statValue,
   supportedStat,
   type GameLogEntry,
@@ -59,6 +60,25 @@ describe("parsing and stats", () => {
     assert.equal(canonTeam("NFL", "LAR"), "LA");
     assert.equal(canonTeam("NHL", "UTAH"), canonTeam("NHL", "UTA"));
     assert.equal(canonTeam("NHL", "WSH"), "WSH");
+  });
+});
+
+describe("stats that count some of the same things", () => {
+  it("knows a sum from its parts, and one sum from another", () => {
+    const pairs: [string, string, string, boolean][] = [
+      ["NBA", "Rebs+Asts", "Rebounds", true],
+      ["NBA", "Pts+Rebs+Asts", "Rebs+Asts", true],
+      ["NBA", "Pts+Asts", "Pts+Rebs", true],
+      ["NBA", "Rebs+Asts", "Points", false],
+      ["NBA", "Blks+Stls", "Blocks", true],
+      ["NBA", "Points", "3-PT Made", false],
+      ["NFL", "Rush+Rec Yds", "Rush Yards", true],
+      ["CFB", "Pass+Rush Yds", "Receiving Yards", false],
+      ["NHL", "Points", "Assists", true],
+      ["NBA", "Points", "Assists", false],
+      ["TENNIS", "Total Games", "Total Games", true],
+    ];
+    for (const [league, a, b, share] of pairs) assert.deepEqual([sharePart(league, a, b), sharePart(league, b, a)], [share, share], `${league}: ${a}, ${b}`);
   });
 });
 

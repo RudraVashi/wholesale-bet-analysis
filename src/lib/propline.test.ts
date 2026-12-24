@@ -20,7 +20,10 @@ import {
   readEvery,
   RESERVE,
   usefulPrices,
+  withNewerGames,
+  withOwnReads,
   type ReadPlan,
+  type SavedLeague,
 } from "@/lib/propline";
 import type { CheatSheet, PropRow, Quote } from "@/lib/types";
 
@@ -318,6 +321,61 @@ describe("PropLine: one game", () => {
     assert.equal(propLineGame(event([], { live: true }), NBA, NOW), null);
     assert.equal(propLineGame({}, NBA, NOW), null);
     assert.equal(propLineGame(null, NBA, NOW), null);
+  });
+});
+
+describe("PropLine: a game read by itself", () => {
+  const NBA_AT = (path: string) => new URL(`https://x${path}`);
+  /** A league with two games: PrizePicks' number for the player in each, and DraftKings'. */
+  const two = (at: number, lines: Record<string, number>): SavedLeague & { feed: ExtraFeed } => {
+    const games = Object.entries(lines).map(([id, point]) => gameAt(id, point, at));
+    return { feed: { source: "propline", league: "NBA", fetchedAt: iso(at), props: games.flatMap((g) => g.props), games: games.map((g) => ({ id: g.id, startsAt: g.startsAt, readAt: iso(at) })) }, board: boardOf(games)! };
+  };
+  const gameAt = (id: string, point: number, at: number) => {
+    const ago = (NOW - at) / 1000;
+    const points = (line: Line) => [market("player_points", [line], { last_update: iso(at) })];
+    return game([{ key: "draftkings", markets: points({ player: id, point, over: -110, under: -110, seen: ago }) }, { key: "prizepicks", markets: points(pp(id, point, `pp-${id}`, {}, ago)) }], { id });
+  };
+  const on = ({ feed, board }: SavedLeague) => ({
+    prices: Object.fromEntries(feed!.props.map((p) => [p.game, [p.prices[0]!.line, p.fetchedAt ?? feed!.fetchedAt]])),
+    board: Object.fromEntries(board!.offers.map((o) => [o.game, [o.line, o.at ?? board!.at]])),
+    read: Object.fromEntries(feed!.games!.map((g) => [g.id, g.readAt])),
+  });
+
+  it("asks for everything on it, at its own address", () => {
+    const one = NBA_AT(propLineQuery(NBA, { game: "77" }));
+    const all = NBA_AT(propLineQuery(NBA));
+    assert.deepEqual([one.pathname, all.pathname], ["/sports/basketball_nba/events/77/odds", "/sports/basketball_nba/odds"]);
+    assert.equal(one.search, all.search);
+  });
+
+  it("takes the place of what was saved on that game, and leaves the others", () => {
+    const [then, now] = [NOW - 5 * MIN, NOW - MIN];
+    const saved = withOwnReads(two(then, { a: 11.5, b: 20.5 }), "NBA", [{ id: "a", game: gameAt("a", 12.5, now) }], iso(now));
+    assert.deepEqual(on(saved), {
+      prices: { a: [12.5, iso(now)], b: [20.5, iso(then)] },
+      board: { a: [12.5, iso(now)], b: [20.5, iso(then)] },
+      read: { a: iso(now), b: iso(then) },
+    });
+    // Without any prices in it, those there were stay.
+    const bare = { ...gameAt("a", 12.5, now), props: [] };
+    assert.deepEqual(on(withOwnReads(two(then, { a: 11.5, b: 20.5 }), "NBA", [{ id: "a", game: bare }], iso(now))).prices.a, [11.5, iso(then)]);
+    assert.equal(withOwnReads({ feed: undefined, board: undefined }, "NBA", [{ id: "a", game: gameAt("a", 12.5, now) }], iso(now)).feed!.props.length, 1);
+  });
+
+  it("isn't undone by a read of the league that began before it", () => {
+    const [then, began, own] = [NOW - 5 * MIN, NOW - 2 * MIN, NOW - MIN];
+    const had = withOwnReads(two(then, { a: 11.5, b: 20.5 }), "NBA", [{ id: "a", game: gameAt("a", 12.5, own) }], iso(own));
+    const slow = two(began, { a: 11.5, b: 21.5 });
+    assert.deepEqual(on(withNewerGames(slow, had)), {
+      prices: { a: [12.5, iso(own)], b: [21.5, iso(began)] },
+      board: { a: [12.5, iso(own)], b: [21.5, iso(began)] },
+      read: { a: iso(own), b: iso(began) },
+    });
+    // One that began after it has the last word.
+    const later = two(NOW, { a: 13.5, b: 21.5 });
+    assert.equal(withNewerGames(later, had), later);
+    assert.equal(withNewerGames(slow, { feed: undefined, board: undefined }), slow);
   });
 });
 

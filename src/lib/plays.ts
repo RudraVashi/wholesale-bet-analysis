@@ -387,11 +387,11 @@ const inBy = ({ legs }: { legs: Pick<PlayLeg, "startsAt">[] }, now: number): str
   return first && atTime(first, now);
 };
 
-/** Under the headline: how fresh it is, and by when it has to go in. `again`: the other apps' numbers are being read again (see useCheatSheet). */
+/** Under the headline: how fresh it is, and by when it has to go in. `again`: the numbers are being looked at again (see useCheatSheet). */
 export function playLine(play: Play, now: number, saved = false, again = false): string {
   const { app, seenAt, old } = play;
   if (saved) return SAVED;
-  if (again && app !== "prizepicks") return `Checking that ${appName(app)} still has these…`;
+  if (again) return `Checking that ${appName(app)} still has these…`;
   if (old) return `${appName(app)} had these numbers at ${timeOfDay(seenAt)}, and they may have changed since. If the app shows others, skip it.`;
   const by = inBy(play, now);
   return [seenAt ? `Checked at ${timeOfDay(seenAt)}.` : null, by ? `Enter it before ${by}.` : null].filter(Boolean).join(" ");

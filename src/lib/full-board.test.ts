@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compactCatalogue, sgoEventProps, type ExtraFeed } from "@/lib/extra-books";
-import { BOARD_LEAD_MS, boardDue, boardForPage, boardOffers, boardReadings, namesIn, nextBoardAt, teamIndex, withBoard, withGameReads, type FullBoard } from "@/lib/full-board";
+import { BOARD_LEAD_MS, boardDue, boardForPage, boardOffers, boardReadings, gamesOf, namesIn, nextBoardAt, teamIndex, withBoard, withGameReads, type FullBoard } from "@/lib/full-board";
 import type { CheatRow, CheatSheet, PropRow } from "@/lib/types";
 
 const NOW = Date.parse("2026-12-21T22:28:00.000Z");
@@ -265,6 +265,23 @@ describe("a game read by itself, after the rest of the league", () => {
     const only = withGameReads(undefined, [{ id: "7", read: { at, offers: [offer({ game: "7", teams })] } }]);
     const rows = withBoard(sheet([listed({ player: "Derrick White", team: "BOS", opponent: "LAL" })]), { NBA: only }, none, none, NOW).rows;
     assert.deepEqual(rows.map((r) => [r.player, r.seenAt ?? null]), [["Derrick White", null], ["Naz Reid", at]]);
+  });
+});
+
+describe("which games some picks are in", () => {
+  it("names each once, in the order of the picks, and none that has started", () => {
+    const later = "2026-12-22T03:00:00.000Z";
+    const full = board([
+      offer({ game: "a" }),
+      offer({ id: "2", player: "Ant Ed", game: "a" }),
+      offer({ id: "3", player: "Tyrese M", stat: "Rebounds", game: "b", startsAt: later }),
+      offer({ id: "4", player: "Gone", game: "c", startsAt: "2026-12-21T22:00:00.000Z" }),
+      offer({ id: "5", player: "Nobody Knows" }),
+    ]);
+    const pick = (player: string, over: Partial<CheatRow> = {}) => listed({ player, ...over });
+    const all = [pick("Tyrese M", { stat: "Rebounds", startsAt: later }), pick("Naz Reid"), pick("Ant Ed"), pick("Gone", { startsAt: "2026-12-21T22:00:00.000Z" }), pick("Nobody Knows"), pick("Naz Reid", { stat: "Assists" })];
+    assert.deepEqual(gamesOf(all, full, NOW), [{ league: "NBA", id: "b" }, { league: "NBA", id: "a" }]);
+    assert.deepEqual(gamesOf([pick("Naz Reid", { startsAt: "2026-12-23T00:00:00.000Z" }), pick("Naz Reid", { league: "NHL" })], full, NOW), []);
   });
 });
 

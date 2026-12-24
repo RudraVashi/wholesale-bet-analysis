@@ -3,12 +3,14 @@ import { playable } from "@/lib/apps";
 import { availabilityFinder, withAvailability } from "@/lib/availability";
 import { foundDiscounts } from "@/lib/discount";
 import { gatherLines } from "@/lib/gather";
-import { barsFrom, judgeAll } from "@/lib/plain";
+import type { PickCandidate } from "@/lib/pick";
+import { barsFrom, byVerdict, isGood, judgeAll, tonightCall } from "@/lib/plain";
 import { newReadings, withWorths } from "@/lib/readings";
 import { repricePlan } from "@/lib/reread";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
 import { getAvailability } from "@/lib/server/context";
 import { againDue, rereadGames } from "@/lib/server/extra-books";
+import { propLineFeeds } from "@/lib/server/propline";
 import { noteReadings, readReadings, readWorths, saveWorths } from "@/lib/server/readings";
 import { getPayouts } from "@/lib/server/reference";
 import { savedBoard, savedLeagues, withBooks } from "@/lib/server/saved-board";
@@ -17,8 +19,16 @@ import { syncedApps, syncedSettings } from "@/lib/server/sync-store";
 import { withSides } from "@/lib/shown";
 import type { CheatSheetPayload } from "@/lib/types";
 
+/** The last time the lines were judged, and the read it went by. */
+let last: ({ at: number; read: string } & Pick<Awaited<ReturnType<typeof judgeLines>>, "candidates" | "judged" | "opts">) | null = null;
+/** Games start and prices run out, so with nothing newer read it doesn't stand for longer than this either. */
+const LAST_KEEP_MS = 10 * 60_000;
+/** When PropLine was last read, for a league or a game: this desk or the other may have since. */
+const lastRead = async (): Promise<string> => (await propLineFeeds()).flatMap((f) => [f.fetchedAt, ...(f.games ?? []).map((g) => g.readAt)]).reduce((a, b) => (a > b ? a : b), "");
+
 /** Every line the desk has saved, judged as the pages judge it, and which sides that puts in front of you noted. Spends nothing. */
 async function judgeLines(now: number, cheat?: CheatSheetPayload) {
+  const read = await lastRead();
   const [{ sheets, discounts, apps, shown }, leagues, settings, payouts, health, yours, used] = await Promise.all([
     cheat ?? getCheatSheets(),
     savedLeagues(),
@@ -36,10 +46,12 @@ async function judgeLines(now: number, cheat?: CheatSheetPayload) {
   const bars = barsFrom(payouts, minEdge, minEv);
   const judged = judgeAll(candidates, bars, now);
   await saveShown(judged, now);
+  const opts = { payouts, minEdge, minEv };
+  last = { at: now, read, candidates, judged, opts };
   return {
     boards,
     candidates,
-    opts: { payouts, minEdge, minEv },
+    opts,
     judged,
     discounts: foundDiscounts(discounts?.list ?? [], judged, { bars, payouts, minEv, now }),
     /** What can be played on the other apps they use. */
@@ -66,6 +78,14 @@ export async function judgeFresh(): Promise<Judgement> {
   const now = Date.now();
   const found = await judgeSaved(now);
   return (await rereadGames(repricePlan(found.judged, now))) ? judgeSaved(Date.now()) : found;
+}
+
+/** What a page would put first now: the picks the desk would play together, then the other good ones and those to check in the app, the best first. */
+export async function bestNow(now: number): Promise<PickCandidate[]> {
+  if (!last || now - last.at > LAST_KEEP_MS || last.read !== (await lastRead())) await judgeLines(now);
+  const { candidates, judged, opts } = last!;
+  const good = judged.filter((j) => isGood(j.verdict) || j.verdict === "number").sort(byVerdict);
+  return [...(tonightCall(candidates, { ...opts, now }).entry?.legs ?? []), ...good].map((x) => x.c);
 }
 
 /** Whether a page about to show these lines should get newer prices for some of them. Reads nothing new. */

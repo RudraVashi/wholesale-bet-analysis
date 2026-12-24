@@ -41,6 +41,7 @@ import {
   type PickResult,
   matchup,
 } from "@/lib/pick";
+import { changedWords, numberNow } from "@/lib/good-picks";
 import { surname } from "@/lib/names";
 import { didWords } from "@/lib/plain";
 import { ageShare } from "@/lib/pricing/fresh";
@@ -224,6 +225,8 @@ export function PickOfDay({
   const isLean = shown ? kindOf(shown) === "lean" : false;
   const live = shown ? byKey.get(shown.key) ?? null : null;
   const did = live ? didWords(live) : null;
+  /** What PrizePicks has up in its place. */
+  const changedTo = useMemo(() => (shown && !live ? numberNow(shown, candidates, (c) => c) : null), [shown, live, candidates]);
   // Only the free cheat sheet prices it: its chance counts for about a quarter.
   const sheetOnly = (live ? live.basis : shown?.basis) === "sheet";
   // The books have moved past PrizePicks' number (or their price has moved at it).
@@ -560,7 +563,13 @@ export function PickOfDay({
                         </span>
                       </li>
                     ) : null}
-                    {!live && !started ? <li>No longer on the board at this number (line moved or pulled).</li> : null}
+                    {!live && !started && shown ? (
+                      <li>
+                        {changedTo
+                          ? `${changedWords(changedTo, shown.lockedAt)}, where this side counts ${pct(changedTo.side === shown.side ? countedOf(changedTo) : 1 - countedOf(changedTo))}.`
+                          : "No longer on the board at this number (line moved or pulled)."}
+                      </li>
+                    ) : null}
                     <li>Even at {pct(judged, 0)}, it misses about {Math.round((1 - judged) * 10)} times in 10.</li>
                   </ul>
                 </div>

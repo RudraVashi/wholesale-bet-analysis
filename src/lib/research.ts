@@ -179,6 +179,28 @@ export const canonStatKey = (stat: string) => {
   return STAT_ALIASES[k] ?? k;
 };
 
+const FOOTBALL_PARTS = { rushrecyds: ["rushyards", "receivingyards"], passrushyds: ["passyards", "rushyards"], rushrectds: ["rushtds", "rectds"] };
+/** What a stat adds up, where it's more than one number. */
+const PARTS: Record<string, Record<string, string[]>> = {
+  NBA: {
+    ptsrebsasts: ["points", "rebounds", "assists"],
+    ptsrebs: ["points", "rebounds"],
+    ptsasts: ["points", "assists"],
+    rebsasts: ["rebounds", "assists"],
+    blksstls: ["blockedshots", "steals"],
+  },
+  NFL: FOOTBALL_PARTS,
+  CFB: FOOTBALL_PARTS,
+  NHL: { points: ["goals", "assists"] },
+};
+
+/** Whether two of a player's stats count some of the same things: rebounds, and rebounds + assists. */
+export function sharePart(league: string, a: string, b: string): boolean {
+  const parts = (stat: string) => PARTS[league.toUpperCase()]?.[canonStatKey(stat)] ?? [canonStatKey(stat)];
+  const theirs = parts(b);
+  return parts(a).some((p) => theirs.includes(p));
+}
+
 /** Every distinct stat the logs can compute for a league, as canonical keys. */
 export const researchStats = (league: ResearchLeague) => Object.keys(FORMULAS[league]).filter((k) => !(k in STAT_ALIASES));
 

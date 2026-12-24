@@ -218,7 +218,7 @@ export const VERDICT_MEANS: Record<Exclude<Verdict, "started">, string> = {
   play: "Hits often enough to make money at what PrizePicks normally pays.",
   check: "Hits often enough, but PrizePicks may pay less on it. Worth it only if the app's payout is high enough.",
   trio: "Good enough in a 3-pick with two others like it, which pays 6 times your money, but not in a 2-pick, which pays 3. PrizePicks may pay less, so check the payout.",
-  number: "Would be good, but PrizePicks may have changed its number since the desk last saw it: half the good ones are gone within 20 minutes. If the app still shows the same one, it's a good pick.",
+  number: "Would be good, but PrizePicks may have changed its number since the desk last saw it: half the good ones are gone within 10 minutes. If the app still shows the same one, it's a good pick.",
   skip: "Doesn't hit often enough. Over time it loses money.",
   sit: "The player is hurt or in doubt, so leave it alone.",
   unsure: "Not enough fresh prices to judge it, so don't guess.",
@@ -310,6 +310,23 @@ export function sinceShown(c: PickCandidate): { short: string; why: string } | n
     short: `Was ${had} ${when}`,
     why: `The desk had ${had} on this ${when}, at ${chance}. ${moved ? "PrizePicks has changed its number since" : "The sportsbooks' prices have turned since"}. If you played that, don't add this one: the two mostly cancel out.`,
   };
+}
+
+/**
+ * Said next to a pick that goes against another of the player's: one you're on, or one that was near the top of the page
+ * earlier, which you may have played. Less rebounds after More rebounds + assists, on Dec 23, 2026.
+ */
+export function relatedWords({ related, side, startsAt }: Pick<PickCandidate, "related" | "side" | "startsAt">): { short: string; why: string } | null {
+  const other: Side = side === "over" ? "under" : "over";
+  const r = related?.[other];
+  if (!r) return null;
+  const pick = plainPick({ side: other, line: r.line, stat: r.stat });
+  if (r.mine) {
+    const short = `You have ${pick} ${r.mine.played ? "in an entry" : "on your slip"}`;
+    return { short, why: `${short}. Don't add this one: the two mostly cancel out.` };
+  }
+  const when = saidAt(r.said!.at, startsAt);
+  return { short: `Had ${pick} ${when}`, why: `The desk had ${pick} ${when}, at ${inHundred(r.said!.p)} in 100. If you played that, don't add this one: the two mostly cancel out.` };
 }
 
 /** Said next to a pick you're already on. */

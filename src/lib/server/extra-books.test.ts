@@ -127,12 +127,12 @@ describe("reading the sportsbooks and PrizePicks' board through an evening", { c
     const e = await evening("live-slow");
     const nba = e.asked.filter((a) => /^propline (NBA|too slow)/.test(a.what));
     const during = (from: string, to: string) => nba.filter((a) => a.at >= from && a.at < to).map((a) => a.what.slice(9));
-    // The one that took too long, and the same league in two halves right away. From then on in halves, and then in four.
+    // The one that took too long, and the same league in two halves right away. From then on in halves, and in four once the first of those does too.
     assert.deepEqual(during("18:00", "18:02"), ["too slow", "NBA", "NBA"]);
     assert.deepEqual(during("18:02", "18:04"), ["NBA", "NBA"]);
-    assert.deepEqual(during("18:30", "18:32"), ["too slow", "too slow", "NBA", "NBA", "NBA", "NBA"]);
+    assert.deepEqual(during("18:30", "18:32"), ["too slow", "NBA", "NBA", "NBA", "NBA"]);
     assert.deepEqual(during("18:32", "18:34"), ["NBA", "NBA", "NBA", "NBA"]);
-    assert.equal(nba.filter((a) => a.what.endsWith("slow")).length, 3);
+    assert.equal(nba.filter((a) => a.what.endsWith("slow")).length, 2);
     // No read was missed, and the others weren't needed.
     const at = [...new Set(nba.filter((a) => a.at >= "17:20" && a.at < "20:00").map((a) => minutes(a.at)))];
     assert.ok(at.length === 80 && at.slice(1).every((m, i) => m - at[i]! === 2));

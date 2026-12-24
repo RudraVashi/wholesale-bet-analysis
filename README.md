@@ -275,8 +275,14 @@ day comes to 2 to 4 of the 5 GB the plan allows. Unpacked those 15 games are 110
 the desk can't use and can't leave out, and putting that together takes PropLine 13 to 15 seconds. On Dec 23, 2026 it
 gave up after 40, twice in a row, and the desk went nine minutes without NBA prices. So a league that takes too long is
 asked for again at once in two shares of the stats, or in four when those do too, and stays that way for two hours; the
-day's plan counts the extra requests. Two shares together took 9 seconds and came to the same prices. Kalshi is one of its books and is never asked for: its terms don't allow this use. On Dec 22, 2026 all but one of 1,146 PrizePicks lines matched the board OddsPapi had three
-minutes earlier, and that one had just moved.
+day's plan counts the extra requests. Two shares took 9 seconds and came to the same prices. Kalshi is one of its books
+and is never asked for: its terms don't allow this use. On Dec 22, 2026 all but one of 1,146 PrizePicks lines matched the
+board OddsPapi had three minutes earlier, and that one had just moved.
+
+At 6 PM on Dec 23, 2026, half an hour before five NBA games, whole leagues stopped getting through, and PropLine began to
+refuse more than two requests that big at once. One game by itself isn't that big: those still came, in 11 to 19 seconds
+each. So shares are read one after the other, two leagues at a time, and when a league fails the next 8 games to start
+within 100 minutes are read by themselves. Until the league gets through again they come first at every try.
 
 **First-quarter points** (`src/lib/first-quarter.ts`) come in the NBA's answer, from PrizePicks' NBA1Q board, FanDuel and
 BetRivers. It's the one board of quarters and halves with two sportsbooks to judge it by, and both have to have a price:
@@ -363,13 +369,20 @@ free cheat sheet. The desk looks for them by itself, with no page open, for as l
   moved the most since they opened, on lines the board didn't have, and only when that should turn up a good pick in
   at least one game.
 - **Making sure of the numbers.** In the last hours before a game PrizePicks changes about one number in five an
-  hour, and the good ones go first: half within 20 minutes. So a pick whose number hasn't been seen for 15
+  hour, and the good ones go first: half within 10 minutes. So a pick whose number hasn't been seen for 15
   minutes, or that only looks good since it was, is marked **Check the number**. And an entry whose numbers were
   read more than 8 minutes ago is shown only once they've been seen again: on the board when they're all
   half-point ones (free), or by asking PrizePicks (`/api/v1/entry-link`, 1 credit for up to 6; free when one is
   gone, which the answer names). One of the day's credits waits for this until the last games are 45 minutes off,
   and until it's done the pages say the desk is checking. When neither is left, the entry is shown with a warning
   to look at the numbers first (`src/lib/readings.ts`, `src/lib/reread.ts`).
+- **Looking again as you open a page.** Good numbers go so fast that what was read three minutes ago is often old: of
+  627 good ones in 424 NBA games 29 in 100 were gone within 2 minutes and 54 within 10. So with a PropLine key, opening
+  Picks, Good picks or the Board, or coming back to one from an app, first reads the games of the best picks again, three at
+  most and each at most every 45 seconds, and the other apps' lines where they have picks (`src/lib/server/look-again.ts`).
+  A game takes 2 to 3 seconds. Until then the page shows what was read before and says it's checking. After 4 seconds it
+  stops waiting, and asks once more for what comes in later. A pick whose number was changed says to what, when, and how
+  often it hits there.
 - **Making sure of the prices.** Each look reads PrizePicks' board before the sportsbooks, so their prices are the
   newer of the two. Where they aren't, the game is read again before anything in it is called good (see Extra books).
 - **How much looking often is worth.** In 326 NBA games (Nov 1 to Dec 19, 2026) a look every 2 minutes would have
@@ -472,6 +485,18 @@ around after you've played it. Following it gains nothing: of 290 lines that cro
 won 138 and the last one 152. So the desk remembers which side of a player's stat it has shown at 52 in 100 or more
 (`src/lib/shown.ts`), and keeps to it until the other side is good enough to play. When a pick has sunk or turned, it
 says what it was and when. One on your slip, or in an entry you saved, is marked and always shown on your side.
+
+Stats that count some of the same things are held together too. When the desk had More on a player's rebounds +
+assists at 54.5 in 100 or better, and later likes Less on the rebounds alone, the second one says so: played together they
+mostly cancel out. The same goes for one on your slip or in an entry you saved.
+
+## When to play a pick
+
+When you see it, if the app still shows the same number. No hour is better than another: over 424 NBA games (Oct 20 to
+Dec 20, 2026) good numbers found 8 hours ahead were worth 56.1 in 100 by the start, those from the last half hour 56.4,
+and those in between 55.1 to 56.1. How many are gone after 1, 2, 3, 5 and 10 minutes: 16, 29, 36, 45 and 54 in 100. For someone who
+only looks once, the last hour and a half has the most up, and the fewest surprises: of numbers found 4 hours ahead or more,
+8 to 9 in 100 looked like the wrong side by the start, and in 15 of 326 the player didn't play.
 
 ## Recent games
 

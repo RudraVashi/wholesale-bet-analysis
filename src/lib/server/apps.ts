@@ -31,11 +31,8 @@ export async function appsSeen(index: ExtraIndex, opts: PriceOptions, now: numbe
   return kept.seen;
 }
 
-/**
- * Someone has just opened a page, or is back on it: the apps' lines are read again in the leagues with a pick that's
- * good or close to it, and what's judged next goes by those.
- */
-export async function lookAgain(): Promise<void> {
+/** Reads the apps' lines again in the leagues with a pick that's good or close to it, and what's judged next goes by those. */
+export async function appLinesAgain(): Promise<void> {
   const seen = await kept?.seen.catch(() => null);
   // Before anything was judged, a good one could be in any of them.
   await refreshAppLines(seen ? seen.picks.map((p) => p.league) : Object.keys(await propLineApps()));

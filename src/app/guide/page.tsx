@@ -271,9 +271,25 @@ export default function GuidePage() {
           where you live, and <To href="/settings#apps">leave out</To> the ones you don&apos;t use.
         </p>
         <p>
-          These apps move a good number within minutes, so the desk looks at them again as you open a page or come back to it. When the app shows another number than
-          the desk does, the good one is gone: skip it. Nothing can fill in your picks there, as the link for PrizePicks does. The button copies a player&apos;s name and
+          These apps move a good number within minutes too, so the desk looks at them again as you open a page or come back to it. When the app shows another number
+          than the desk does, the good one is gone: skip it. Nothing can fill in your picks there, as the link for PrizePicks does. The button copies a player&apos;s name and
           opens the app, so you only paste it in the search, and then it has the next name.
+        </p>
+      </Part>
+
+      <Part title="When to play a pick" id="when">
+        <p>
+          As soon as you see it. Open the app right away: if it shows the same number, that&apos;s the time, and if it shows another one, skip it. No hour is better than
+          the others. Over 424 NBA games good numbers found in the morning were worth as much by the start as those found in the last half hour, but half of them were
+          gone within 7 minutes.
+        </p>
+        <p>
+          If you only want to sit down once, make it the last hour and a half before the games. That&apos;s when the most good numbers are up, and you know who&apos;s
+          playing. Of those found four hours ahead or more, 1 in 12 looked like the wrong side by the start, and in 1 of 22 the player didn&apos;t play.
+        </p>
+        <p>
+          The desk remembers what it showed you. It keeps a pick on its side while its price drifts, and when it finds the other side of something close to it, like
+          Less on rebounds after More on rebounds and assists, it says so: played together, the two mostly cancel out.
         </p>
       </Part>
 
@@ -320,9 +336,9 @@ export default function GuidePage() {
           injuries. For other sports, look up the news yourself.
         </p>
         <p>
-          PrizePicks changes its numbers too, and the good ones go first: half are gone within 20 minutes. So before the desk shows you an entry it makes sure
-          they&apos;re still up, and a pick whose number it hasn&apos;t seen for 15 minutes is marked <B>Check the number</B>. It can still be a few minutes
-          behind: the number in the app is the one that counts.
+          PrizePicks changes its numbers too, and the good ones go first: half are gone within 10 minutes. So as you open a page the desk looks at the best picks&apos;
+          games again, which takes a few seconds, and says what a number was changed to. A pick whose number it hasn&apos;t seen for 15 minutes is marked{" "}
+          <B>Check the number</B>. It can still be a little behind: the number in the app is the one that counts.
         </p>
         <p>
           When PrizePicks changes a number, the sportsbooks have mostly moved theirs too: a star will only play part of the game, say. So a new number

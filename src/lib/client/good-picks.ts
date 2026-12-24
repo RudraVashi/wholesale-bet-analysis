@@ -11,7 +11,7 @@ import { eveningScore, eveningWords, judgeAll, stillEarly } from "@/lib/plain";
 export function useGoodPicks() {
   const desk = useDeskLines();
   const { payouts, candidates, bars, now, cheat, lines } = desk;
-  const { shown, byKey, history } = usePickOfDay({
+  const { shown, history } = usePickOfDay({
     cheat: cheat.data,
     cheatLoading: cheat.loading,
     payouts,
@@ -30,11 +30,11 @@ export function useGoodPicks() {
     call,
     inEntry,
     list,
-    words: goodWords(list, call, bars, { early: stillEarly(pregame, now), nextLookAt: pregame?.nextLookAt }),
+    words: goodWords(list, call, bars, { early: stillEarly(pregame, now), nextLookAt: pregame?.nextLookAt, again: cheat.again }),
     /** What the check before games is doing. */
     next: pregame ? eveningWords(pregame, now, call.entry != null || call.kind === "hold") : null,
     /** The closest to a pick of the day, when there's none. */
-    closest: closestWords(shown, shown ? byKey.get(shown.key) : undefined, bars, now),
+    closest: closestWords(shown, candidates, bars, now),
     /** How the check's good picks have done, every night together. */
     record: pregame ? eveningScore(pregame) : null,
   };
