@@ -1,6 +1,7 @@
 import { mayNotPlay, sitSentence, surelyOut } from "@/lib/availability";
 import { bestEntries, fillLegs, type BuildReport, type BuiltEntry } from "@/lib/entry-builder";
-import { dayKey, money, monthDay, startTime, timeOfDay } from "@/lib/format";
+import { FIRST_QUARTER_BOARD, isFirstQuarter } from "@/lib/first-quarter";
+import { atTime, dayKey, money, monthDay, startTime, timeOfDay } from "@/lib/format";
 import type { GameMarket, LegPick } from "@/lib/gamelines";
 import type { LedgerSummary } from "@/lib/ledger";
 import {
@@ -8,7 +9,7 @@ import {
   inWindow,
   missReason,
   normName,
-  onLikelierSide,
+  sideToShow,
   usableCandidates,
   type MissReason,
   type PickCandidate,
@@ -21,7 +22,6 @@ import { justSeen } from "@/lib/pricing/fresh";
 import { findEntry, type EntryEval } from "@/lib/pricing/pickem";
 import { recordAt, type Recent } from "@/lib/recent";
 import { statKey } from "@/lib/research";
-import type { Stage } from "@/lib/slip-check";
 import type { PayoutEntry, PayoutTable, Side } from "@/lib/types";
 
 /**
@@ -36,6 +36,7 @@ import type { PayoutEntry, PayoutTable, Side } from "@/lib/types";
 // Picks in words
 
 const STAT_WORDS: Record<string, string> = {
+  "1qpoints": "first-quarter points",
   "3ptmade": "3-pointers made",
   "3ptattempted": "3-pointers attempted",
   fgmade: "field goals made",
@@ -115,9 +116,16 @@ export const pressWord = (side: Side) => (side === "over" ? "More" : "Less");
 /** "Less than 11.5 points". */
 export const plainPick = (p: PickLike) => `${pressWord(p.side)} than ${p.line} ${plainStat(p.stat)}`;
 
+type Placed = Pick<PickCandidate, "team" | "opponent" | "game" | "league" | "startsAt" | "stat">;
+
+/** First-quarter points aren't with the player's other lines in the app. */
+const underWords = ({ stat }: Pick<Placed, "stat">): string => (isFirstQuarter(stat) ? `, under ${FIRST_QUARTER_BOARD}` : "");
+
+/** Where to find a player in the app: "OKC, 7:00 PM". */
+export const whereWords = (p: Placed, now: number) => `${p.team ?? teamsIn(p)?.join(" vs ") ?? sportName(p.league)}, ${atTime(p.startsAt, now)}${underWords(p)}`;
+
 /** Whose game it is and when: "PHX vs DET, Wed 6:00 PM". */
-export const gameWords = (p: Pick<PickCandidate, "team" | "opponent" | "game" | "league" | "startsAt">) =>
-  `${teamsIn(p)?.join(" vs ") ?? sportName(p.league)}, ${startTime(p.startsAt)}`;
+export const gameWords = (p: Placed) => `${teamsIn(p)?.join(" vs ") ?? sportName(p.league)}, ${startTime(p.startsAt)}${underWords(p)}`;
 
 /** Stats that don't only come in whole numbers, or can go below zero. */
 const UNEVEN = /fantasy|plusminus|timeonice|minutes/;
@@ -160,9 +168,13 @@ export interface Bars {
  * it had said, and so were NBA lines like them all season (see BOOKS_NEEDED in lib/pick). An edge smaller
  * than the error in it isn't one, so an entry has to make money even if every pick is that much worse.
  */
-const PICK_ERROR = 0.01;
-/** What an entry of so many picks has to return over the money put in: that error in each of them, or the margin in Settings when it's more. */
-export const marginFor = (picks: number, minEv: number): number => Math.max(0, minEv, (picks * PICK_ERROR) / 0.56);
+export const PICK_ERROR = 0.01;
+/**
+ * What an entry has to return over the money put in: that error in each of its picks, or the margin in Settings when
+ * it's more. From how many there are, for picks that hit about as often as each other, or from how often each hits.
+ */
+export const marginFor = (picks: number | number[], minEv: number): number =>
+  Math.max(0, minEv, typeof picks === "number" ? (picks * PICK_ERROR) / 0.56 : picks.reduce((m, p) => m + PICK_ERROR / p, 0));
 
 const PAIR = "power-2";
 const TRIO = "power-3";
@@ -206,7 +218,7 @@ export const VERDICT_MEANS: Record<Exclude<Verdict, "started">, string> = {
   play: "Hits often enough to make money at what PrizePicks normally pays.",
   check: "Hits often enough, but PrizePicks may pay less on it. Worth it only if the app's payout is high enough.",
   trio: "Good enough in a 3-pick with two others like it, which pays 6 times your money, but not in a 2-pick, which pays 3. PrizePicks may pay less, so check the payout.",
-  number: "Would be good, but PrizePicks may have changed its number since the desk last saw it: half the good ones are gone within 20 minutes. If the app still shows the same one, it's a good pick.",
+  number: "Would be good, but PrizePicks may have changed its number since the desk last saw it: half the good ones are gone within 10 minutes. If the app still shows the same one, it's a good pick.",
   skip: "Doesn't hit often enough. Over time it loses money.",
   sit: "The player is hurt or in doubt, so leave it alone.",
   unsure: "Not enough fresh prices to judge it, so don't guess.",
@@ -264,12 +276,72 @@ export function whyVerdict({ c, verdict, reason }: Judged, bars: Bars): string {
     case "started":
       return "The game has started, so it can't be played now.";
     case "unsure":
+      if (reason === "moved_since") return newNumberWords(c);
+      if (reason === "one_book" && isFirstQuarter(c.stat)) return FIRST_QUARTER_WAITS;
       return reason ? UNSURE[reason] : "There isn't enough to judge it on.";
   }
 }
 
+/** When it was said: "at 4:41 PM", with the day too when that isn't the same as `day`'s. */
+export const saidAt = (at: string, day: string | null) => (dayKey(at) === dayKey(day) ? `at ${timeOfDay(at)}` : `on ${monthDay(at)} at ${timeOfDay(at)}`);
+
+/**
+ * What became of a pick since the desk first showed it, so its side never turns, and its chance never sinks,
+ * without a word. `short` goes next to the pick. Null when there's nothing to say.
+ */
+export function sinceShown(c: PickCandidate): { short: string; why: string } | null {
+  const { shown, mine } = c;
+  if (!shown) return null;
+  const under = countedOf(c) < 0.5;
+  // On one of yours, only what was said of your side matters.
+  const was = mine || (shown.side === c.side && under) ? under && [shown, shown.before].find((s) => s?.side === c.side) : shown.side === c.side ? shown.before : shown;
+  if (!was) return null;
+  const [when, moved, chance] = [saidAt(was.at, c.startsAt), was.line !== c.line, `${inHundred(was.p)} in 100`];
+  if (was.side === c.side) {
+    return {
+      short: `Was ${chance} ${when}${moved ? `, with the number at ${was.line}` : ""}`,
+      why: `It was ${chance} ${when}${moved ? `, when PrizePicks' number was ${was.line}` : ", and the sportsbooks' prices have turned against it since"}. If you've played it, leave it: taking ${pressWord(
+        c.side === "over" ? "under" : "over",
+      )} as well would only cancel it out.`,
+    };
+  }
+  const had = `${pressWord(was.side)}${moved ? ` than ${was.line}` : ""}`;
+  return {
+    short: `Was ${had} ${when}`,
+    why: `The desk had ${had} on this ${when}, at ${chance}. ${moved ? "PrizePicks has changed its number since" : "The sportsbooks' prices have turned since"}. If you played that, don't add this one: the two mostly cancel out.`,
+  };
+}
+
+/**
+ * Said next to a pick that goes against another of the player's: one you're on, or one that was near the top of the page
+ * earlier, which you may have played. Less rebounds after More rebounds + assists, on Dec 23, 2026.
+ */
+export function relatedWords({ related, side, startsAt }: Pick<PickCandidate, "related" | "side" | "startsAt">): { short: string; why: string } | null {
+  const other: Side = side === "over" ? "under" : "over";
+  const r = related?.[other];
+  if (!r) return null;
+  const pick = plainPick({ side: other, line: r.line, stat: r.stat });
+  if (r.mine) {
+    const short = `You have ${pick} ${r.mine.played ? "in an entry" : "on your slip"}`;
+    return { short, why: `${short}. Don't add this one: the two mostly cancel out.` };
+  }
+  const when = saidAt(r.said!.at, startsAt);
+  return { short: `Had ${pick} ${when}`, why: `The desk had ${pick} ${when}, at ${inHundred(r.said!.p)} in 100. If you played that, don't add this one: the two mostly cancel out.` };
+}
+
+/** Said next to a pick you're already on. */
+export function mineWords({ mine, side, line }: Pick<PickCandidate, "mine" | "side" | "line">): string | null {
+  if (mine?.side !== side) return null;
+  return `${mine.played ? "You played this" : "On your slip"}${mine.line === line ? "" : ` at ${mine.line}`}`;
+}
+
+/** Said next to a lowered number when you have the other side of the usual one. Only there: every other pick is kept on your side. */
+export function otherSideWords({ mine, side }: Pick<PickCandidate, "mine" | "side">): string | null {
+  return mine && mine.side !== side ? `You have ${pressWord(mine.side)} than ${mine.line} ${mine.played ? "in an entry" : "on your slip"}` : null;
+}
+
 /** What each pick of an entry has to hit when they're all alike. */
-const barIn = (e: PayoutEntry, bars: Bars) => (e.picks === 2 ? bars.need : e.entryType === "power" && e.picks === 3 ? bars.trio : e.breakEven);
+export const barIn = (e: PayoutEntry, bars: Bars) => (e.picks === 2 ? bars.need : e.entryType === "power" && e.picks === 3 ? bars.trio : e.breakEven);
 
 /**
  * A pick inside an entry that's worth playing, when its own verdict would say to leave it: the chances
@@ -293,10 +365,8 @@ export function inEntryWords({ c, verdict }: Judged, e: PayoutEntry, bars: Bars,
   return isGood(verdict) ? null : say(`Good in a ${e.picks}-pick`, `That's enough in a ${e.picks}-pick, which pays more for its risk, but not in a smaller entry.`);
 }
 
-/** Said under an entry that leans on its stronger picks. Null when each is good enough by itself. */
-export function togetherWords({ entry, legs }: Pick<BuiltEntry<ScoredPick>, "entry" | "legs">, bars: Bars): string | null {
-  const n = legs.length;
-  const short = legs.filter((l) => countedOf(l.c) < barIn(entry, bars)).length;
+/** Said with an entry of `n` picks that leans on its stronger ones: `short` of them don't hit often enough by themselves. Null when each does. */
+export function togetherWords(n: number, short: number): string | null {
   if (short === 0) return null;
   const some = short === 1 ? "One of these is a little short by itself" : `${short === 2 ? "Two" : "Some"} of these are a little short by themselves`;
   return `${some}, and the stronger ${n - short === 1 ? "one makes" : "ones make"} up for it. So play ${n === 2 ? "both or neither" : `all ${COUNT[n] ?? n} or none`}.`;
@@ -354,7 +424,7 @@ export function recentWords(c: PickCandidate): string | null {
     .join(" ");
 }
 
-const UNSURE: Record<MissReason, string> = {
+const UNSURE: Record<Exclude<MissReason, "moved_since">, string> = {
   one_book: "Too few sportsbooks have a price on it to trust what they say. Picks only one to three of them price have missed far more than they should.",
   no_books: "No sportsbook has a price on it.",
   stale_prices: "Its prices are too old to trust this close to the game.",
@@ -363,6 +433,13 @@ const UNSURE: Record<MissReason, string> = {
   may_not_play: "The player may not play.",
   below_threshold: "It doesn't hit often enough.",
 };
+
+/** On the 125 games kept for the test BetRivers had its prices up 7 to 11 hours ahead, and FanDuel the night before. */
+const FIRST_QUARTER_WAITS = "It takes FanDuel's price and BetRivers' to judge first-quarter points, and only one of them has it now. BetRivers usually puts its up 7 to 11 hours before the game.";
+
+/** Why a pick that looks good has to wait: its number is newer than the prices. */
+const newNumberWords = (c: PickCandidate): string =>
+  `PrizePicks' number is newer than the sportsbooks' prices: it was new${c.since ? ` at ${timeOfDay(c.since)}` : ""}, after the desk read them. When PrizePicks changes a number the sportsbooks have mostly moved theirs too, so a pick that looks good next to their old prices usually isn't. Leave it until the desk has new ones.`;
 
 /** Why PrizePicks' number on a pick can't be counted on. */
 function numberWords(c: PickCandidate): string {
@@ -376,13 +453,13 @@ function numberWords(c: PickCandidate): string {
 // ---------------------------------------------------------------------------
 // The night's picks
 
-/** The likelier side of every line starting in the window, judged. */
+/** Every line starting in the window, judged on the side to show: the likelier one, or the one the desk keeps to (see sideToShow). */
 export function judgeAll<T extends PickCandidate>(candidates: T[], bars: Bars, now: number): Judged<T>[] {
   const best = new Map<string, T>();
   for (const c of candidates) {
     if (!inWindow(c, { now })) continue;
     // The cheat sheet lists one side, and the sportsbooks may like the other.
-    const better = onLikelierSide(c);
+    const better = sideToShow(c);
     const prev = best.get(c.propKey);
     if (!prev || countedOf(better) > countedOf(prev)) best.set(c.propKey, better);
   }
@@ -503,23 +580,42 @@ export interface CallOptions {
 /** What each pick pays at the top of an entry. */
 export const topPayout = (e: PayoutEntry) => e.payouts.find((p) => p.hits === e.picks)?.multiplier ?? 0;
 
-/** A bigger entry has to beat a smaller one by this much: every pick added can miss, and may pay less than normal. */
-const MORE_PICKS = 1.25;
+/**
+ * How much better another size has to be than a 3-pick, and a bigger one than a smaller one. Each of three has to hit
+ * 55 in 100, against 58 in a pair and 56 in a 4-pick, and all three still hit about one time in five. Every pick past
+ * that can miss too, and may pay less than normal. On 424 past NBA games this lean changed none of the 21 entries:
+ * 18 were three picks already.
+ */
+const OTHER_SIZE = 1.25;
+
+/** An entry's size and how fast it grows a budget: what it makes times how much of a budget it's safe to put on it. */
+export interface Sized {
+  picks: number;
+  flex?: boolean;
+  score: number;
+}
 
 /**
- * The entry that grows a budget fastest, from those that return enough: what it makes times how much
- * of a budget it's safe to put on it. Going by what it makes alone would take the longest shot on the
- * page, since a 6-pick's 37.5x multiplies every small edge.
+ * Which of the entries worth playing to play: a 3-pick that has to hit whole, unless another size does a good deal
+ * better. By what they make alone it would be the longest shot on the page, since a 6-pick's 37.5x multiplies every
+ * small edge.
  */
-function bestOf(entries: BuiltEntry<ScoredPick>[], minEv: number): BuiltEntry<ScoredPick> | null {
-  const score = (b: BuiltEntry<ScoredPick>) => b.result!.ev * b.result!.kelly;
-  let best: BuiltEntry<ScoredPick> | null = null;
-  const worth = (b: BuiltEntry<ScoredPick>) => b.result != null && b.result.ev >= marginFor(b.entry.picks, minEv) - 1e-9;
-  for (const b of entries.filter(worth).sort((x, y) => x.entry.picks - y.entry.picks || score(y) - score(x))) {
-    if (!best || score(b) > MORE_PICKS * score(best)) best = b;
-  }
-  return best;
+export function bestSize<T>(entries: T[], sizeOf: (e: T) => Sized): T | null {
+  const list = entries.map((e) => ({ e, ...sizeOf(e) })).sort((a, b) => a.picks - b.picks || b.score - a.score);
+  const three = list.find((x) => x.picks === 3 && !x.flex);
+  let other: (typeof list)[number] | undefined;
+  for (const x of list) if (x !== three && (!other || x.score > OTHER_SIZE * other.score)) other = x;
+  return (three && !(other && other.score > OTHER_SIZE * three.score) ? three : other)?.e ?? null;
 }
+
+/** Whether an entry returns enough to play. */
+export const paysOff = (picks: number | number[], ev: number, minEv: number): boolean => ev >= marginFor(picks, minEv) - 1e-9;
+
+const bestOf = (entries: BuiltEntry<ScoredPick>[], minEv: number): BuiltEntry<ScoredPick> | null =>
+  bestSize(
+    entries.filter(({ entry, result }) => result != null && paysOff(entry.picks, result.ev, minEv)),
+    ({ entry, result }) => ({ picks: entry.picks, flex: entry.entryType === "flex", score: result!.ev * result!.kelly }),
+  );
 
 /**
  * What to do tonight: the best entry of 2 to 6 picks, or none. Picks come from different games, so
@@ -583,83 +679,42 @@ export function lookAgain(candidates: Pick<PickCandidate, "startsAt">[], now: nu
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** Every answer but something to play, which has its own words (see playTitle in lib/plays). */
+export type NoEntry = Exclude<CallKind, "play" | "check">;
+
 /**
- * Tonight's answer as a headline and the reason for it. `early`: the desk hasn't looked at tonight's
- * games close to their start yet, so finding nothing isn't the last word. `nextLookAt`: its next check.
+ * Why there's nothing to play, as a headline and a sentence. `early`: the desk hasn't looked at tonight's games
+ * close to their start yet, so finding nothing isn't the last word. `nextLookAt`: its next check.
  */
-export function callWords(call: Call, bars: Bars, { early = false, nextLookAt = null }: { early?: boolean; nextLookAt?: string | null } = {}): { title: string; why: string } {
-  const need = needInHundred(bars.trio);
-  const best = call.closest[0];
-  const hits = best ? inHundred(countedOf(best), bars.trio) : null;
-  const picks = call.entry?.entry.picks ?? 0;
-  const some = countWord(picks);
-  const seen = `last saw PrizePicks' numbers on them at ${timeOfDay(call.numbersAt)}`;
-  switch (call.kind) {
-    case "play":
-      if (call.old) {
-        return {
-          title: "Worth playing, if the app still shows these numbers",
-          why: `The sportsbooks' prices say these ${some} picks hit often enough to beat what PrizePicks pays. But the desk ${seen}, so check each one in the app. If one has changed, skip the entry.`,
-        };
-      }
-      return {
-        title: `Worth playing: these ${some} picks`,
-        why: "The sportsbooks' prices say they hit often enough to beat what PrizePicks pays.",
-      };
-    case "check":
-      if (call.old) {
-        return {
-          title: `Could be worth it: ${some} picks, if the numbers and the payout are right`,
-          why: `These ${some} are good enough at PrizePicks' normal ${times(call.normal!)}, but it may pay less on them, and the desk ${seen}. Put them in the app: if a number has changed, skip the entry, and look at the payout before you play.`,
-        };
-      }
-      return {
-        title: `Could be worth it: ${some} picks, if the payout's right`,
-        why: `These ${some} are good enough at PrizePicks' normal ${times(call.normal!)}, but it may pay less on them. Put them in the app and look at the payout before you play.`,
-      };
+export function callWords(
+  kind: NoEntry,
+  call: Pick<Call, "closest" | "numbersAt" | "held" | "good" | "goodPlayers">,
+  bars: Bars,
+  { early = false, nextLookAt = null }: { early?: boolean; nextLookAt?: string | null } = {},
+): { title: string; why: string } {
+  switch (kind) {
     case "hold":
       return {
-        title: "Checking PrizePicks' numbers first",
-        why: `The desk may have ${countWord(call.held)} picks worth playing together, but it ${seen}, and they may have changed since. It reads them again at its next check${
+        title: `Checking ${countWord(call.held)} good ones first`,
+        why: `The desk last saw PrizePicks' numbers on them at ${timeOfDay(call.numbersAt)}, so it reads them again before it shows them${
           nextLookAt ? `, around ${timeOfDay(nextLookAt)}` : ""
-        }, and shows the entry if they still hold.`,
+        }. This page updates by itself.`,
       };
-    case "short": {
-      const weak = "Adding a weak pick turns a good one into a losing entry.";
-      if (call.good > 1) {
-        return {
-          title: "Two good picks, one short of an entry",
-          why: `They'd make a good 3-pick, but nothing in another game is good enough to go with them, and two alone don't pay enough. ${weak}`,
-        };
-      }
-      if (call.goodPlayers > 1) {
-        return {
-          title: "The good picks are all in one game",
-          why: `Picks from one game tend to win or lose together, so an entry needs good ones from other games, and there aren't any. ${weak}`,
-        };
-      }
+    case "short":
+      if (call.good > 1) return { title: "Two good picks, one short", why: "Two alone don't pay enough, and nothing in another game is good enough to make it three. A weak third turns it into a losing entry." };
+      if (call.goodPlayers > 1) return { title: "The good ones are all in one game", why: "They mostly win or lose together, so an entry needs good ones from other games too, and there aren't any." };
+      return { title: "One good pick, nothing to go with it", why: "An entry takes at least two, and a weak one turns it into a losing entry." };
+    case "nothing": {
+      const best = call.closest[0];
       return {
-        title: "Only one good pick so far",
-        why: `${best && countedOf(best) >= bars.play ? "PrizePicks needs at least two, and" : "It's good enough for a 3-pick, but"} nothing else is good enough to go with it. ${weak}`,
+        title: early ? "Nothing good yet" : "Nothing worth playing right now",
+        why: best ? `The closest hits ${inHundred(countedOf(best), bars.trio)} times in 100, and it needs ${needInHundred(bars.trio)}.` : "No pick comes close.",
       };
     }
-    case "nothing":
-      return early
-        ? {
-            title: "Nothing good yet, but it's early",
-            why: `${plural(call.judged, "pick")} checked so far. The closest hits about ${hits} times in 100, and even in a 3-pick it needs about ${need}. Good picks mostly show up in the last couple of hours before games, when the sportsbooks' prices move and PrizePicks' don't.`,
-          }
-        : {
-            title: "Nothing worth betting right now",
-            why: `${plural(call.judged, "pick")} checked. The closest hits about ${hits} times in 100, and even in a 3-pick it needs about ${need} to make money. Skipping is the winning move.`,
-          };
     case "wait":
-      return {
-        title: "Too early to tell",
-        why: "There are games coming up, but the sportsbooks don't have enough fresh prices on them yet.",
-      };
+      return { title: "Too early to tell", why: "The sportsbooks don't have enough fresh prices on the next games yet." };
     case "empty":
-      return { title: "No games to judge right now", why: "No PrizePicks lines the desk can see start in the next day and a half." };
+      return { title: "No games to check", why: "Nothing the desk can see starts in the next day and a half." };
   }
 }
 
@@ -694,10 +749,6 @@ export function payWords(e: PayoutEntry): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
-/** When to leave an entry that's worth it at the normal payout: a Flex Play pays several ways, so any cut will do. */
-export const skipIf = (e: PayoutEntry, pAll: number, minEv: number) =>
-  `Skip it if the app shows less than ${e.entryType === "power" ? atLeast(worthAt(pAll, minEv)) : "that"}.`;
-
 /** What you'd get back over time for every $10 played. */
 export const backOnTen = (expectedReturn: number) => money(10 * expectedReturn);
 
@@ -709,6 +760,13 @@ export function overTime(expectedReturn: number): string {
 
 /** "Suggested: $8" when sizing says so; a whole dollar, never rounded up past the size the desk worked out. */
 export const wholeDollars = (stake: number) => Math.floor(stake + 1e-9);
+
+/** How much the desk would put on an entry, in a sentence. `riding`: what's on its games already. */
+export function stakeWords(stake: number, riding: number, bankroll: number): string {
+  const budget = `${money(bankroll, 0)} budget`;
+  if (stake >= 1) return `${money(wholeDollars(stake), 0)} or less, going by the ${budget} in Settings${riding > 0 ? ` and the ${money(riding, 0)} you already have on these games` : ""}.`;
+  return riding > 0 ? `You already have ${money(riding, 0)} on these games, and that's enough on them.` : `Less than $1 on a ${budget}, so it's hardly worth the trouble.`;
+}
 
 // ---------------------------------------------------------------------------
 // The slip
@@ -723,20 +781,22 @@ export type SlipVerdict =
   | "check"
   | "even"
   | "no"
-  /** A game has started and it isn't logged: it's either in already or too late. */
-  | "started"
-  /** Logged as played. */
+  /** It's in your results. */
   | "in";
 
 export interface SlipFacts {
   picks: number;
-  stage: Stage;
-  /** What has to be fixed first, in a sentence; null when nothing does. */
-  fix: string | null;
+  /** It's in your results. */
+  saved: boolean;
+  /** Picks that can't go in as they are, and whether that's only because PrizePicks changed their numbers. Null when all can. */
+  fix: { picks: number; numbers: boolean } | null;
   /** Every pick is on one team. */
   oneTeam: boolean;
   /** The entry as it would be played, at the payout in `shown` when there is one. */
   entry: EntryEval | null;
+  /** How often each pick hits, and what each has to in an entry like this. */
+  chances: number[];
+  need: number;
   /** What the app shows for every pick hitting, once it's typed in. */
   shown: number | null;
   /** Picks PrizePicks may not pay its normal rate on. */
@@ -755,49 +815,75 @@ interface SlipAnswer {
   why: string;
 }
 
+/** "this pair", "these three". */
+export const them = (n: number) => (n === 2 ? "this pair" : `these ${countWord(n)}`);
+
+/** Said of an entry once it's in your results. */
+export const SAVED = "It's in Results, and scores itself after the games.";
+
 /** Is this slip worth playing? The answer and the reason for it. */
 export function slipCall(f: SlipFacts): SlipAnswer {
   const said = answerTo(f);
   if (!f.changed || (said.verdict !== "play" && said.verdict !== "check")) return said;
   // The answer is for the numbers on the slip, so it only counts if the app still has them.
-  const which = f.changed === 1 ? "one of these numbers since the desk last saw it" : `${f.changed} of these numbers since the desk last saw them`;
+  const changed = `PrizePicks has probably changed ${f.changed === 1 ? "one of these numbers since the desk last saw it" : `${countWord(f.changed)} of these numbers since the desk last saw them`}.`;
   return said.verdict === "check"
-    ? { ...said, title: "Check the numbers and the payout first", why: `PrizePicks has probably changed ${which}. If the app shows the same ones, type in what it pays for them as a Power Play.` }
-    : { ...said, title: `${said.title}, if the numbers still match`, why: `${said.why} But PrizePicks has probably changed ${which}, so look at each in the app first.` };
+    ? { ...said, title: "Check the numbers and the payout first", why: `${changed} If the app shows the same ones, type in what it pays for them as a Power Play.` }
+    : { ...said, title: "Check the numbers first", why: `${changed} If the app still shows the same ones, it's worth playing${f.shown == null ? "" : ` at ${times(f.shown)}`}.` };
 }
 
 function answerTo(f: SlipFacts): SlipAnswer {
-  if (f.stage === "logged") return { verdict: "in", title: "You're in on this one", why: "It's saved in Results and scores itself after the games." };
-  if (f.stage === "under_way") {
-    return { verdict: "started", title: "Games on this slip have started", why: "If you played it, its results show up below. If you didn't, it's too late to enter it like this." };
+  if (f.saved) return { verdict: "in", title: `You're in on ${them(f.picks)}`, why: SAVED };
+  if (f.fix) {
+    const one = f.fix.picks === 1;
+    return {
+      verdict: "fix",
+      title: `Fix ${countWord(f.fix.picks)} pick${one ? "" : "s"} first`,
+      why: f.fix.numbers
+        ? `PrizePicks changed ${one ? "a number" : "numbers"} since you took ${one ? "it" : "them"}. Already played it? Then leave it: you keep the ${one ? "one" : "ones"} you took.`
+        : `${one ? "It" : "They"} can't go in like this. What to do about ${one ? "it" : "them"} is under \u201cBefore you play\u201d.`,
+    };
   }
-  if (f.fix) return { verdict: "fix", title: f.fix, why: "What's wrong and what to do about it is just below." };
-  if (f.picks < 2 || !f.entry) return { verdict: "one", title: "Add at least one more pick", why: "PrizePicks needs two or more picks in an entry." };
-  if (f.oneTeam) return { verdict: "fix", title: "PrizePicks won't take this slip", why: "Every pick is on the same team. It needs players from at least two teams, so swap one out." };
+  if (f.picks < 2 || !f.entry) return { verdict: "one", title: "Add one more pick", why: "An entry takes at least two." };
+  if (f.oneTeam) return { verdict: "fix", title: "PrizePicks won't take this slip", why: "All of these are on one team, and an entry needs players from at least two. Swap one out." };
 
   const { ev, pAll, entry } = f.entry;
   if (f.shown != null) return payoutCall({ ev, pAll, shown: f.shown, minEv: f.minEv });
   // A goblin or demon can pay more than normal, so the normal payout isn't the most it could be.
   if (f.odd > 0 && (f.alts || ev >= f.minEv)) {
-    const who = f.odd === entry.picks ? (f.odd === 2 ? "both of these picks" : `all ${f.odd} of these picks`) : `${f.odd} of these ${entry.picks} picks`;
+    const all = f.odd === 2 ? "both" : `all ${countWord(f.odd)}`;
     return {
       verdict: "check",
       title: "Check the payout first",
-      why: `${f.alts ? "Goblins and demons have their own payouts." : `PrizePicks may pay less than normal on ${who}.`} Put the picks in the app as a Power Play and type in what it shows.`,
+      why: `${f.alts ? "Goblins and demons have their own payouts." : `PrizePicks may pay less than usual on ${f.odd === entry.picks ? all : countWord(f.odd)} of these.`} Put them in the app as a Power Play, and type in what it shows.`,
     };
   }
-  if (ev >= f.minEv) return { verdict: "play", title: "Worth playing", why: "These picks hit often enough to beat what PrizePicks pays." };
-  if (ev >= 0 && f.odd === 0) {
-    return { verdict: "even", title: "About even, so there's no reason to play it", why: "You'd get back about what you put in, so there's nothing to gain." };
+  const need = needInHundred(f.need);
+  const hit = onAverage(f.entry, f.chances, f.need);
+  if (ev >= f.minEv) {
+    return { verdict: "play", title: "Play this slip", why: hit == null ? "These hit often enough to beat what PrizePicks pays." : `Each pick has to hit ${need} times in 100, and these hit about ${hit}.` };
   }
+  if (ev >= 0 && f.odd === 0) return { verdict: "even", title: "About even, so skip it", why: "You'd get back about what you put in, so there's nothing to gain." };
+  const usual = f.odd > 0 ? " even at the usual payout" : "";
   return {
     verdict: "no",
-    title: "Don't play this one",
+    title: "Skip this slip",
     why:
       ev >= 0
-        ? "It only breaks even at PrizePicks' normal payout, and the app may pay less than that on these picks."
-        : `These picks don't hit often enough for what it pays${f.odd > 0 ? ", even at PrizePicks' normal payout" : ""}.`,
+        ? "It only breaks even at PrizePicks' usual payout, and it may pay less than that on these."
+        : hit == null
+          ? `These don't hit often enough for what it pays${usual && `,${usual}`}.`
+          : `You need ${need} in 100 on each pick${usual}, and these hit about ${hit}.`,
   };
+}
+
+/**
+ * How often these picks hit, as one number to set next to what each of them needs. Null when it would say the
+ * opposite of what the entry comes to, which a Flex Play of very unlike picks can.
+ */
+function onAverage({ entry, pAll, ev }: EntryEval, chances: number[], need: number): number | null {
+  const p = entry.entryType === "power" ? pAll ** (1 / entry.picks) : chances.reduce((s, c) => s + c, 0) / chances.length;
+  return (p >= need) === (ev >= 0) ? inHundred(p, need) : null;
 }
 
 /** A payout read off the app, against how often the picks all hit. */
@@ -818,12 +904,6 @@ export function often(p: number): string {
 
 /** "It hits", "Both hit", "All 5 hit". */
 export const allHit = (n: number) => (n === 1 ? "It hits" : n === 2 ? "Both hit" : `All ${n} hit`);
-
-/** How often an entry makes money, in a sentence. */
-export function winWords({ entry, pProfit }: Pick<EntryEval, "entry" | "pProfit">): string {
-  const only = entry.payouts.filter((p) => p.multiplier > 1).length === 1;
-  return `${only ? allHit(entry.picks) : "You'd make money"} ${often(pProfit)}.`;
-}
 
 // ---------------------------------------------------------------------------
 // Bets on games
@@ -882,14 +962,17 @@ export function scoreWords(picks: Pick<TrackRecord, "hits" | "graded">, leans: P
 export function resultWords(s: Pick<LedgerSummary, "bets" | "settled" | "open" | "openStake" | "profit" | "expected">, won: number, lost: number): { title: string; why: string } {
   if (s.bets === 0) {
     return {
-      title: "No bets saved yet",
-      why: "When you play a slip, tap \"I played this\" on it. The desk scores it after the games and keeps your total here.",
+      title: "Nothing played yet",
+      why: "When you've entered picks in the app, tap “I played it” under them here. The desk scores them after the games and keeps your total on this page.",
     };
   }
   const waiting = s.open ? `${money(s.openStake)} on ${plural(s.open, "bet")} is still in play.` : "";
   if (s.settled === 0) return { title: "Nothing finished yet", why: `${waiting} ${s.open === 1 ? "It scores itself" : "They score themselves"} after the games.` };
   const back = s.settled - won - lost;
-  const said = [`${plural(s.settled, "finished bet")}: ${won} won, ${lost} lost${back ? `, ${back} paid back` : ""}.`];
+  const said =
+    s.settled === 1
+      ? [`One finished bet, and it ${won ? "won" : lost ? "lost" : "was paid back"}.`]
+      : [`${plural(s.settled, "finished bet")}: ${won} won, ${lost} lost${back ? `, ${back} paid back` : ""}.`];
   if (waiting) said.push(waiting);
   if (s.settled < FEW) said.push("That's too few to tell luck from good picks.");
   else {
@@ -913,41 +996,55 @@ export const lookAgainWords = (l: { at: string }) => `Prices change until the ga
 /** True until the desk has had its own look at the next games: finding nothing before then isn't the last word. */
 export const stillEarly = (p: PregameStatus | null | undefined, now: number): boolean => p != null && !p.off && Date.parse(p.opensAt ?? "") > now;
 
+/** "every 2 minutes": how often the desk looks. */
+export const everyWords = (ms: number): string => {
+  const n = Math.max(1, Math.round(ms / 60_000));
+  return n === 1 ? "every minute" : `every ${n} minutes`;
+};
+/** Without PropLine it looks this often, and only close to the games. */
+const LOOKS_EVERY = 10 * 60_000;
+
 /** An entry that came and went is worth a word for this long. */
 const NEWS_MS = 2 * 3600_000;
 
 /**
- * What the check before games is doing, for the page that shows what it finds. `found`: the page has
- * an entry to play right now, or one it's making sure of. Null when it isn't running, or no games are
- * left to check.
+ * What the check before games is doing, and when to look again. `found`: the page has something to play right now,
+ * or one it's making sure of. Null when it isn't running, or no games are left to check.
  */
 export function eveningWords(p: PregameStatus, now: number, found: boolean): string | null {
   if (p.off || !p.opensAt) return null;
+  const tell = p.alerts ? ", and your phone gets an alert" : "";
   if (stillEarly(p, now)) {
-    const today = dayKey(p.opensAt) === dayKey(new Date(now).toISOString());
-    return `From ${today ? `${timeOfDay(p.opensAt)} today` : startTime(p.opensAt)} the desk checks by itself every 10 minutes until the games start. Look again after that.`;
+    const from = atTime(p.opensAt, now);
+    return p.every == null
+      ? `The desk checks ${everyWords(LOOKS_EVERY)} from ${from}${tell}.`
+      : `The desk checks ${everyWords(p.every)}. Good ones come up all day, fastest after ${from}${tell}.`;
   }
   if (!lookedSince(p, p.opensAt)) return "The next games start soon, so the desk is checking them now. This page updates by itself.";
-  const { lookedAt, entry, reread } = p.today!;
-  const said = [`The desk is checking every 10 minutes until the games start: last at ${timeOfDay(lookedAt)}. This page updates by itself.`];
-  if (found) return said[0]!;
+  const checks = `The desk checks ${everyWords(p.every ?? LOOKS_EVERY)} until the games start`;
+  if (found) return `${checks}. This page updates by itself.`;
+  return [`${checks}${tell}.`, eveningNews(p.today!, now)].filter(Boolean).join(" ");
+}
+
+/** Something that was here a while ago, or nearly was, and isn't now: it needs a word. */
+function eveningNews({ entry, reread }: NonNullable<PregameStatus["today"]>, now: number): string | null {
   const isNews = (x: { at: string }) => now - Date.parse(x.at) < NEWS_MS;
   const changed = reread && isNews(reread) ? reread.asked - reread.stood : 0;
   if (reread && changed > 0 && !(Date.parse(entry?.at ?? "") > Date.parse(reread.at))) {
-    said.push(
-      `At ${timeOfDay(reread.at)} it looked like there were picks worth playing, but PrizePicks had changed ${
-        changed === reread.asked ? (changed === 1 ? "its number" : "its numbers") : `${changed} of its ${reread.asked} numbers`
-      }, so the desk left them out.`,
-    );
+    return `At ${timeOfDay(reread.at)} it nearly had some, but PrizePicks had changed ${
+      changed === reread.asked ? (changed === 1 ? "its number" : "its numbers") : `${changed} of its ${reread.asked} numbers`
+    }.`;
   }
-  // An entry that was here a while ago and isn't now needs a word.
-  else if (entry && isNews(entry)) said.push(`The ${entry.entry.replace(/^\D+/, "")}-pick it found at ${timeOfDay(entry.at)} isn't worth it anymore: prices or a number moved, or one of its games started.`);
-  return said.join(" ");
+  return entry && isNews(entry) ? `The ${entry.entry.replace(/^\D+/, "")}-pick from ${timeOfDay(entry.at)} isn't worth it anymore: prices or a number moved, or a game started.` : null;
 }
 
 /** How the good picks it found have done, by the rules in use now or, until one of those is scored, by the ones before. Null before any has been. */
 export function eveningScore({ record, older }: Pick<PregameStatus, "record" | "older">): string | null {
-  const said = ({ picks }: PregameRecord) => `${picks.hits} of ${picks.graded} hit, and their chances said about ${Math.round(picks.expected)}.`;
-  if (record.picks.graded > 0) return `Good picks from the check before games: ${said(record)}${record.picks.graded < FEW ? " That's too few to prove anything yet." : ""}`;
-  return older && older.picks.graded > 0 ? `The desk got stricter about what counts as good, so this starts over. Before that, ${said(older)}` : null;
+  if (record.picks.graded > 0) return `Good picks from the check before games: ${hitWords(record.picks)}${tooFew(record.picks.graded)}`;
+  return older && older.picks.graded > 0 ? `The desk got stricter about what counts as good, so this starts over. Before that, ${hitWords(older.picks)}` : null;
 }
+
+/** "5 of 9 hit, and their chances said about 5." */
+export const hitWords = (r: PregameRecord["picks"]): string => `${r.hits} of ${r.graded} hit, and their chances said about ${Math.round(r.expected)}.`;
+/** Goes after a score that's still down to luck. */
+export const tooFew = (graded: number): string => (graded < FEW ? " That's too few to prove anything yet." : "");

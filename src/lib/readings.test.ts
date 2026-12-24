@@ -93,6 +93,28 @@ describe("PrizePicks' numbers since a page was read", () => {
     assert.equal(out[1]!.api.noVig?.over, 0.5);
   });
 
+  it("knows since when the number has been up", () => {
+    const up = (r: PropRow, reading: Reading) => withReadings([r], { [r.id]: reading })[0]!.since;
+    // The same one as when the page was read, or another since.
+    assert.equal(up(row("pp_1"), seen(10)), ago(40));
+    assert.equal(up(row("pp_1", { since: ago(90) }), seen(10)), ago(90));
+    assert.equal(up(row("pp_1"), seen(10, { line: 21.5 })), ago(10));
+    // PrizePicks' own time is the best there is.
+    assert.equal(up(row("pp_1"), seen(10, { line: 21.5, since: ago(25) })), ago(25));
+    // A page with prices of its own had its number for some time before.
+    const quotes = [{ book: "novig", side: "over" as const, line: 20.5, sameLine: true, american: -110, decimal: 1.91, contract: null, implied: 0.524, stale: false, observedAt: ago(40) }];
+    assert.equal(up(row("pp_1", { quotes }), seen(10)), undefined);
+    // What the free list says of it is passed on.
+    const r = row("pp_1", { was: 0.5 });
+    assert.equal(look([r], [judged(r, 0.51, { line: 22.5, lineAsOf: ago(5), since: ago(15) })], { pp_1: seen(40) }).pp_1!.since, ago(15));
+  });
+
+  it("doesn't take old prices for what a new number was worth", () => {
+    const r = row("pp_1");
+    assert.deepEqual(withWorths({}, [judged(r, 0.58, { early: true })], NOW), {});
+    assert.deepEqual(Object.keys(withWorths({}, [judged(r, 0.58)], NOW)), [worthKey(r)]);
+  });
+
   it("leaves a copy read later alone, even of a line that was gone", () => {
     const rows = [row("pp_1", { line: 22.5, observedAt: ago(1) })];
     assert.deepEqual(withReadings(rows, { pp_1: seen(10, { gone: true }) }), rows);
@@ -183,6 +205,8 @@ describe("numbers asked for again on the whole board and the free list", () => {
   });
 
   it("prices a changed number anew", () => {
+    assert.equal(sheetWithReadings([listed("pp_1", { since: ago(90) })], { pp_1: seen() }, null)[0]!.since, ago(90));
+    assert.equal(sheetWithReadings([listed("pp_1", { since: ago(90) })], { pp_1: seen({ line: 21.5 }) }, null)[0]!.since, ago(1));
     const [r] = sheetWithReadings([listed("pp_1")], { pp_1: seen({ line: 21.5 }) }, null);
     assert.equal(r!.line, 21.5);
     assert.equal(r!.fair, null);

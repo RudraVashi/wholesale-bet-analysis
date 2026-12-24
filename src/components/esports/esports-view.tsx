@@ -162,7 +162,7 @@ export function EsportsView() {
               className={chip(t.league === league)}
             >
               {ESPORTS_LABEL[t.league]}
-              <span className="num text-[12px] text-[var(--fg-dim)]">{t.onBoard ?? "?"}</span>
+              <span className={`num text-[12px] ${t.league === league ? "" : "text-[var(--fg-dim)]"}`}>{t.onBoard ?? "?"}</span>
             </button>
           ))}
         </div>

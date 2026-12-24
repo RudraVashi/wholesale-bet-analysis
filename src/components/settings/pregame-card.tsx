@@ -5,6 +5,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
 import { StatusPill } from "@/components/ui/status";
 import { startTime, stamp } from "@/lib/format";
+import { everyWords } from "@/lib/plain";
 import { MAX_CREDITS, PAGE_LINES, type PregameStatus } from "@/lib/pregame";
 
 /** How the check before games stands (free to ask), and the credits a day it may use. */
@@ -45,15 +46,15 @@ export function PregameCard() {
   const r = s?.record;
   return (
     <Card id="evening" className="scroll-mt-20">
-      <CardHeader className="flex items-center justify-between text-[16px] font-semibold">
+      <CardHeader className="flex items-center justify-between card-title">
         <span>The check before games</span>
         <StatusPill {...pill(s)} />
       </CardHeader>
       <CardBody className="space-y-3 text-[13px]">
         <p className="text-[var(--fg-muted)]">
-          From an hour and a half before each game, the desk looks at every pick it knows every 10 minutes, with no page open. Good ones
-          mostly turn up then: sportsbooks&apos; prices move first, and PrizePicks&apos; numbers follow. As games get close it reads PrizePicks&apos; whole
-          board, which costs no credits. What it finds is at the top of the{" "}
+          {s?.every != null && Date.parse(s.opensAt ?? "") > Date.now() ? `The desk is looking at every pick it knows ${everyWords(s.every)}, with no page open, and ` : "The desk looks at every pick it knows with no page open, "}
+          more often from an hour and a half before each game. That&apos;s when good ones turn up the fastest: sportsbooks&apos; prices move first, and
+          PrizePicks&apos; numbers follow. It goes through PrizePicks&apos; whole board, which costs no credits. What it finds is at the top of the{" "}
           <span className="only-simple">Picks page</span>
           <span className="only-analysis">Board</span> and in Good picks. The PC has to be on, with the desk running.
         </p>
@@ -79,9 +80,12 @@ export function PregameCard() {
             ))}
           </Select>
           <span className="mt-1 block text-[12px] text-[var(--fg-dim)]">
-            {s?.left != null ? `${s.left} left this month. ` : ""}The whole board leaves out whole numbers, like 8 where the sportsbooks have 8.5. Credits are for
-            those: each shows the desk up to {PAGE_LINES} picks of one stat, and one is kept to make sure an entry&apos;s numbers still hold. They cost no money: the
-            free plan gives 100 a month and stops there.
+            {s?.left != null ? `${s.left} left this month. ` : ""}
+            {s?.board?.whole
+              ? "None are needed now: every normal number comes free with the sportsbooks' prices. When neither PropLine nor ParlayAPI answers, the board leaves out"
+              : "The whole board leaves out"}{" "}
+            whole numbers, like 8 where the sportsbooks have 8.5. Credits are for those: each shows the desk up to {PAGE_LINES} picks of one stat, and one is kept to
+            make sure an entry&apos;s numbers still hold. They cost no money: the free plan gives 100 a month and stops there.
           </span>
         </label>
         {t ? (

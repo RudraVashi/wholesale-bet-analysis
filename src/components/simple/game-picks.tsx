@@ -47,38 +47,38 @@ export function GamePicks({
   const row = (j: Judged) => <PickRow key={j.c.propKey} judged={j} bars={bars} slip={slip} inEntry={inEntry.get(j.c.key)} />;
   return (
     <Details
-      className="group/game rounded-xl bg-[var(--panel)]"
+      className="group/game overflow-hidden rounded-xl bg-[var(--panel)]"
       open={open ?? good > 0}
       summary={
-        <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3.5 hover:bg-[var(--panel-2)] [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-[var(--panel-2)] lg:px-5 [&::-webkit-details-marker]:hidden">
           <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-            <span className="text-[16px] font-medium text-[var(--fg)]">{game.title}</span>
-            <span className="text-[13px] text-[var(--fg-dim)]">
+            <span className="text-[17px] font-bold">{game.title}</span>
+            <span className="text-[14px] text-[var(--fg-dim)]">
               {sportName(game.league)}, {startTime(game.startsAt)}
             </span>
           </span>
-          <span className={cn("text-right text-[14px]", good ? "font-medium text-[var(--fg)]" : "text-[var(--fg-muted)]")}>{said.join(", ")}</span>
+          <span className={cn("max-w-[45%] text-balance text-right text-[14px] leading-[18px]", good ? "font-bold text-[var(--good-text)]" : "text-[var(--fg-muted)]")}>{said.join(", ")}</span>
           <ChevronDown size={18} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/game:rotate-180" aria-hidden />
         </summary>
       }
     >
-      {top.map(row)}
+      {top.length ? <div className="border-t border-[var(--grid)]">{top.map(row)}</div> : null}
       {rest.length ? (
         <Details
           className="group/rest border-t border-[var(--grid)]"
           summary={
-            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 px-4 text-[14px] text-[var(--fg-muted)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)] [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 px-4 text-[15px] text-[var(--fg-muted)] hover:bg-[var(--panel-2)] hover:text-[var(--fg)] lg:px-5 [&::-webkit-details-marker]:hidden">
               {rest.length} more to leave alone
               <ChevronDown size={16} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/rest:rotate-180" aria-hidden />
             </summary>
           }
         >
-          {rest.map(row)}
+          <div className="border-t border-[var(--grid)]">{rest.map(row)}</div>
         </Details>
       ) : null}
       {unsure.length ? (
-        <div className="border-t border-[var(--grid)] px-4 py-3.5">
-          <p className="text-[14px] text-[var(--fg-muted)]">
+        <div className="border-t border-[var(--grid)] px-4 py-3.5 lg:px-5">
+          <p className="text-[15px] leading-relaxed text-[var(--fg-muted)]">
             {judged.length ? `${unsure.length} more the desk can't judge yet` : `${unsure.length} pick${unsure.length === 1 ? "" : "s"} the desk can't judge yet`}: only one
             sportsbook has {unsure.length === 1 ? "it" : "them"}, or what the desk last saw is too old. Don&apos;t guess; look again closer to the game.
           </p>

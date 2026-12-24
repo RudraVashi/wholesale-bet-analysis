@@ -6,7 +6,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { AltChance } from "@/lib/alt-lines";
 import { useAltLines } from "@/lib/client/alt-rows";
-import { Heading, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts";
+import { DiscountCheck } from "@/components/research/discount-check";
+import { Discounts } from "@/components/research/discounts";
+import { Columns, Fold, Headline, LabelKey, Panel, PricesAsOf } from "@/components/simple/parts";
 import { PickRow } from "@/components/simple/pick-row";
 import { useSlip } from "@/lib/client/desk";
 import { useDeskLines } from "@/lib/client/desk-lines";
@@ -24,11 +26,13 @@ export function SimpleLookup() {
   const pathname = usePathname();
   const desk = useDeskLines();
   const { candidates, bars, now, ready } = desk;
+  const forDiscounts = { seen: desk.cheat.data?.discounts, candidates, payouts: desk.payouts, settings: desk.settings, now };
   const { inEntry } = useTonight(desk);
   const slip = useSlip();
   const alts = useAltLines(now);
   const [query, setQuery] = useState(params.get("q") ?? "");
   const selectedId = params.get("p");
+  const discount = params.get("discount") != null;
 
   const index = useMemo(
     () => (now ? buildPlayerIndex(candidates.filter((c) => !(Date.parse(c.startsAt ?? "") <= now)), alts.lines, []) : []),
@@ -46,50 +50,66 @@ export function SimpleLookup() {
     const sp = new URLSearchParams();
     if (next.p) sp.set("p", next.p);
     if (next.q) sp.set("q", next.q);
+    if (discount) sp.set("discount", "1");
     const to = sp.size ? `${pathname}?${sp}` : pathname;
     if (replace) router.replace(to, { scroll: false });
     else router.push(to);
   };
 
+  const picking = !selected && !selectedId;
   return (
-    <div className="mx-auto grid max-w-[1120px] gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <Columns
+      head={
+        <div className="space-y-4">
+          <Headline title="Look up a player">
+            Got a tip, or a pick in mind? To make money it has to hit about {needInHundred(bars.trio)} times in 100 in a 3-pick, or {needInHundred(bars.need)} in a 2-pick.
+          </Headline>
+          <div className="relative">
+            <label htmlFor="lookup" className="sr-only">
+              Player or team
+            </label>
+            <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--fg-dim)]" aria-hidden />
+            <input
+              id="lookup"
+              type="search"
+              autoFocus={!selectedId}
+              value={query}
+              placeholder="Player or team, e.g. Tatum or BOS"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                go({ q: e.target.value }, true);
+              }}
+              className="h-14 w-full rounded-xl bg-[var(--panel)] pl-11 pr-4 text-[17px] text-[var(--fg)] placeholder:text-[var(--fg-dim)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+            />
+          </div>
+        </div>
+      }
+      aside={
+        <div className="space-y-4">
+          <Fold title="What the labels mean" className="border-b">
+            <LabelKey />
+          </Fold>
+          <PricesAsOf desk={desk} />
+        </div>
+      }
+    >
       <div className="space-y-5">
-        <div>
-          <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">Look up a player</h1>
-          <p className="mt-1 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
-            Got a tip, or a pick in mind? See what the desk makes of it. To make money a pick has to hit about {needInHundred(bars.trio)} times in 100 in a 3-pick, or{" "}
-            {needInHundred(bars.need)} in a 2-pick.
-          </p>
-        </div>
-        <div className="relative">
-          <label htmlFor="lookup" className="sr-only">
-            Player or team
-          </label>
-          <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--fg-dim)]" aria-hidden />
-          <input
-            id="lookup"
-            type="search"
-            autoFocus={!selectedId}
-            value={query}
-            placeholder="Player or team, e.g. Tatum or BOS"
-            onChange={(e) => {
-              setQuery(e.target.value);
-              go({ q: e.target.value }, true);
-            }}
-            className="h-12 w-full rounded-xl bg-[var(--panel)] pl-11 pr-4 text-[16px] text-[var(--fg)] placeholder:text-[var(--fg-dim)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-          />
-        </div>
-
         {selected ? (
-          <section aria-labelledby="player" className="space-y-3">
+          <section aria-labelledby="player" className="space-y-3.5">
             {selectedId || results.length !== 1 ? (
-              <button type="button" onClick={() => go({ q: query })} className="inline-flex h-9 items-center gap-1.5 text-[14px] text-[var(--fg-muted)] hover:text-[var(--fg)]">
-                <ArrowLeft size={16} aria-hidden /> Back to the list
+              <button type="button" onClick={() => go({ q: query })} className="inline-flex h-11 items-center gap-1.5 text-[15px] text-[var(--fg-muted)] hover:text-[var(--fg)]">
+                <ArrowLeft size={17} aria-hidden /> Back to the list
               </button>
             ) : null}
-            <Heading note={`${matchup(selected)}, ${startTime(selected.startsAt)}`}>
-              <span id="player">{selected.name}</span>
-            </Heading>
+            <div>
+              <h2 id="player" className="title">
+                {selected.name}
+              </h2>
+              <p className="mt-0.5 text-[15px] text-[var(--fg-dim)]">
+                {matchup(selected)}, {startTime(selected.startsAt)}
+              </p>
+            </div>
+            <Discounts {...forDiscounts} ready={ready} player={selected.name} />
             {picks.length ? (
               <Panel className="overflow-hidden [&>details:first-child]:border-t-0">
                 {picks.map((j) => (
@@ -104,6 +124,7 @@ export function SimpleLookup() {
                 Each shows the likelier side, or the only one offered. The other side hits the rest of the time: if Less is 52 in 100, More is about 48.
               </p>
             ) : null}
+            <DiscountCheck key={selected.id} {...forDiscounts} player={selected} open={discount} loading={!ready} />
             {selected.alts.length ? <AltList alts={selected.alts} chances={alts.chances} /> : null}
           </section>
         ) : selectedId ? (
@@ -119,9 +140,9 @@ export function SimpleLookup() {
                     <button
                       type="button"
                       onClick={() => go({ p: e.id, q: query })}
-                      className="flex min-h-14 w-full flex-wrap items-center justify-between gap-x-4 gap-y-0.5 px-4 py-2.5 text-left hover:bg-[var(--panel-2)]"
+                      className="flex min-h-[60px] w-full flex-wrap items-center justify-between gap-x-4 gap-y-0.5 px-[18px] py-2.5 text-left hover:bg-[var(--panel-2)]"
                     >
-                      <span className="text-[16px] font-medium text-[var(--fg)]">{e.name}</span>
+                      <span className="text-[17px] font-bold">{e.name}</span>
                       <span className="text-[14px] text-[var(--fg-muted)]">
                         {matchup(e)}, {startTime(e.startsAt)}
                       </span>
@@ -141,12 +162,9 @@ export function SimpleLookup() {
             </p>
           )
         ) : null}
-        <PricesAsOf desk={desk} />
+        {picking ? <DiscountCheck {...forDiscounts} player={null} open={discount} loading={!ready} /> : null}
       </div>
-      <aside className="space-y-4">
-        <LabelKey />
-      </aside>
-    </div>
+    </Columns>
   );
 }
 
@@ -157,8 +175,8 @@ function AltList({ alts, chances }: { alts: PlayerEntry["alts"]; chances: Map<st
     return c ? `hits about ${inHundred(c.chance)} in 100` : "no price";
   };
   return (
-    <details className="group/alts rounded-xl bg-[var(--panel)] px-4 py-3.5">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium text-[var(--fg)] [&::-webkit-details-marker]:hidden">
+    <details className="group/alts rounded-xl bg-[var(--panel)] px-[18px] py-3.5">
+      <summary className="flex min-h-7 cursor-pointer list-none items-center justify-between gap-3 text-[16px] font-bold [&::-webkit-details-marker]:hidden">
         {alts.length} goblin or demon pick{alts.length === 1 ? "" : "s"}
         <ChevronDown size={18} className="shrink-0 text-[var(--fg-dim)] transition-transform group-open/alts:rotate-180" aria-hidden />
       </summary>

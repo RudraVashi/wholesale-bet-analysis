@@ -83,6 +83,10 @@ describe("tennis lines and prices", () => {
       ["991", "Alexander Zverev", "Total Games", 42.5, ["over", "under"]],
       ["992", "Alexander Zverev", "Total Games Won", 22.5, ["over"]],
     ]);
+    assert.equal(board()[0]!.since, undefined);
+    const up = { active: true, price: 1.73, playerName: null, bookmakerOutcomeId: "991-o", changedAt: "2026-09-13T16:00:00Z", bookmakerChangedAt: "2026-09-13T11:00:00Z" };
+    const dated = tennisOffers(answer("prizepicks", { "12117": { outcomes: { "12117": { players: { "0": up } } } } }), catalogue, fixtures, "prizepicks", NOW);
+    assert.equal(dated[0]!.since, "2026-09-13T11:00:00.000Z");
     // Where the free list has the match under the other player, so does this.
     assert.equal(board(new Set(["ben shelton"]))[0]!.player, "Ben Shelton");
 

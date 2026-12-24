@@ -42,7 +42,7 @@ export function StreakStudyCard({ league }: { league: string | null }) {
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-[16px] font-semibold">Do streaks predict the next game?</div>
+          <div className="card-title">Do streaks predict the next game?</div>
           <div className="mt-0.5 text-[13px] text-[var(--fg-dim)]">
             After a run of straight overs or unders, how often the next game went the same way, vs how often those players went that way at all.
           </div>

@@ -8,7 +8,9 @@
  * Dec 14 2026). On games held back from the fit, chances moved 1 to 3 steps (or up to 30%
  * on big numbers) came true as priced: said 62.5% / hit 61.8% (NBA), 62.3 / 63.9 (NFL),
  * 85.3 / 87.4 (NHL). The books' own alternate lines agree with it to within a couple of
- * points once their margin is off. Pure and client-safe.
+ * points once their margin is off. First-quarter points were fitted the same way to 1,474
+ * closing prices in 151 NBA games (Nov 24 to Dec 20): moved one or two steps, those said
+ * 67.7 and hit 68.1. Pure and client-safe.
  */
 import { canonStatKey } from "@/lib/research";
 
@@ -35,6 +37,7 @@ const FITTED: Record<string, Record<string, [number, number, number]>> = {
     blockedshots: [1.21, 1, 192],
     steals: [1.03, 0.85, 426],
     blksstls: [1.53, 0.85, 39],
+    "1qpoints": [4.74, 0.7, 296],
   },
   NFL: {
     passyards: [21.7, 1, 26],
@@ -81,6 +84,7 @@ const STAT_NAMES: Record<string, string> = {
   blockedshots: "Blocked Shots",
   steals: "Steals",
   blksstls: "Blks+Stls",
+  "1qpoints": "1Q Points",
   passyards: "Pass Yards",
   passtds: "Pass TDs",
   passattempts: "Pass Attempts",

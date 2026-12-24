@@ -4,9 +4,11 @@
  * apply instantly without spending API credits.
  */
 
+import type { AppsSeen } from "@/lib/apps";
 import type { PregameStatus } from "@/lib/pregame";
 import type { Spread } from "@/lib/pricing/move";
 import type { Fades } from "@/lib/pricing/trust";
+import type { Shown } from "@/lib/shown";
 
 export type Side = "over" | "under";
 export type Tier = "standard" | "goblin" | "demon" | "unknown";
@@ -21,7 +23,10 @@ export type BookId =
   | "caesars"
   | "betmgm"
   | "espnbet"
-  | "bovada";
+  | "bovada"
+  | "fanatics"
+  | "hardrock"
+  | "prophetx";
 export type VenueKind = "sportsbook" | "exchange";
 export type DevigMethod = "multiplicative" | "additive" | "power";
 
@@ -31,13 +36,17 @@ export const BOOKS: Record<BookId, { label: string; short: string; kind: VenueKi
   kalshi: { label: "Kalshi", short: "KAL", kind: "exchange" },
   polymarket: { label: "Polymarket", short: "PM", kind: "exchange" },
   betrivers: { label: "BetRivers", short: "BR", kind: "sportsbook" },
-  // Extra books: read from SportsGameOdds and OddsPapi when their keys are set.
+  // Extra books: read from PropLine, SportsGameOdds and OddsPapi when their keys are set.
   pinnacle: { label: "Pinnacle", short: "PIN", kind: "sportsbook" },
   draftkings: { label: "DraftKings", short: "DK", kind: "sportsbook" },
   caesars: { label: "Caesars", short: "CZR", kind: "sportsbook" },
   betmgm: { label: "BetMGM", short: "MGM", kind: "sportsbook" },
-  espnbet: { label: "ESPN BET", short: "ESPN", kind: "sportsbook" },
+  // What ESPN BET became: some sources still call it that.
+  espnbet: { label: "theScore Bet", short: "SCORE", kind: "sportsbook" },
   bovada: { label: "Bovada", short: "BOV", kind: "sportsbook" },
+  fanatics: { label: "Fanatics", short: "FAN", kind: "sportsbook" },
+  hardrock: { label: "Hard Rock", short: "HR", kind: "sportsbook" },
+  prophetx: { label: "ProphetX", short: "PX", kind: "exchange" },
 };
 
 export function bookLabel(book: string): string {
@@ -79,8 +88,8 @@ export interface Quote {
    */
   confirmedAt?: string | null;
   /**
-   * Set on prices from the extra books (read every 30 minutes to 3 hours, not live): they
-   * count toward fair value but aren't offered as straight bets.
+   * Set on prices from the extra books (minutes to hours old, never live): they count toward
+   * fair value but aren't offered as straight bets.
    */
   via?: ExtraSource;
 }
@@ -99,7 +108,6 @@ export interface OpenedPrice {
   now: number;
 }
 
-/** A PrizePicks projection with every matched venue price. */
 /** Which game a line is in, where PrizePicks' board says so but nobody says which of its teams the player is on. */
 export interface GameHint {
   id: string;
@@ -107,6 +115,7 @@ export interface GameHint {
   teams: [string, string] | null;
 }
 
+/** A PrizePicks projection with every matched venue price. */
 export interface PropRow {
   id: string;
   league: string;
@@ -126,6 +135,9 @@ export interface PropRow {
   observedAt: string | null;
   /** The chance the desk counted for More then (see lib/readings). Added by the server. */
   was?: number | null;
+  /** When PrizePicks put this number up, as far as the desk knows, and whether its prices are from before that (see CheatRow). Added by the server. */
+  since?: string;
+  early?: boolean;
   fixtureId: string | null;
   playerId: string | null;
   matched: boolean;
@@ -260,6 +272,13 @@ export interface CheatRow {
   seenAt?: string;
   /** The sides PrizePicks offers, when known: the free list doesn't say. */
   sides?: Side[];
+  /**
+   * When PrizePicks put this number up: its own time where the whole board says, else when the desk first saw
+   * it. Added by the server, as is `early`: the prices behind the chance are from before that, so it counts for
+   * less, and it can't be called good until there are newer ones (see pricesSince in lib/extra-books).
+   */
+  since?: string;
+  early?: boolean;
   /** Its game, when the player's team isn't known. Added by the server. */
   game?: GameHint;
   /** PrizePicks flags the line odds-adjusted: it pays differently from the standard table. Null when not stated. */
@@ -327,17 +346,52 @@ export interface CheatSheet {
   error?: ApiErrorInfo;
 }
 
+/** A number PrizePicks has lowered for a promo (see lib/discount), as its board last showed it. */
+export interface SeenDiscount {
+  /** PrizePicks' id for it, as in its links. */
+  id: string;
+  league: string;
+  player: string;
+  team: string | null;
+  opponent: string | null;
+  /** Its game, when the player's team isn't known. */
+  game?: GameHint;
+  stat: string;
+  line: number;
+  startsAt: string;
+  /** PrizePicks' normal number: the one up now, or else what it was lowered from. Null when the board says neither. */
+  normal: number | null;
+  /** Chance of More at the normal number, and the sportsbooks it's from. Null when nobody prices it. */
+  over: number | null;
+  books: string[];
+  /** When the board was read. */
+  seenAt: string;
+}
+
+export interface Discounts {
+  list: SeenDiscount[];
+  /** The leagues whose boards were just read, discounts included, and when the first of them was. */
+  leagues: string[];
+  at: string;
+}
+
 export interface CheatSheetPayload {
   sheets: CheatSheet[];
   attribution: string;
   sourceUrl: string;
-  /** Extra books (SportsGameOdds, OddsPapi) folded into the prices, when their keys are set. */
+  /** Extra books (PropLine, SportsGameOdds, OddsPapi) folded into the prices, when their keys are set. */
   books?: ExtraBooksHealth;
   /** How the check before games stands. */
   pregame?: PregameStatus;
+  /** PrizePicks' discounts. Missing when no source that shows them was read lately. */
+  discounts?: Discounts;
+  /** What the other pick'em apps have worth playing. Missing when their lines weren't read. */
+  apps?: AppsSeen;
+  /** The side of each line the desk has been showing. */
+  shown?: Shown;
 }
 
-export type ExtraSource = "sgo" | "oddspapi";
+export type ExtraSource = "propline" | "parlay" | "sgo" | "oddspapi";
 
 export interface ExtraSourceHealth {
   source: ExtraSource;
@@ -345,14 +399,17 @@ export interface ExtraSourceHealth {
   configured: boolean;
   /** Last successful read of any league. */
   fetchedAt: string | null;
-  leagues: { league: string; fetchedAt: string; props: number }[];
+  /** Each league's last read, and its oldest among the games still to come: they're read one at a time. */
+  leagues: { league: string; fetchedAt: string; oldestAt?: string; props: number }[];
   books: string[];
   used: number | null;
   limit: number | null;
-  unit: "objects" | "requests";
+  unit: "objects" | "requests" | "credits";
   resetsAt: string | null;
   /** Next automatic read, when one is planned. */
   nextAt: string | null;
+  /** Only asked when another source doesn't answer, and that one does. */
+  standingBy?: boolean;
   error: ApiErrorInfo | null;
 }
 

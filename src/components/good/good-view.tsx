@@ -1,10 +1,13 @@
 "use client";
 
-import { Check, Plus } from "lucide-react";
+import { Check, ChevronDown, Plus } from "lucide-react";
 import { useCallback, useState } from "react";
+import { OtherAppsNote } from "@/components/apps/apps-view";
 import { BehindBadge } from "@/components/board/behind-badge";
 import { PastBadge, TopMark } from "@/components/good/marks";
+import { Discounts } from "@/components/research/discounts";
 import { PricesAsOf } from "@/components/simple/parts";
+import { Standing } from "@/components/simple/standing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,10 +20,11 @@ import { candidateSlipLeg } from "@/lib/client/candidates";
 import { MAX_LEGS, useSlip } from "@/lib/client/desk";
 import { useGoodPicks } from "@/lib/client/good-picks";
 import { pct, pts, startTime, timeOfDay, unbroken } from "@/lib/format";
-import { pastScore, type GoodPick, type PastPick } from "@/lib/good-picks";
-import { BOOKS_NEEDED, countedOf, matchup, type PickCandidate } from "@/lib/pick";
+import { ALSO_WORDS, alsoTitle, pastScore, waitingWords, type GoodPick, type PastPick } from "@/lib/good-picks";
+import { countedOf, ENOUGH_BOOKS, matchup, type PickCandidate } from "@/lib/pick";
 import { pressWord, type Bars } from "@/lib/plain";
 import { bookLabel, type PayoutEntry } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 /** The day's good picks with their numbers: what each counts, against what it needs, and how the earlier ones did. */
 export function GoodView() {
@@ -38,12 +42,13 @@ export function GoodView() {
     setChange({ text: `Put ${picks.length} picks on your slip.`, undo: () => slip.fill(before) });
   };
   const table = (rows: GoodPick[]) => <GoodTable rows={rows} bars={bars} now={now} slip={slip} inEntry={inEntry} />;
+  const waiting = waitingWords(list.waiting);
 
   return (
     <div className="space-y-5">
       <PageHead title={ready ? words.title : "Checking today's picks…"}>
         Every line in every sport that counts {pct(bars.trio)} or more, which is what each pick of a 3-pick Power needs at the standard payout. Each has{" "}
-        {BOOKS_NEEDED} or more books behind it (2 in tennis), and PrizePicks&apos; number is still up as far as the desk can tell.
+        {ENOUGH_BOOKS} behind it, and PrizePicks&apos; number is still up as far as the desk can tell.
       </PageHead>
 
       {ready ? (
@@ -54,6 +59,7 @@ export function GoodView() {
             ) : list.now.length === 0 ? (
               <p className="max-w-[80ch]">{words.why}</p>
             ) : null}
+            {waiting ? <p className="max-w-[80ch]">{waiting}</p> : null}
             {next ? <p className="max-w-[80ch]">{next}</p> : null}
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
               {picks.length ? (
@@ -66,6 +72,7 @@ export function GoodView() {
             </div>
           </div>
 
+          <OtherAppsNote desk={desk} />
           {list.now.map((d) => (
             <Section key={d.day} title={list.now.length > 1 || d.label !== "Today" ? d.label : "Good right now"}>
               {table(d.picks)}
@@ -82,6 +89,7 @@ export function GoodView() {
             </Section>
           ) : null}
           {closest ? <p className="max-w-[80ch] text-[14px] leading-relaxed text-[var(--fg-muted)]">{closest}</p> : null}
+          <Discounts seen={desk.cheat.data?.discounts} candidates={desk.candidates} payouts={desk.payouts} settings={desk.settings} now={now} ready={ready} record={desk.cheat.data?.pregame?.discounts} className="max-w-[80ch]" />
 
           {list.past.map(({ day, label, picks: gone }, i) => (
             <Card key={day} className="px-4 py-3">
@@ -104,7 +112,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   return (
     <Card>
       <div className="border-b border-[var(--grid)] px-4 py-3">
-        <h2 className="text-[16px] font-semibold text-[var(--fg)]">{title}</h2>
+        <h2 className="card-title">{title}</h2>
         {note ? <p className="mt-0.5 max-w-[80ch] text-[13px] leading-relaxed text-[var(--fg-muted)]">{note}</p> : null}
       </div>
       <div className="overflow-x-auto">{children}</div>
@@ -140,6 +148,10 @@ function Over({ by }: { by: number }) {
 }
 
 function GoodTable({ rows, bars, now, slip, inEntry }: { rows: GoodPick[]; bars: Bars; now: number; slip: ReturnType<typeof useSlip>; inEntry: ReadonlyMap<string, PayoutEntry> }) {
+  /** Players whose other picks are open. */
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) => setOpen((had) => new Set(had.has(key) ? [...had].filter((k) => k !== key) : [...had, key]));
+  const listed = rows.flatMap((g) => [{ g, under: false }, ...(open.has(g.c.key) ? g.also.map((a) => ({ g: a, under: true })) : [])]);
   return (
     <table className="desk-table">
       <thead>
@@ -171,13 +183,14 @@ function GoodTable({ rows, bars, now, slip, inEntry }: { rows: GoodPick[]; bars:
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ c, top }) => {
+        {listed.map(({ g, under }) => {
+          const { c, top } = g;
           const behind = behindOf({ side: c.side, chance: c.fair, line: c.line, number: c.number, opened: c.opened });
           const leg = candidateSlipLeg(c);
           const on = slip.has(leg.id);
           return (
             <tr key={c.key}>
-              <td className="sm:min-w-[260px]">
+              <td className={cn("sm:min-w-[260px]", under && "pl-8!")}>
                 {top ? <TopMark className="mb-0.5 text-[12px]" /> : null}
                 <Pick p={c}>
                   {inEntry.has(c.key) ? (
@@ -192,10 +205,23 @@ function GoodTable({ rows, bars, now, slip, inEntry }: { rows: GoodPick[]; bars:
                   ) : null}
                   {behind ? <BehindBadge b={behind} line={c.line} lineAsOf={c.lineAsOf} pricesAsOf={c.pricesAsOf} now={now} className="max-sm:whitespace-normal" /> : null}
                 </Pick>
+                <Standing pick={c} className="text-[12px]" />
                 <div className="text-[12px] text-[var(--fg-dim)]">
                   {where(c)}
                   {c.lineAsOf ? <span className="md:hidden"> · number seen {unbroken(timeOfDay(c.lineAsOf))}</span> : null}
                 </div>
+                {g.also.length ? (
+                  <button
+                    type="button"
+                    aria-expanded={open.has(c.key)}
+                    onClick={() => toggle(c.key)}
+                    className="mt-1 inline-flex items-center gap-1 text-left text-[13px] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                  >
+                    {alsoTitle(g)}
+                    <ChevronDown size={14} className={cn("shrink-0 transition-transform", open.has(c.key) && "rotate-180")} aria-hidden />
+                  </button>
+                ) : null}
+                {open.has(c.key) ? <div className="mt-0.5 max-w-[60ch] text-[13px] text-[var(--fg-muted)]">{ALSO_WORDS}</div> : null}
               </td>
               <td className="r num max-lg:hidden">{pct(c.fair)}</td>
               <td className="r num text-[var(--fg)]">{pct(countedOf(c))}</td>

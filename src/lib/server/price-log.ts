@@ -1,0 +1,107 @@
+import "server-only";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, brotliDecompress, constants } from "node:zlib";
+import { fromSpare, logName, packApps, packLines, readLogName, type LogFile, type PackedApps, type PackedLines } from "@/lib/price-log";
+import type { AppLine } from "@/lib/apps";
+import type { SavedLeague } from "@/lib/propline";
+import { folderFor } from "@/lib/server/cache";
+import { gameDay } from "@/lib/track";
+
+/**
+ * The price log on disk (see lib/price-log): a folder for each day (US Eastern), a file for each read of a league.
+ * On the busiest evening of Dec 23, 2026 a read of the NBA came to 190 KB, and a day to about 30 MB. Saving takes a
+ * twentieth of a second and nothing waits for it. When it fails the desk goes on as before, and the night check says so.
+ */
+
+const FOLDER = "prices";
+const DAY = 86_400_000;
+/** The spare's terms let its prices be kept for 90 days, PropLine's for as long as they're of use here. */
+const KEEP = { spare: 85, own: 400 } as const;
+
+const shrink = promisify(brotliCompress);
+const grow = promisify(brotliDecompress);
+const QUALITY = { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } };
+
+const dayFolder = (day: string) => path.join(folderFor(FOLDER), day);
+const dayOf = (at: number) => gameDay(new Date(at).toISOString());
+
+/** What went wrong with the last file that couldn't be saved. Null once one has been since. */
+let trouble: { at: string; why: string } | null = null;
+export const logTrouble = () => trouble;
+
+const going = new Set<Promise<void>>();
+/** Until everything handed in so far is on disk. */
+export const logSaved = async (): Promise<void> => void (await Promise.all(going));
+
+function put(file: LogFile, make: () => unknown): void {
+  const saving = (async () => {
+    try {
+      const folder = dayFolder(dayOf(file.at));
+      await fs.mkdir(folder, { recursive: true });
+      const to = path.join(folder, logName(file));
+      const packed = await shrink(Buffer.from(JSON.stringify(make())), QUALITY);
+      // Under another name until it's whole, so a crash leaves nothing that looks like a read.
+      await fs.writeFile(`${to}.part`, packed);
+      await fs.rename(`${to}.part`, to);
+      trouble = null;
+    } catch (err) {
+      trouble = { at: new Date(file.at).toISOString(), why: err instanceof Error ? err.message : "it couldn't be saved" };
+    }
+  })();
+  going.add(saving);
+  void saving.finally(() => going.delete(saving));
+}
+
+/** Keeps a league's prices and board as they are from now on. */
+export function keepLines(league: string, saved: SavedLeague, now = Date.now()): void {
+  put({ at: now, league, kind: "lines", spare: fromSpare(saved) }, () => packLines(league, saved, new Date(now).toISOString()));
+}
+
+/** Keeps a league's lines at the other apps. */
+export function keepApps(league: string, read: { at: string; lines: AppLine[] }, spare: boolean, now = Date.now()): void {
+  put({ at: now, league, kind: "apps", spare }, () => packApps(league, read, new Date(now).toISOString()));
+}
+
+let lastRules = "";
+/** Keeps what else the chances hang on, when it isn't what it was. */
+export function keepRules(rules: object, now = Date.now()): void {
+  const said = JSON.stringify(rules);
+  if (said === lastRules) return;
+  lastRules = said;
+  put({ at: now, league: "ALL", kind: "rules", spare: false }, () => ({ v: 1, kind: "rules", at: new Date(now).toISOString(), ...rules }));
+}
+
+/** A day's files in order of time. */
+export async function logOf(day: string): Promise<(LogFile & { path: string })[]> {
+  const names = await fs.readdir(dayFolder(day)).catch(() => [] as string[]);
+  return names
+    .sort()
+    .flatMap((name) => {
+      const file = readLogName(name);
+      return file ? [{ ...file, path: path.join(dayFolder(day), name) }] : [];
+    });
+}
+
+/** The days there are files of. */
+export const logDays = async (): Promise<string[]> => (await fs.readdir(folderFor(FOLDER)).catch(() => [] as string[])).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d)).sort();
+
+export const readLog = async <T = PackedLines | PackedApps>(file: string): Promise<T> => JSON.parse((await grow(await fs.readFile(file))).toString("utf8")) as T;
+
+/** Deletes what has been kept long enough. Says how many files that was. */
+export async function pruneLog(now = Date.now()): Promise<number> {
+  let gone = 0;
+  for (const day of await logDays()) {
+    const age = (Date.parse(dayOf(now)) - Date.parse(day)) / DAY;
+    if (age <= KEEP.spare) continue;
+    for (const f of await logOf(day)) {
+      if (age <= KEEP.own && !f.spare) continue;
+      await fs.rm(f.path, { force: true });
+      gone += 1;
+    }
+    // Only goes when it's empty.
+    await fs.rmdir(dayFolder(day)).catch(() => undefined);
+  }
+  return gone;
+}

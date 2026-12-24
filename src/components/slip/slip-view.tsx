@@ -26,7 +26,7 @@ import { oneTeam, type BuildReport } from "@/lib/entry-builder";
 import { money, pct, pts, signedPct, startTime } from "@/lib/format";
 import { entryKey, entryLabel, findEntry, powerCheck } from "@/lib/pricing/pickem";
 import { cn } from "@/lib/utils";
-import { BOOKS_NEEDED } from "@/lib/pick";
+import { ENOUGH_BOOKS } from "@/lib/pick";
 
 /**
  * Odds-adjusted lines change what PrizePicks pays and the payouts aren't
@@ -56,7 +56,7 @@ function PayoutCheck({
   const n = probs.length;
   return (
     <Card>
-      <CardHeader className="text-[16px] font-semibold">Payout check · {n}-pick Power</CardHeader>
+      <CardHeader className="card-title">Payout check · {n}-pick Power</CardHeader>
       <CardBody className="space-y-2 text-[13px] text-[var(--fg-muted)]">
         <p>
           {adjustedLegs > 0
@@ -110,12 +110,12 @@ function buildWords(r: BuildReport): string {
   if (r.kind === "nothing") {
     return r.noLines
       ? "Nothing priced yet: load a board or wait for the free cheat sheet."
-      : `${r.found ? "Only 1 line" : "No lines"} in ${where} can be used right now: a pick needs ${BOOKS_NEEDED} or more books behind it, recent prices, a game that hasn't started and a player who's expected to play.${r.league ? " Try All sports." : ""}`;
+      : `${r.found ? "Only 1 line" : "No lines"} in ${where} can be used right now: a pick needs ${ENOUGH_BOOKS} behind it, recent prices, a game that hasn't started and a player who's expected to play.${r.league ? " Try All sports." : ""}`;
   }
   const n = r.legs.length;
   return [
     n < r.asked
-      ? `Built ${n} picks, not ${r.asked}: that's every player left in ${where} who's expected to play, with ${BOOKS_NEEDED} or more books, recent prices and a game still to start.`
+      ? `Built ${n} picks, not ${r.asked}: that's every player left in ${where} who's expected to play, with enough books, recent prices and a game still to start.`
       : `Built ${n} picks from ${where}.`,
     r.leftOut,
     r.bent,
@@ -250,14 +250,14 @@ export function SlipView() {
       </div>
 
       {flash ? (
-        <div role="status" className="rounded-lg bg-[var(--accent)]/20 px-3 py-2 text-[13px]">
+        <div role="status" className="rounded-lg bg-[var(--tint)] px-3 py-2 text-[13px]">
           {flash}
         </div>
       ) : null}
 
       <Card>
         <CardHeader className="flex items-center justify-between">
-          <span className="text-[16px] font-semibold">
+          <span className="card-title">
             Picks {slip.legs.length}/{MAX_LEGS}
           </span>
           <span className="text-[13px] text-[var(--fg-dim)]">Edge is against {selected ? `a ${entryLabel(selected.entry)}` : "the chosen entry"}</span>
@@ -475,7 +475,7 @@ export function SlipView() {
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <CardHeader className="text-[16px] font-semibold">Entry types for {probs.length} picks</CardHeader>
+              <CardHeader className="card-title">Entry types for {probs.length} picks</CardHeader>
               <div className="overflow-x-auto">
               <table className="desk-table">
                 <thead>
@@ -533,7 +533,7 @@ export function SlipView() {
 
             {selected ? (
               <Card>
-                <CardHeader className="text-[16px] font-semibold">Outcomes · {entryLabel(selected.entry)}</CardHeader>
+                <CardHeader className="card-title">Outcomes · {entryLabel(selected.entry)}</CardHeader>
                 <div className="overflow-x-auto"><table className="desk-table">
                   <thead>
                     <tr>

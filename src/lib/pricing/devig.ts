@@ -33,6 +33,8 @@ export function devigPower(implied: number[]): number[] {
   if (f(lo) * f(hi) > 0) return devigMultiplicative(implied);
   for (let i = 0; i < 80; i += 1) {
     const mid = (lo + hi) / 2;
+    // As close as numbers go: more halving gives the same one.
+    if (mid === lo || mid === hi) break;
     if (f(mid) > 0) lo = mid;
     else hi = mid;
   }
@@ -54,6 +56,26 @@ export function devig(implied: number[], method: DevigMethod): number[] {
   }
 }
 
+/** The power method's answers for two prices, by the one and then the other. */
+const solved = new Map<number, Map<number, number>>();
+const KEEP = 20_000;
+let kept = 0;
+
+/** The power method for two prices, remembered: every look and every page works from the same few thousand pairs, and one takes some 50 halvings. */
+function powerOver(over: number, under: number): number {
+  const had = solved.get(over)?.get(under);
+  if (had != null) return had;
+  if (kept >= KEEP) {
+    solved.clear();
+    kept = 0;
+  }
+  const p = devig([over, under], "power")[0]!;
+  const row = solved.get(over) ?? new Map<number, number>();
+  solved.set(over, row.set(under, p));
+  kept += 1;
+  return p;
+}
+
 /** A player-prop market normally carries a 6 to 8% margin. Past this the extra isn't shared evenly. */
 const LOPSIDED_FROM = 0.08;
 /** From this margin on, only the Less price is used. */
@@ -70,7 +92,7 @@ const LESS_MARGIN = 0.06;
  * 75.6% and they hit 65.3%; the Less price said 63.9%.
  */
 export function twoWayOver(over: number, under: number, method: DevigMethod): number {
-  const plain = devig([over, under], method)[0]!;
+  const plain = method === "power" ? powerOver(over, under) : devig([over, under], method)[0]!;
   const margin = over + under - 1;
   if (!(margin > LOPSIDED_FROM)) return plain;
   const fromLess = 1 - under / (1 + LESS_MARGIN);

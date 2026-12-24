@@ -9,9 +9,10 @@ import { useDeskLines } from "@/lib/client/desk-lines";
 import { useLegGrades } from "@/lib/client/grade";
 import { useLimitCheck } from "@/lib/client/limits";
 import { bentNote, buildEntry, tookAdjusted, type BuildReport } from "@/lib/entry-builder";
-import { entryExpectedReturn, isSaved, ridingOn, type LegResult, type PropRef } from "@/lib/ledger";
-import { countedOf, gameKey, usableCandidates, type PickCandidate } from "@/lib/pick";
-import { GAME_CAP, sizeStake } from "@/lib/pricing/ev";
+import { entryExpectedReturn, legLabel, legsLabel, savedBet, type LegResult, type PropRef } from "@/lib/ledger";
+import { countedOf, usableCandidates, type PickCandidate } from "@/lib/pick";
+import { roomOn } from "@/lib/plays";
+import { sizeStake } from "@/lib/pricing/ev";
 import { entryKey, entryLabel, evaluateEntry, findEntry, rankEntries, type EntryEval } from "@/lib/pricing/pickem";
 import { checkLeg, checkSlip, hasStarted, lineIndex, lineNow, pickNow, stageOf, swapsFor, toReplace, type CheckLeg, type Swap } from "@/lib/slip-check";
 import type { PayoutEntry } from "@/lib/types";
@@ -27,15 +28,13 @@ const refOf = (l: SlipLeg): PropRef => ({
   startsAt: l.startsAt,
 });
 
-const legLabel = (l: SlipLeg) => `${l.player} ${l.stat} ${l.side === "over" ? "More" : "Less"} ${l.line}`;
-const shortLabel = (legs: SlipLeg[]) => legs.map((l) => `${l.player.split(" ").slice(-1)[0]} ${l.side === "over" ? "o" : "u"}${l.line}`).join(", ");
-
 /**
  * Everything the slip page knows and does, for both views of it: each pick's line and chance now, the
  * entry types priced on them, what to check before playing, the builder, and logging to the ledger.
  */
 export function useSlipDesk() {
-  const { settings, payouts, cheat, lines, now, ready, checking, checkedAt, checkAgain } = useDeskLines();
+  const board = useDeskLines();
+  const { settings, payouts, cheat, lines, now, ready, checking, checkedAt, checkAgain } = board;
   const slip = useSlip();
   const ledger = useLedger();
   const okToLog = useLimitCheck();
@@ -57,7 +56,9 @@ export function useSlipDesk() {
   const isStarted = (l: SlipLeg) => now > 0 && hasStarted(l, now);
   const anyStarted = slip.legs.some(isStarted);
   const allStarted = slip.legs.length > 0 && slip.legs.every(isStarted);
-  const logged = isSaved(ledger.bets, slip.legs.map(refOf));
+  /** This slip as it was saved, once it is. */
+  const saved = savedBet(ledger.bets, slip.legs.map(refOf));
+  const logged = saved != null;
 
   const legs = slip.legs.map((leg) => {
     const line = lineNow(leg, index, lines.rows.get(leg.rowId));
@@ -79,20 +80,21 @@ export function useSlipDesk() {
   const best = ranked[0] ?? null;
   const adjustedLegs = legs.filter((l) => l.line.price?.adjusted === true).length;
   const selected = ranked.find((r) => entryKey(r.entry) === chosenEntry) ?? best;
-  // Entries on the same games win and lose together, so what's already on them counts toward one limit.
-  const gameOf = (p: Pick<PropRef, "team" | "opponent" | "startsAt" | "player">) => gameKey(p.team, p.opponent, p.startsAt, p.player);
-  const riding = logged ? 0 : ridingOn(ledger.bets, new Set(slip.legs.map(gameOf)), payouts, gameOf);
-  const room = Math.max(0, GAME_CAP * settings.maxEntryPct * settings.bankroll - riding);
-  const stakeFor = (e: EntryEval) => Math.min(room, sizeStake(e.kelly, settings.bankroll, settings.kellyMultiplier, settings.maxEntryPct));
+  const on = roomOn(slip.legs.map(refOf), { bets: ledger.bets, payouts, settings });
+  const riding = logged ? 0 : on.riding;
+  const stakeFor = (e: EntryEval) => Math.min(on.room, sizeStake(e.kelly, settings.bankroll, settings.kellyMultiplier, settings.maxEntryPct));
 
   // PrizePicks doesn't publish what odds-adjusted picks pay, so the payout is read off the app: the Power play at that number.
   const picksKey = slip.legs.map((l) => `${l.id}@${l.line}`).join("|");
   const shownRaw = shownFor.picks === picksKey ? shownFor.raw : "";
   const typed = Number(shownRaw.trim().replace(/[x×]$/i, ""));
   const shown = shownRaw.trim() !== "" && Number.isFinite(typed) && typed > 0 ? typed : null;
-  const power = ranked.find((r) => r.entry.entryType === "power")?.entry ?? null;
-  const atShown =
-    shown != null && power ? evaluateEntry(probs, { ...power, payouts: [{ hits: power.picks, multiplier: shown }] }, hits) : null;
+  const powerAt = (pays: number | null | undefined) => {
+    const power = ranked.find((r) => r.entry.entryType === "power")?.entry;
+    return pays != null && power ? evaluateEntry(probs, { ...power, payouts: [{ hits: power.picks, multiplier: pays }] }, hits) : null;
+  };
+  const atShown = powerAt(shown);
+  const savedAs = saved ? (powerAt(saved.allHitPays) ?? ranked.find((r) => entryKey(r.entry) === saved.entryKey) ?? null) : null;
 
   // Before the entry goes in: who may sit, which numbers moved and which chances dropped, and what to swap in.
   const stage = stageOf(slip.legs, logged, now);
@@ -190,7 +192,7 @@ export function useSlipDesk() {
       placedAt: new Date().toISOString(),
       kind: "pickem",
       venue: "prizepicks",
-      label: `${entryLabel(e.entry)}: ${shortLabel(slip.legs)}`,
+      label: `${entryLabel(e.entry)}: ${legsLabel(slip.legs)}`,
       stake,
       entryKey: entryKey(e.entry),
       ...(asShown && shown != null ? { allHitPays: shown } : {}),
@@ -212,7 +214,7 @@ export function useSlipDesk() {
       placedAt: placed.length ? new Date(Math.max(...placed)).toISOString() : new Date().toISOString(),
       kind: "pickem",
       venue: "prizepicks",
-      label: `${entryLabel(entry)}: ${shortLabel(slip.legs)}`,
+      label: `${entryLabel(entry)}: ${legsLabel(slip.legs)}`,
       stake: amount,
       entryKey: key,
       expectedReturn: entryExpectedReturn(slip.legs.map((l) => l.fairAtAdd), key, payouts) ?? undefined,
@@ -232,6 +234,8 @@ export function useSlipDesk() {
   }
 
   return {
+    /** The lines and prices it's all worked out from. */
+    board,
     settings,
     payouts,
     now,
@@ -266,6 +270,9 @@ export function useSlipDesk() {
     anyStarted,
     allStarted,
     logged,
+    saved,
+    /** The entry it was saved as, at what it was saved to pay. */
+    savedAs,
     graded,
     check,
     lineOf,

@@ -15,6 +15,8 @@ export interface Reading {
   /** When PrizePicks was last seen with this number. */
   at: string;
   line: number;
+  /** When PrizePicks put the number up, when that's known. */
+  since?: string;
   /** The chance counted for More then; null when nothing priced it. */
   was: number | null;
   /** The sides offered. */
@@ -40,11 +42,14 @@ export function withReadings(rows: PropRow[], readings: Readings): PropRow[] {
     const seen = readings[r.id];
     if (!seen || time(r.observedAt) > time(seen.at)) return [r];
     if (seen.gone) return [];
+    // A number that's still up went up before it was first seen; only a page with its own prices is dated by those.
+    const since = seen.since ?? (seen.line !== r.line ? seen.at : (r.since ?? (r.quotes.length ? null : r.observedAt)));
     return [
       {
         ...r,
         line: seen.line,
         observedAt: seen.at,
+        ...(since ? { since } : {}),
         was: seen.was,
         canMore: seen.more,
         canLess: seen.less,
@@ -63,7 +68,8 @@ export function sheetWithReadings(rows: CheatRow[], readings: Readings, listedAt
     if (seen.gone) return [];
     const sides: CheatRow["sides"] = [...(seen.more ? (["over"] as const) : []), ...(seen.less ? (["under"] as const) : [])];
     // What the list says it's worth is for the number it had.
-    return [{ ...r, seenAt: seen.at, sides, ...(seen.line === r.line ? {} : { line: seen.line, fair: null, books: [] }) }];
+    const since = seen.since ?? (seen.line === r.line ? r.since : seen.at);
+    return [{ ...r, seenAt: seen.at, sides, ...(since ? { since } : {}), ...(seen.line === r.line ? {} : { line: seen.line, fair: null, books: [] }) }];
   });
 }
 
@@ -79,7 +85,7 @@ const RIGHT_AFTER_MS = 3 * MIN;
 
 export const worthKey = (p: Prop & Pick<PropRow, "line">): string => `${propOf(p)}|${p.line}`;
 
-/** Adds a look, and drops what's over an hour old. */
+/** Adds a look, and drops what's over an hour old. Prices from before a number went up don't say what it was worth. */
 export function withWorths(worths: Worths, candidates: PickCandidate[], now: number): Worths {
   const out: Worths = {};
   for (const [key, looks] of Object.entries(worths)) {
@@ -90,7 +96,7 @@ export function withWorths(worths: Worths, candidates: PickCandidate[], now: num
   for (const c of candidates) {
     const key = worthKey(c);
     // Both sides of a line say the same.
-    if (added.has(key)) continue;
+    if (c.early || added.has(key)) continue;
     added.add(key);
     const p = countedOf(c);
     (out[key] ??= []).push([now, Number((c.side === "over" ? p : 1 - p).toFixed(4))]);
@@ -136,6 +142,7 @@ export function newReadings(rows: PropRow[], candidates: PickCandidate[], readin
       more: r.canMore,
       less: r.canLess,
       startsAt: r.startsAt,
+      ...(c.since ? { since: c.since } : {}),
     };
   }
   return out;

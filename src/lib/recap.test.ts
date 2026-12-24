@@ -39,6 +39,8 @@ describe("since your last visit", () => {
     assert.deepEqual(r.bets.map((b) => b.id), ["a", "c"], "b was already settled; d is still open");
     assert.equal(r.profit, 0, "+10 and −10");
     assert.deepEqual(r.picks.map((p) => p.label), ["Brock Purdy More 15.5 Rush Yards"]);
+    // The Simple view says it in its own words.
+    assert.deepEqual(r.picks.map(({ player, side, line, stat }) => [player, side, line, stat]), [["Brock Purdy", "over", 15.5, "Rush Yards"]]);
     assert.deepEqual(r.slip, { graded: 2, hits: 1, misses: 1 });
   });
 

@@ -1,5 +1,6 @@
 import { entryWith, evaluateEntry, findEntry } from "@/lib/pricing/pickem";
 import { normName } from "@/lib/names";
+import { canGrade } from "@/lib/grade";
 import { comboResult, gradeLeg, type GameLeague, type GameMarket, type GameResult, type LegOutcome, type LegPick } from "@/lib/gamelines";
 import type { PayoutTable, Side } from "@/lib/types";
 
@@ -29,6 +30,8 @@ export interface LedgerLeg {
   fair: number;
   closingFair?: number | null;
   result: LegResult;
+  /** At another app: what the entry pays when this one doesn't count and the rest hit. PrizePicks' is in its payout table. */
+  without?: number;
   /** PrizePicks legs logged from the slip: graded automatically once the game is over. */
   prop?: PropRef;
   /** The player's number, once graded. */
@@ -110,7 +113,7 @@ export function entryPayout(results: LegResult[], entryKey: string, payouts: Pay
 
 /** Pick'em result from leg results. Pushed or voided legs shrink the entry, as PrizePicks does. */
 export function pickemOutcome(
-  bet: LedgerBet,
+  bet: Pick<LedgerBet, "entryKey" | "allHitPays"> & { legs?: Pick<LedgerLeg, "result" | "without">[] },
   payouts: PayoutTable,
 ): { result: BetResult; multiplier: number | null } {
   if (!bet.entryKey) return { result: "open", multiplier: null };
@@ -118,6 +121,8 @@ export function pickemOutcome(
   const { result, multiplier, hits } = entryPayout(legs.map((l) => l.result), bet.entryKey, payouts);
   // Only for the full entry: with a pick taken out the app works out a new payout, and the standard one is the best guess.
   if (bet.allHitPays != null && result !== "open" && hits === legs.length) return { result: "won", multiplier: bet.allHitPays };
+  const out = legs.filter((l) => l.result === "void" || l.result === "push");
+  if (result === "won" && out.length === 1 && out[0]!.without) return { result, multiplier: out[0]!.without };
   return { result, multiplier };
 }
 
@@ -125,6 +130,12 @@ export function pickemOutcome(
 export function gradableLegs(bet: LedgerBet): { index: number; prop: PropRef }[] {
   if (bet.kind !== "pickem") return [];
   return (bet.legs ?? []).flatMap((l, index) => (l.prop && l.result === "open" ? [{ index, prop: l.prop }] : []));
+}
+
+/** Whether a leg's result has to come from you: its league isn't one the desk can look up. A game-line leg is graded from the final score. */
+export function needsMarking(bet: LedgerBet, index: number): boolean {
+  const leg = bet.legs?.[index];
+  return leg != null && leg.result === "open" && !bet.gameLegs?.[index] && !(leg.prop && canGrade(leg.prop.league));
 }
 
 /** Leg results from grading, folded into a bet: null when nothing changed. */
@@ -188,12 +199,20 @@ export function clv(bet: LedgerBet): { value: number; unit: "ev" | "pts" } | nul
 
 const pickOf = (p: PropRef) => [p.league.toUpperCase(), normName(p.player), normName(p.stat), p.line, p.side, p.startsAt?.slice(0, 10) ?? "?"].join("|");
 
-/** Whether these picks, all of them and no others, are an entry that's saved already. Sharing a pick with one doesn't make it the same entry. */
-export function isSaved(bets: LedgerBet[], picks: PropRef[]): boolean {
-  const same = (ps: (PropRef | undefined)[]) => ps.map((p) => (p ? pickOf(p) : "?")).sort().join("\n");
-  const mine = same(picks);
-  return picks.length > 0 && bets.some((b) => b.fromSlip != null && same((b.legs ?? []).map((l) => l.prop)) === mine);
+const setOf = (picks: (PropRef | undefined)[]) => picks.map((p) => (p ? pickOf(p) : "?")).sort().join("\n");
+
+/** Whether two entries are the same picks, all of them and no others. */
+export const samePicks = (a: PropRef[], b: PropRef[]): boolean => setOf(a) === setOf(b);
+
+/** The saved entry of these picks. Sharing a pick with one doesn't make it the same entry. */
+export function savedBet(bets: LedgerBet[], picks: PropRef[]): LedgerBet | null {
+  const mine = setOf(picks);
+  return (picks.length > 0 && bets.find((b) => b.fromSlip != null && setOf((b.legs ?? []).map((l) => l.prop)) === mine)) || null;
 }
+
+/** A pick in a saved entry, and all of them in the entry's own name. `press`: what the app's button says. */
+export const legLabel = (l: PropRef, press = l.side === "over" ? "More" : "Less") => `${l.player} ${l.stat} ${press} ${l.line}`;
+export const legsLabel = (legs: PropRef[]) => legs.map((l) => `${l.player.split(" ").slice(-1)[0]} ${l.side === "over" ? "o" : "u"}${l.line}`).join(", ");
 
 /** Money on bets still open that share a game with these picks: they win and lose together, so they count as one bet. */
 export function ridingOn(bets: LedgerBet[], games: ReadonlySet<string>, payouts: PayoutTable, gameOf: (p: PropRef) => string): number {

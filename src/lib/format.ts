@@ -65,6 +65,9 @@ export function timeOfDay(iso: string | null | undefined): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }).format(d);
 }
 
+/** "6:10 PM", with the day in front when that isn't today: "Wed 6:10 PM". */
+export const atTime = (iso: string | null | undefined, now: number): string => (dayKey(iso) === dayKey(new Date(now).toISOString()) ? timeOfDay(iso) : startTime(iso));
+
 /** A time that keeps its AM or PM on the same line. */
 export const unbroken = (time: string): string => time.replace(/\s(?=[AP]M\b)/g, "\u00a0");
 
@@ -175,3 +178,6 @@ export function lineFreshness(seconds: number | null): Freshness {
   if (seconds <= 30 * 60) return "aging";
   return "stale";
 }
+
+/** "NBA, NHL and NFL". */
+export const andList = (xs: string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);

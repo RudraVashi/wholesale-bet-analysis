@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useEsports } from "@/components/esports/esports-view";
+import { DiscountCheck } from "@/components/research/discount-check";
+import { Discounts } from "@/components/research/discounts";
 import { PlayerHistory } from "@/components/research/player-history";
 import type { AltChance } from "@/lib/alt-lines";
 import { useAltLines } from "@/lib/client/alt-rows";
@@ -105,7 +107,7 @@ function AltCell({ c }: { c: AltChance | null | undefined }) {
   );
 }
 
-function PlayerDetail({ e, chances, now, onBack }: { e: PlayerEntry; chances: Map<string, AltChance | null>; now: number; onBack: () => void }) {
+function PlayerDetail({ e, chances, now, onBack, discount }: { e: PlayerEntry; chances: Map<string, AltChance | null>; now: number; onBack: () => void; discount: React.ReactNode }) {
   const slip = useSlip();
   const [chosen, setChosen] = useState<{ prop: number; side: "over" | "under" | null }>({ prop: 0, side: null });
   const prop: PlayerProp | undefined = e.props[chosen.prop];
@@ -139,7 +141,7 @@ function PlayerDetail({ e, chances, now, onBack }: { e: PlayerEntry; chances: Ma
 
       {e.props.length ? (
         <Card>
-          <CardHeader className="text-[16px] font-semibold">PrizePicks lines, priced by the books</CardHeader>
+          <CardHeader className="card-title">PrizePicks lines, priced by the books</CardHeader>
           <div className="overflow-x-auto">
             <table className="desk-table">
               <thead>
@@ -203,6 +205,8 @@ function PlayerDetail({ e, chances, now, onBack }: { e: PlayerEntry; chances: Ma
         </Card>
       ) : null}
 
+      {discount}
+
       {prop && canResearch ? (
         <div>
           <div className="mb-2 flex flex-wrap items-center gap-2 text-[13px]">
@@ -230,7 +234,7 @@ function PlayerDetail({ e, chances, now, onBack }: { e: PlayerEntry; chances: Ma
 
       {e.alts.length ? (
         <Card>
-          <CardHeader className="flex flex-wrap items-center justify-between gap-2 text-[16px] font-semibold">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2 card-title">
             <span>Goblins and demons</span>
             <Link className="link text-[13px] font-normal" href="/alts">
               Full research on Goblins &amp; demons
@@ -268,7 +272,7 @@ function PlayerDetail({ e, chances, now, onBack }: { e: PlayerEntry; chances: Ma
 
       {e.esports.length ? (
         <Card>
-          <CardHeader className="flex flex-wrap items-center justify-between gap-2 text-[16px] font-semibold">
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2 card-title">
             <span>Esports lines</span>
             <Link className="link text-[13px] font-normal" href="/esports">
               Open the esports tracker
@@ -313,6 +317,7 @@ export function PlayersView() {
   const router = useRouter();
   const pathname = usePathname();
   const selectedId = params.get("p");
+  const wantsDiscount = params.get("discount") != null;
   const [query, setQuery] = useState(params.get("q") ?? "");
   const now = useNow(30_000);
   const { settings } = useSettings();
@@ -336,12 +341,21 @@ export function PlayersView() {
     const sp = new URLSearchParams();
     if (next.p) sp.set("p", next.p);
     if (next.q) sp.set("q", next.q);
+    if (wantsDiscount) sp.set("discount", "1");
     const qs = sp.toString();
     router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: true });
   };
 
+  const forDiscounts = { seen: cheat.data?.discounts, candidates: lines.candidates, payouts, settings, now };
+  const discount = (
+    <div className="space-y-4">
+      {selected ? <Discounts {...forDiscounts} ready={ready} player={selected.name} /> : null}
+      <DiscountCheck {...forDiscounts} player={selected} open={wantsDiscount} loading={!ready} />
+    </div>
+  );
+
   if (selectedId) {
-    if (selected) return <PlayerDetail key={selected.id} e={selected} chances={alts.chances} now={now} onBack={() => go({ q: query || null })} />;
+    if (selected) return <PlayerDetail key={selected.id} e={selected} chances={alts.chances} now={now} onBack={() => go({ q: query || null })} discount={discount} />;
     return (
       <div className="space-y-3 text-[14px]">
         <button type="button" onClick={() => go({ q: query || null })} className="inline-flex items-center gap-1 text-[13px] text-[var(--fg-muted)] hover:text-[var(--fg)]">
@@ -375,7 +389,10 @@ export function PlayersView() {
           value={query}
           onChange={(ev) => {
             setQuery(ev.target.value);
-            router.replace(ev.target.value ? `${pathname}?q=${encodeURIComponent(ev.target.value)}` : pathname, { scroll: false });
+            const sp = new URLSearchParams();
+            if (ev.target.value) sp.set("q", ev.target.value);
+            if (wantsDiscount) sp.set("discount", "1");
+            router.replace(sp.size ? `${pathname}?${sp}` : pathname, { scroll: false });
           }}
           onKeyDown={(ev) => {
             if (ev.key === "Enter" && results[0]) go({ p: results[0].id, q: query });
@@ -407,7 +424,7 @@ export function PlayersView() {
       ) : (
         <Card>
           <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[16px] font-semibold">Most lines up right now</span>
+            <span className="card-title">Most lines up right now</span>
             <span className="text-[12px] text-[var(--fg-dim)]">
               {index.length.toLocaleString()} players{leagues.length ? ` · ${leagues.join(", ")}` : ""}
             </span>
@@ -429,6 +446,7 @@ export function PlayersView() {
           )}
         </Card>
       )}
+      {discount}
     </div>
   );
 }

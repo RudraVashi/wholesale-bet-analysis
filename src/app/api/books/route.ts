@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
-import { extraBooksHealth, refreshExtraBooks, wantedLeagues } from "@/lib/server/extra-books";
+import { extraBooksHealth, wantedLeagues } from "@/lib/server/extra-books";
+import { readPrices } from "@/lib/server/pregame";
 import { isSameOrigin } from "@/lib/server/same-origin";
 
 /**
- * Extra books (SportsGameOdds, OddsPapi): GET reports how they stand and spends nothing.
- * POST reads every league the desk has lines for in the next 12 hours that wasn't read in
- * the last 10 minutes, from the month's allowance; this app's own pages only.
+ * Extra books (PropLine, ParlayAPI, SportsGameOdds, OddsPapi): GET reports how they stand and spends nothing.
+ * POST reads every league the desk has lines for in the next 12 hours that wasn't just read, from
+ * their allowances; this app's own pages only.
  */
 async function wanted() {
   const cheat = await getCheatSheets();
@@ -22,6 +23,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: { code: "forbidden", message: "Cross-site request refused" } }, { status: 403 });
   }
   const w = await wanted();
-  await refreshExtraBooks(w, { manual: true });
+  await readPrices(w, { manual: true });
   return NextResponse.json(await extraBooksHealth(w), { headers: { "Cache-Control": "no-store" } });
 }

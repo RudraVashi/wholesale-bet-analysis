@@ -1,8 +1,9 @@
 import "server-only";
-import { GAME_OVER_AFTER, gradeFromLogs, readyToGrade, type GradeOutcome, type GradeRequest } from "@/lib/grade";
+import { isFirstQuarter } from "@/lib/first-quarter";
+import { GAME_OVER_AFTER, gameOf, gradeFromLogs, readyToGrade, type GradeOutcome, type GradeRequest } from "@/lib/grade";
 import { normName } from "@/lib/pick";
-import { researchLeague, type GameLogEntry } from "@/lib/research";
-import { playerLogs } from "@/lib/server/espn";
+import { researchLeague, type GameLogEntry, type PlayerLogs } from "@/lib/research";
+import { firstQuarterOf, playerLogs } from "@/lib/server/espn";
 import { gradeTennis, TENNIS, tennisMatches, type TennisMatch } from "@/lib/tennis";
 
 /**
@@ -18,16 +19,27 @@ export type LogsOrError = GameLogEntry[] | { error: string; retry: boolean };
 /** How logsFor keys its answers. */
 export const logsKey = (r: Pick<GradeRequest, "league" | "player" | "team">) => `${researchLeague(r.league)}|${normName(r.player)}|${r.team ?? ""}`;
 
+/** The player's logs, with the first quarter of the games these records are about. */
+async function withQuarters({ espnId, logs }: PlayerLogs, reqs: GradeRequest[]): Promise<GameLogEntry[]> {
+  const games = new Set(reqs.map((r) => gameOf(r, logs)).filter((g) => g?.gameId && g.final !== false));
+  const read = new Map(await Promise.all([...games].map(async (g) => [g, await firstQuarterOf(g!.gameId!).catch(() => null)] as const)));
+  return logs.map((g) => {
+    const points = read.get(g);
+    return points ? { ...g, firstQuarter: points[espnId] ?? null } : g;
+  });
+}
+
 /** Game logs for every player whose game should be over: one ESPN lookup per player, however many records are waiting. */
 export async function logsFor(reqs: GradeRequest[], now = Date.now()): Promise<Map<string, LogsOrError>> {
-  const lookups = new Map<string, { league: string; player: string; team: string | null; notBefore: number }>();
+  const lookups = new Map<string, { league: string; player: string; team: string | null; notBefore: number; quarters: GradeRequest[] }>();
   for (const r of reqs) {
     const rl = researchLeague(r.league);
     if (!rl || !readyToGrade(r, now)) continue;
     const key = logsKey(r);
     const notBefore = Date.parse(r.startsAt!) + GAME_OVER_AFTER[rl];
     const prev = lookups.get(key);
-    lookups.set(key, { league: rl, player: r.player, team: r.team, notBefore: Math.max(prev?.notBefore ?? 0, notBefore) });
+    const quarters = [...(prev?.quarters ?? []), ...(isFirstQuarter(r.stat) ? [r] : [])];
+    lookups.set(key, { league: rl, player: r.player, team: r.team, notBefore: Math.max(prev?.notBefore ?? 0, notBefore), quarters });
   }
 
   const logs = new Map<string, LogsOrError>();
@@ -38,7 +50,7 @@ export async function logsFor(reqs: GradeRequest[], now = Date.now()): Promise<M
       const rl = researchLeague(p.league)!;
       try {
         const got = await playerLogs(rl, p.player, p.team, Math.min(p.notBefore, now));
-        logs.set(key, "error" in got ? { error: `${p.player} isn't on ESPN under that name; grade it by hand.`, retry: false } : got.logs);
+        logs.set(key, "error" in got ? { error: `${p.player} isn't on ESPN under that name; grade it by hand.`, retry: false } : p.quarters.length ? await withQuarters(got, p.quarters) : got.logs);
       } catch {
         logs.set(key, { error: "Couldn't reach ESPN; will try again.", retry: true });
       }

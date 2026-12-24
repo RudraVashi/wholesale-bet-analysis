@@ -2,6 +2,7 @@ import "server-only";
 import { playerKey, type FinishedProp, type PriceOptions } from "@/lib/extra-books";
 import {
   closeAt,
+  gamesIn,
   LEARN_LEAGUES,
   learnedKey,
   lessonsOf,
@@ -67,7 +68,8 @@ export async function priceOptions(): Promise<PriceOptions> {
 const propId = (player: string, stat: string) => `${playerKey(player)}|${canonStatKey(stat)}`;
 
 /**
- * Reads and learns from every finished day that's waiting, as far as the day's allowance goes.
+ * Reads and learns from every finished day that's waiting, as far as the day's allowance goes, and goes over
+ * the ones on file again when there's something new to learn from them.
  * False when another program was reading, so it's worth trying again soon.
  */
 async function run(now: number): Promise<boolean> {
@@ -75,18 +77,24 @@ async function run(now: number): Promise<boolean> {
   const days = (await loadDays(gameDay(new Date(now - LOOK_BACK_MS).toISOString()))).filter(
     (d) => d.day < gameDay(new Date(now - DAY_OVER_MS).toISOString()),
   );
+  // Why the days that aren't on file have to wait, once one does.
+  let waits: "busy" | "other" | null = null;
   // Newest first: with a tight allowance, last night's games matter most.
   for (const d of days.reverse()) {
     for (const league of LEARN_LEAGUES) {
       const key = learnedKey(league, d.day);
       const lines = Object.values(d.lines).filter((l) => l.league === league);
       if ((saved.empty?.[key] ?? 0) >= MAX_EMPTY || lines.length === 0) continue;
-      // A day learned before the desk graded its own lines is gone over again while its games are on file: that's free.
-      if (saved.days[key] && (saved.days[key].fade || !(await finishedProps(league, d.day)))) continue;
-      const games = new Set(lines.map((l) => [l.team, l.opponent].sort().join("@") + l.startsAt)).size;
-      const got = await readFinishedDay(league, d.day, Math.max(games, 8));
-      // Out of room, or the source is down: the rest waits too.
-      if (got.status !== "read") return got.status !== "busy";
+      const had = saved.days[key];
+      if (had?.fade && had.plain) continue;
+      // A day learned before the desk took all of today's lessons is gone over again while its games are on file: that's free.
+      if ((had || waits) && !(await finishedProps(league, d.day))) continue;
+      const got = await readFinishedDay(league, d.day, Math.max(gamesIn(lines), 8));
+      // Out of room, or the source is down: the others that have to be read wait too.
+      if (got.status !== "read") {
+        waits = got.status === "busy" ? "busy" : "other";
+        continue;
+      }
       if (got.games === 0) {
         saved.empty = { ...saved.empty, [key]: (saved.empty?.[key] ?? 0) + 1 };
         await writeJson(KEY, saved);
@@ -103,7 +111,7 @@ async function run(now: number): Promise<boolean> {
       await writeJson(KEY, saved);
     }
   }
-  return true;
+  return waits !== "busy";
 }
 
 let lastRun = 0;

@@ -3,7 +3,7 @@
 import { Check, Plus, RefreshCw, X } from "lucide-react";
 import { useId, useState } from "react";
 import { Chips } from "@/components/simple/chips";
-import { Panel } from "@/components/simple/parts";
+import { Headline, Panel } from "@/components/simple/parts";
 import { FIELD, PayoutCheck } from "@/components/simple/payout-check";
 import { VerdictChip } from "@/components/simple/verdict";
 import { Button } from "@/components/ui/button";
@@ -46,15 +46,12 @@ export function SimpleAlts() {
   const toggle = (x: AltRow) => setChosen((c) => (c.some((y) => y.l.key === x.l.key) ? c.filter((y) => y.l.key !== x.l.key) : c.length >= MAX_LEGS ? c : [...c, x]));
 
   return (
-    <div className="mx-auto grid max-w-[1120px] items-start gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid items-start gap-x-9 gap-y-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0 space-y-5">
-        <div>
-          <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">Goblins &amp; demons</h1>
-          <p className="mt-1 max-w-[62ch] text-[15px] leading-relaxed text-[var(--fg-muted)]">
-            A <span className="font-medium text-[var(--fg)]">goblin</span> is an easier number that pays less. A <span className="font-medium text-[var(--fg)]">demon</span> is a
-            harder one that pays more. PrizePicks doesn&apos;t share those payouts, so choose the ones you like here and the desk tells you what the app has to pay.
-          </p>
-        </div>
+        <Headline title="Goblins &amp; demons">
+          A <span className="font-bold text-[var(--fg)]">goblin</span> is an easier number that pays less. A <span className="font-bold text-[var(--fg)]">demon</span> is a harder one
+          that pays more. Choose the ones you like, and the desk says what the app has to pay.
+        </Headline>
 
         <div className="space-y-3">
           {leagues.length > 1 ? (
@@ -129,9 +126,9 @@ export function SimpleAlts() {
       </div>
 
       <div id="alt-picks" className="min-w-0 scroll-mt-20 lg:sticky lg:top-20">
-        <Panel className="px-4 py-4">
+        <Panel className="px-[18px] py-4">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[16px] font-semibold text-[var(--fg)]">What should they pay?</h2>
+            <h2 className="heading">What should they pay?</h2>
             {picks.length ? (
               <Button variant="ghost" size="sm" className="-mr-2 h-9 px-2 text-[13px]" onClick={() => setChosen([])}>
                 Clear
@@ -206,11 +203,11 @@ function AltItem({ row, on, full, sits, onToggle }: { row: AltRow; on: boolean; 
         aria-pressed={on}
         disabled={full && !on}
         onClick={onToggle}
-        className={cn("flex w-full items-center gap-3 px-4 py-3 text-left transition-colors disabled:opacity-50", on ? "bg-[var(--accent)]/12" : "hover:bg-[var(--panel-2)]")}
+        className={cn("flex w-full items-center gap-3 px-4 py-3 text-left transition-colors disabled:opacity-50", on ? "bg-[var(--tint)]" : "hover:bg-[var(--panel-2)]")}
       >
         {on ? <Check size={18} className="shrink-0 text-[var(--accent)]" aria-hidden /> : <Plus size={18} className="shrink-0 text-[var(--fg-dim)]" aria-hidden />}
         <span className="min-w-0 flex-1">
-          <span className="block text-[16px] font-medium leading-snug text-[var(--fg)]">{l.player}</span>
+          <span className="block text-[16px] font-bold leading-snug">{l.player}</span>
           <span className="block text-[15px] leading-snug text-[var(--fg-muted)]">
             <span className="font-semibold text-[var(--fg)]">More</span> than {l.line} {plainStat(l.stat)}
           </span>

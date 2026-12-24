@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { AlertsCard } from "@/components/settings/alerts-card";
+import { AppsCard } from "@/components/settings/apps-card";
 import { BackupCard } from "@/components/settings/backup-card";
 import { ExtraBooksCard } from "@/components/settings/extra-books-card";
 import { PregameCard } from "@/components/settings/pregame-card";
@@ -60,7 +62,7 @@ export function LimitsCard() {
   const takeBreak = (days: number) => update({ breakUntil: new Date(Date.now() + days * 86_400_000).toISOString() });
   return (
     <Card id="limits" className="scroll-mt-20">
-      <CardHeader className="text-[16px] font-semibold">Your limits</CardHeader>
+      <CardHeader className="card-title">Your limits</CardHeader>
       <CardBody className="space-y-3 text-[13px]">
         <p className="text-[var(--fg-muted)]">
           Set these while you&apos;re calm. The desk warns you on every page when you get close, and asks before logging anything past them. It
@@ -130,7 +132,7 @@ export function LimitsCard() {
 export function PhoneCard() {
   return (
     <Card>
-      <CardHeader className="text-[16px] font-semibold">Use it on your phone</CardHeader>
+      <CardHeader className="card-title">Use it on your phone</CardHeader>
       <CardBody className="space-y-2 text-[13px] leading-relaxed text-[var(--fg-muted)]">
         <ol className="list-decimal space-y-1.5 pl-5">
           <li>
@@ -183,12 +185,12 @@ export function SettingsView() {
           </Button>
         }
       >
-        Saved and synced to your other devices. Pricing changes apply right away and spend no credits.
+        Saved, and the same for every device that opens this address. Pricing changes apply right away and spend no credits.
       </PageHead>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader className="text-[16px] font-semibold">Bankroll and sizing</CardHeader>
+          <CardHeader className="card-title">Bankroll and sizing</CardHeader>
           <CardBody className="grid grid-cols-2 gap-3">
             <NumField label="Bankroll ($)" value={settings.bankroll} onCommit={(v) => set({ bankroll: v })} hint="Money set aside for betting only" />
             <label className="block text-[13px] text-[var(--fg-muted)]">
@@ -212,7 +214,7 @@ export function SettingsView() {
         <LimitsCard />
 
         <Card>
-          <CardHeader className="text-[16px] font-semibold">Fair value model</CardHeader>
+          <CardHeader className="card-title">Fair value model</CardHeader>
           <CardBody className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-[13px] text-[var(--fg-muted)]">
@@ -267,7 +269,7 @@ export function SettingsView() {
         </Card>
 
         <Card>
-          <CardHeader className="text-[16px] font-semibold">Exchange fees</CardHeader>
+          <CardHeader className="card-title">Exchange fees</CardHeader>
           <CardBody className="grid grid-cols-3 gap-3">
             <NumField
               label="Kalshi coefficient"
@@ -292,7 +294,7 @@ export function SettingsView() {
         </Card>
 
         <Card>
-          <CardHeader className="flex items-center justify-between text-[16px] font-semibold">
+          <CardHeader className="flex items-center justify-between card-title">
             <span>Data: PrizePicks API</span>
             <StatusPill
               state={!status ? "unknown" : !status.configured || status.error ? "warn" : lineFreshness(covAge)}
@@ -314,7 +316,8 @@ export function SettingsView() {
               <NumField label="Keep in reserve" value={settings.creditReserve} step="1" onCommit={(v) => set({ creditReserve: Math.round(v) })} />
             </div>
             <div className="text-[var(--fg-muted)]">
-              Each board page (100 priced props) costs 5 credits, and 100 of a game time&apos;s lines cost 1. Coverage and the payout table are free.
+              With a PropLine key your picks don&apos;t need these: PrizePicks&apos; whole board comes free with it. Each board page (100 priced
+              props) costs 5 credits, and 100 of a game time&apos;s lines cost 1. Coverage and the payout table are free.
               Nothing is spent unless you press a button, apart from the check before games (below), which keeps to its own limit. Answers are
               kept in <code className="num">.cache/</code>. Free plan prices run 5–10 minutes behind.{" "}
               <a className="link" href="https://prizepicksapi.com/pricing" target="_blank" rel="noreferrer">
@@ -366,6 +369,8 @@ export function SettingsView() {
 
         <BackupCard />
 
+        <AlertsCard />
+        <AppsCard />
         <PhoneCard />
       </div>
     </div>

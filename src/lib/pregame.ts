@@ -1,7 +1,9 @@
 import { extraFair, openIsSane, SGO_LEAGUES, statName, type ExtraIndex, type PriceOptions, type SourcedPrice } from "@/lib/extra-books";
+import type { AppId } from "@/lib/apps";
 import { averageOf } from "@/lib/evidence";
 import type { PickResult } from "@/lib/pick";
 import { hourOf } from "@/lib/format";
+import type { KeptPlay } from "@/lib/plays";
 import { spreadFor } from "@/lib/pricing/move";
 import { TENNIS } from "@/lib/tennis";
 import type { Side } from "@/lib/types";
@@ -9,11 +11,16 @@ import type { Side } from "@/lib/types";
 /**
  * The check the desk makes by itself before games. PrizePicks sets a number near 50-50 and is slow
  * to change it, while the sportsbooks' prices move until the start, so good picks are lines that got
- * left behind. They turn up late, and mostly outside the few lines the free list shows. From 90
- * minutes before a game the desk looks every 10 minutes. As games get close it reads PrizePicks' whole
- * board, which costs no credits (see lib/full-board) but leaves out whole numbers. For those it has up to
- * three credits a day: they buy pages of 100 PrizePicks lines, one stat at a time, where the books' prices
- * say the most has moved, and one waits to read an entry's numbers again when the board can't.
+ * left behind. They turn up all day, fastest close to the start, and mostly outside the few lines the
+ * free list shows. With PropLine the desk looks after every read of it: every 2 minutes from an hour and a
+ * half before a game, every 3 earlier in the day (see readEvery in lib/propline). That has PrizePicks' whole
+ * board and the sportsbooks' prices as of the same minute, and costs no credits.
+ *
+ * Without it the desk looks every 10 minutes from 90 minutes before a game. As games get close it then reads
+ * the board from OddsPapi, which leaves out whole numbers. For those it has up to three credits a day: they buy
+ * pages of 100 PrizePicks lines, one stat at a time, where the books' prices say the most has moved, and one
+ * waits to read an entry's numbers again when the board can't.
+ *
  * What it finds is judged like every other line: nothing here makes a pick look better than it is.
  * Pure: the loop, the reads and the saved nights live in lib/server/pregame.ts.
  */
@@ -22,9 +29,9 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-/** Looking starts this long before a game. */
+/** Looking starts this long before a game, and with PropLine picks up its pace: it's when good picks turn up the fastest. */
 export const LEAD_MS = 90 * MIN;
-/** How often it looks while a game is that close. */
+/** How often it looks while a game is that close, without PropLine. */
 export const LOOK_EVERY_MS = 10 * MIN;
 /** Without a look for this long something's wrong, and nothing waits for one. */
 export const LOST_MS = 25 * MIN;
@@ -312,8 +319,11 @@ export function shareBegun(starts: Iterable<number>, now: number): number {
  * Goes up when the way picks are chosen changes. A record only says something about the rules that made
  * it, so each night is kept with its own. 2, from Dec 21, 2026: early prices count for less (see
  * lib/pricing/trust), a good number is trusted for minutes instead of an hour, and the whole board is read.
+ * 3, later that day: a number newer than the sportsbooks' prices waits for new ones (see pricesSince in
+ * lib/extra-books), and a player's picks count as one. 4, from Dec 22, 2026: prices from PropLine, a minute or
+ * two old, from up to eleven books, looked at every 2 minutes before games and all day long.
  */
-export const RULES = 2;
+export const RULES = 4;
 
 /** A pick that was good enough when a look first saw it, or was in the entry. */
 export interface NightPick {
@@ -389,6 +399,10 @@ export interface Night {
   picks: NightPick[];
   /** The first entry whose numbers were just read. */
   entry: NightEntry | null;
+  /** Discounts it called worth using, at PrizePicks' lowered number (see lib/discount). */
+  discounts?: NightPick[];
+  /** Picks it called worth playing at the other apps, at their numbers (see lib/apps). */
+  apps?: (NightPick & { app: AppId })[];
   rereads?: NightReread[];
   /** Lines that were in an entry with their numbers just read, by propKey. They aren't read again. */
   sure?: string[];
@@ -452,6 +466,12 @@ export function pregameRecord(nights: Night[]): PregameRecord {
   return r;
 }
 
+/** How some of its picks did: discounts, or those at another app. Null before any has been scored. */
+export function recordOf(picks: NightPick[]): PregameRecord["picks"] | null {
+  const done = picks.filter((d) => d.result === "hit" || d.result === "miss");
+  return done.length ? { graded: done.length, hits: done.filter((d) => d.result === "hit").length, expected: done.reduce((s, d) => s + d.chance, 0) } : null;
+}
+
 /** The nights the rules in use now chose picks for, and the ones before. */
 export const byRules = (nights: Night[]): { now: Night[]; before: Night[] } => ({
   now: nights.filter((n) => (n.rules ?? 1) === RULES),
@@ -467,7 +487,9 @@ export interface PregameStatus {
   /** PrizePicks credits left this month, as of the last answer; null when unknown. */
   left: number | null;
   active: boolean;
-  /** When it starts (or started) looking, and the next game. */
+  /** How often it looks now, ms. Null when it isn't looking. */
+  every: number | null;
+  /** When the last hour and a half before the next game starts (or started), and that game. */
   opensAt: string | null;
   firstGame: string | null;
   nextLookAt: string | null;
@@ -476,8 +498,11 @@ export interface PregameStatus {
    * credit for it, only the free list's without one, and none while it isn't looking.
    */
   confirms: "any" | "listed" | null;
-  /** PrizePicks' whole board: when it was last read, and the lines on it for games still to start. */
-  board: { at: string; lines: number } | null;
+  /** PrizePicks' whole board: when it was last read, and the lines on it for games still to start. `whole`: whole numbers too, so no credit is needed for those. */
+  board: { at: string; lines: number; whole: boolean } | null;
+  /** The phone gets an alert when there's something to play. `sent`: what today's said to play. */
+  alerts?: boolean;
+  sent?: { at: string; play: KeptPlay }[];
   /** Today's looks; null before the first. `entry`: the first one that turned up. `reread`: the last time numbers were read again. */
   today:
     | (Pick<Night, "looks" | "lookedAt" | "checked" | "spent" | "pages" | "picks"> & {
@@ -491,6 +516,9 @@ export interface PregameStatus {
   /** How it has done by the rules in use now, and by the ones before them. */
   record: PregameRecord;
   older: PregameRecord | null;
+  /** How its discounts, and its picks at each of the other apps, have done. */
+  discounts?: PregameRecord["picks"] | null;
+  apps?: Partial<Record<AppId, PregameRecord["picks"]>>;
 }
 
 /** Whether it has looked since a time. */

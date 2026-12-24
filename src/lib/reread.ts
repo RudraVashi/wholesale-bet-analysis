@@ -1,16 +1,39 @@
+import { usableFor, type Again } from "@/lib/extra-books";
 import { countedOf, likelierSides, missReason, wasGood, WORTH, type PickCandidate } from "@/lib/pick";
-import { tonightCall, type CallOptions } from "@/lib/plain";
+import { isGood, tonightCall, type CallOptions, type Judged } from "@/lib/plain";
 import { lineId, settledBy } from "@/lib/readings";
 
 /**
- * Which picks' numbers the check before games reads again, and when that's worth a credit: when an entry
- * hangs on numbers it read a while ago. The entry is shown only if PrizePicks still has them. Pure.
+ * What the desk reads again before it calls picks good, and when that's worth it. Pure.
+ *
+ * PrizePicks' numbers, for a credit: when an entry hangs on ones it read a while ago. The entry is shown
+ * only if PrizePicks still has them. The sportsbooks' prices for one game, for a unit: when a number is
+ * newer than they are, or they're getting old.
  */
 
 /** What one credit reads. */
 export const REREAD_PICKS = 6;
 /** Picks that turned good since their number was read, tried one at a time: the best few are enough. */
 const TRY = 8;
+
+const MIN = 60_000;
+/** A game isn't read again within this: the sportsbooks need a few minutes for news themselves. */
+const MOVED_AFTER_MS = 5 * MIN;
+
+/**
+ * Lines whose games' prices to read again, the likeliest first. First the ones PrizePicks put a new number up
+ * for since, which nothing else can settle: in 424 NBA games 3 in 10 of those that looked good by prices half
+ * an hour old still did by new ones. Then good picks whose prices are halfway to being too old for the game:
+ * 15 minutes in the last hour and a half.
+ */
+export function repricePlan(judged: Judged[], now: number): Again[] {
+  const of = (want: (j: Judged) => boolean, after: (startsAt: string | null) => number) =>
+    judged.filter(want).map(({ c: { league, player, stat, startsAt } }) => ({ league, player, stat, startsAt, after: after(startsAt) }));
+  return [
+    ...of((j) => j.reason === "moved_since", () => MOVED_AFTER_MS),
+    ...of((j) => isGood(j.verdict), (startsAt) => usableFor(now, startsAt ? Date.parse(startsAt) : null) / 2),
+  ];
+}
 
 export interface RereadOptions extends Omit<CallOptions, "settled"> {
   /** Lines read for an entry already tonight (see Night.sure). */

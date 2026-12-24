@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Diverging mark for a signed value: blue to the right for positive, red to
+ * Diverging mark for a signed value: green to the right for positive, orange to
  * the left for negative, from a gray zero line. The number stays in text ink.
  */
 export function EdgeBar({

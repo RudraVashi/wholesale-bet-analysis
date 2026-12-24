@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import { BehindBadge } from "@/components/board/behind-badge";
+import { Standing } from "@/components/simple/standing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { chip } from "@/components/ui/chip";
@@ -18,7 +19,7 @@ import type { SlipLeg } from "@/lib/client/desk";
 import { bentNote, bestEntries, buildEntry, byValue, tookAdjusted, type BuiltEntry } from "@/lib/entry-builder";
 import { pct, signedPct, startTime, timeOfDay, unbroken } from "@/lib/format";
 import { correlatedHitDistribution } from "@/lib/mvn";
-import { BOOKS_NEEDED, countedOf, matchup, usableCandidates, type PickCandidate } from "@/lib/pick";
+import { countedOf, ENOUGH_BOOKS, matchup, usableCandidates, type PickCandidate } from "@/lib/pick";
 import { entryKey, entryLabel, evaluateEntry, type EntryEval } from "@/lib/pricing/pickem";
 import type { PayoutTable } from "@/lib/types";
 import { bookLabel } from "@/lib/types";
@@ -138,7 +139,7 @@ export function BestEntry({
   return (
     <section aria-labelledby="best-entry-title" className="rounded-xl bg-[var(--panel)]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--grid)] px-4 py-3">
-        <h2 id="best-entry-title" className="text-[16px] font-semibold">
+        <h2 id="best-entry-title" className="card-title">
           Best {entryLabel(entry)} right now
         </h2>
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Sports">
@@ -179,7 +180,7 @@ export function BestEntry({
             </p>
           ) : null}
           {built.legs.length === 0 ? (
-            <p className="text-[14px] text-[var(--fg-muted)]">No lines with {BOOKS_NEEDED} books behind them are starting in the next 36 hours.</p>
+            <p className="text-[14px] text-[var(--fg-muted)]">No lines with enough books behind them are starting in the next 36 hours.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="desk-table">
@@ -217,6 +218,7 @@ export function BestEntry({
                           {behind ? (
                             <BehindBadge b={behind} line={c.line} lineAsOf={c.lineAsOf} pricesAsOf={c.pricesAsOf} now={now} className="ml-1" />
                           ) : null}
+                          <Standing pick={c} className="text-[12px]" />
                           <div className="text-[12px] text-[var(--fg-dim)]">
                             {c.league} · {matchup(c)} · {unbroken(startTime(c.startsAt))}
                             {c.lineAsOf ? (
@@ -254,7 +256,7 @@ export function BestEntry({
           <Fold label="How these are chosen">
             <p className="max-w-[72ch] text-[13px] leading-relaxed text-[var(--fg-muted)]">
               A {entryLabel(entry)} needs {n} picks, so this takes the best {n} from every line the desk can price, in every sport: saved boards and the free
-              cheat sheet, with {BOOKS_NEEDED} or more books behind each, prices recent enough for its start time, and a number PrizePicks probably still has. They&apos;re
+              cheat sheet, with {ENOUGH_BOOKS} behind each, prices recent enough for its start time, and a number PrizePicks probably still has. They&apos;re
               ranked and judged by their counted chance. A line only the cheat sheet prices keeps about a quarter of its lean, because the sheet&apos;s chances have run high. The tile above
               counts single picks on your {boardLeague} board alone: <span className="num text-[var(--fg)]">{boardClearing}</span> beat the{" "}
               <span className="num text-[var(--fg)]">{pct(entry.breakEven, 2)}</span> each pick needs.
@@ -332,7 +334,7 @@ export function BestEntry({
           ) : (
             <p className="text-[13px] text-[var(--fg-muted)]">
               Only {built.legs.length} usable pick{built.legs.length === 1 ? "" : "s"} right now, not enough for a {entryLabel(entry)}: every other line has
-              started, has old prices or a number that has probably changed, has fewer than {BOOKS_NEEDED} books behind it, or is on a player who may not play.
+              started, has old prices or a number that has probably changed, has too few books behind it, or is on a player who may not play.
             </p>
           )}
 
@@ -362,7 +364,7 @@ export function BestEntry({
                       aria-pressed={k === key}
                       className={cn(
                         "flex min-h-9 items-center justify-between gap-2 rounded-lg px-3 py-1 text-left text-[13px] md:min-h-8",
-                        k === key ? "bg-[var(--accent)]/30" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
+                        k === key ? "bg-[var(--tint)]" : "bg-[var(--panel-2)] hover:bg-[var(--panel-3)]",
                       )}
                     >
                       <span className="text-[var(--fg-muted)]">{entryLabel(b.entry)}</span>

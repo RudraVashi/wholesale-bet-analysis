@@ -16,7 +16,7 @@ export interface VisitSnapshot {
 
 export interface Recap {
   since: string;
-  picks: { id: string; label: string; result: Exclude<PickResult, "open">; actual: number | null }[];
+  picks: (Pick<PickRecord, "id" | "player" | "side" | "line" | "stat"> & { label: string; result: Exclude<PickResult, "open">; actual: number | null })[];
   bets: { id: string; label: string; result: BetResult; profit: number }[];
   profit: number;
   slip: { graded: number; hits: number; misses: number };
@@ -53,7 +53,8 @@ export function recapSince(
   for (const p of picks) {
     if (p.result === "open") continue;
     if (!wasOpenPick.has(p.id) && !after(p.lockedAt, since)) continue;
-    pickOut.push({ id: p.id, label: `${p.player} ${sideWord(p.side)} ${p.line} ${p.stat}`, result: p.result, actual: p.actual ?? null });
+    const { id, player, side, line, stat } = p;
+    pickOut.push({ id, player, side, line, stat, label: `${player} ${sideWord(side)} ${line} ${stat}`, result: p.result, actual: p.actual ?? null });
   }
 
   const betOut: Recap["bets"] = [];

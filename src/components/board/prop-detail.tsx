@@ -1,7 +1,7 @@
 "use client";
 
 import { PlayerHistory } from "@/components/research/player-history";
-import { behindOf, behindStory } from "@/lib/behind";
+import { behindOf, behindStory, earlyStory } from "@/lib/behind";
 import type { BoardLine } from "@/lib/board-games";
 import { UNUSED_WHY } from "@/lib/cheat-sheet";
 import { Badge } from "@/components/ui/badge";
@@ -32,7 +32,7 @@ export function PropDetail({ priced, now, loaded = false }: { priced: BoardLine;
   const less = priced.legs.find((l) => l.side === "under");
   const best = priced.bestLeg;
   const behind =
-    fair && best && row.tier === "standard" && !priced.started
+    fair && best && row.tier === "standard" && !priced.started && !row.early
       ? behindOf({ side: best.side, chance: best.fair, line: row.line, number: fair.typical, opened: row.opened })
       : null;
   const story = behind ? behindStory(behind, { line: row.line, lineAsOf: row.observedAt, pricesAsOf: fairAsOf(priced), now }) : null;
@@ -53,8 +53,8 @@ export function PropDetail({ priced, now, loaded = false }: { priced: BoardLine;
       />
       <div className="overflow-x-auto">
         <div className="mb-2 text-[13px] text-[var(--fg-muted)]">
-          Every matched price. EV uses a fair value built <em>without</em> that venue (leave-one-out), after fees. Prices marked SGO or
-          OddsPapi come from the extra books: they count toward fair value but get no EV, since they&apos;re read every 30 minutes to 3 hours.
+          Every matched price. EV uses a fair value built <em>without</em> that venue (leave-one-out), after fees. Prices marked PropLine,
+          ParlayAPI, SGO or OddsPapi come from the extra books: they count toward fair value but get no EV, since they can be minutes to hours old.
           Polymarket&apos;s never count toward it, since almost nobody trades player props there.
           A price its book was last seen offering too long ago for this game (a third of the time left, between 30 minutes and 3 hours) doesn&apos;t
           count at all{old ? <>: <span className="text-[var(--fg)]">{old}</span> here {old === 1 ? "is" : "are"} marked too old</> : null}.
@@ -90,7 +90,7 @@ export function PropDetail({ priced, now, loaded = false }: { priced: BoardLine;
                     {isExchange(q.book) ? <span className="ml-1 text-[12px] text-[var(--fg-dim)]">exch</span> : null}
                     {q.via ? (
                       <span className="ml-1 text-[12px] text-[var(--fg-dim)]" title={`Read from ${SOURCE_LABEL[q.via]}`}>
-                        {q.via === "sgo" ? "SGO" : "OddsPapi"}
+                        {q.via === "sgo" ? "SGO" : SOURCE_LABEL[q.via]}
                       </span>
                     ) : null}
                   </td>
@@ -169,6 +169,7 @@ export function PropDetail({ priced, now, loaded = false }: { priced: BoardLine;
                   noise than a real edge.
                 </div>
               ) : null}
+              {row.early ? <div className="mt-1.5 text-[var(--warn)]">{earlyStory(row.since)}</div> : null}
               {story ? <div className="mt-1.5 text-[var(--fg-muted)]">{story.text}</div> : null}
               {story?.check ? <div className="mt-1.5 text-[var(--warn)]">{story.check}</div> : null}
               {fair.outliers.length ? (

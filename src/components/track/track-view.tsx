@@ -13,7 +13,7 @@ import { ResultBadge } from "@/components/ui/result-badge";
 import { Select } from "@/components/ui/select";
 import { Term } from "@/components/ui/term";
 import { pct, stamp, startTime, timeOfDay } from "@/lib/format";
-import type { LearnedSummary } from "@/lib/learn";
+import { PLAIN_NEEDS, type LearnedSummary } from "@/lib/learn";
 import { statName } from "@/lib/pricing/move";
 import {
   basisOf,
@@ -150,7 +150,7 @@ function GroupsCard({ r }: { r: TrackReport }) {
   return (
     <div className="rounded-xl bg-[var(--panel)]">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--grid)] px-4 py-3">
-        <h2 className="text-[16px] font-semibold">Where the desk is right, and where it isn&apos;t</h2>
+        <h2 className="card-title">Where the desk is right, and where it isn&apos;t</h2>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Split the graded lines by">
           {slices.map(([l]) => (
             <button key={l} onClick={() => setAt(l)} aria-pressed={l === label} className={chip(l === label, "panel")}>
@@ -261,7 +261,7 @@ function BooksCard({ b }: { b: BooksCheck }) {
   return (
     <Check title="Sportsbooks or the cheat sheet: whose chances come true?" says={says}>
       <p className="max-w-[80ch] px-4 text-[13px] leading-relaxed text-[var(--fg-muted)]">
-        On lines both priced, the desk uses the sportsbooks (from SportsGameOdds and OddsPapi) and ignores the sheet&apos;s chance: on finished games the
+        On lines both priced, the desk uses the sportsbooks (from the extra books&apos; keys) and ignores the sheet&apos;s chance: on finished games the
         sheet added nothing to theirs. This keeps checking that.
       </p>
       <div className="grid gap-2 p-3 md:grid-cols-2">
@@ -308,7 +308,7 @@ function CloseCard({ rows }: { rows: CloseRow[] }) {
   return (
     <div className="rounded-xl bg-[var(--panel)]">
       <div className="border-b border-[var(--grid)] px-4 py-3">
-        <h2 className="text-[16px] font-semibold">Did the books end up agreeing?</h2>
+        <h2 className="card-title">Did the books end up agreeing?</h2>
         <p className="mt-0.5 max-w-[80ch] text-[13px] leading-relaxed text-[var(--fg-muted)]">
           The books&apos; last price before a game is the best estimate there is, so it judges the desk long before there are enough results. Closing
           near the desk&apos;s chance means the price was right. Closing well below it means the edge was never there, or was gone by game time.
@@ -414,6 +414,12 @@ function LearnedCard({ l }: { l: LearnedSummary }) {
           ) : (
             "still at the starting values."
           )}
+        </li>
+        <li>
+          <span className="text-[var(--fg)]">Four or more sportsbooks:</span> the desk counts a little less than they say, to be careful. Over{" "}
+          <span className="num">{l.plain.games.toLocaleString()}</span> games their own chance has {l.plain.ahead >= 0 ? "been nearer" : "not been nearer"} what happened, by{" "}
+          <span className="num text-[var(--fg)]">{Math.abs(l.plain.ahead).toFixed(1)}</span> standard errors. {l.plain.ahead >= PLAIN_NEEDS ? "That's past the" : "At"}{" "}
+          <span className="num">{PLAIN_NEEDS}</span> {l.plain.ahead >= PLAIN_NEEDS ? "asked for, so it's time to stop taking that off." : "it's time to stop taking that off."}
         </li>
         <li>
           <span className="text-[var(--fg)]">Lines only the cheat sheet prices:</span> the desk counts{" "}
@@ -609,7 +615,7 @@ export function TrackView() {
   const checks =
     data?.learned || r?.books || r?.history ? (
       <div className="overflow-hidden rounded-xl bg-[var(--panel)]">
-        <h2 className="border-b border-[var(--grid)] px-4 py-3 text-[16px] font-semibold">Checks the desk runs on itself</h2>
+        <h2 className="border-b border-[var(--grid)] px-4 py-3 card-title">Checks the desk runs on itself</h2>
         {data?.learned ? <LearnedCard l={data.learned} /> : null}
         {r?.books ? <BooksCard b={r.books} /> : null}
         {r?.history ? <HistoryCard h={r.history} /> : null}
@@ -713,7 +719,7 @@ export function TrackView() {
 
               <div className="rounded-xl bg-[var(--panel)]">
                 <div className="border-b border-[var(--grid)] px-4 py-3">
-                  <h2 className="text-[16px] font-semibold">Said against what happened</h2>
+                  <h2 className="card-title">Said against what happened</h2>
                   <p className="mt-0.5 max-w-[90ch] text-[13px] leading-relaxed text-[var(--fg-muted)]">
                     Each dot is a band of lines by the counted chance of the side the desk favoured. On the diagonal, they hit as often as it said; above
                     the break-even line, often enough to profit at the standard 2-pick payout. Bars show the 95% range: with few lines they&apos;re wide.
@@ -737,7 +743,7 @@ export function TrackView() {
               {checks}
 
               <div className="rounded-xl bg-[var(--panel)]">
-                <h2 className="border-b border-[var(--grid)] px-4 py-3 text-[16px] font-semibold">Latest graded lines</h2>
+                <h2 className="border-b border-[var(--grid)] px-4 py-3 card-title">Latest graded lines</h2>
                 <RecentTable lines={data.recent} />
               </div>
             </>

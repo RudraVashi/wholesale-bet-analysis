@@ -36,7 +36,7 @@ export function stillUp(seenAt: string | null | undefined, startsAt: string | nu
  * worth 55 in 100 or more (185 NBA games, Oct 20 to Nov 30, 2026), a third were gone within 10 minutes and
  * half within 20, against 6 and 9 in 100 of all its lines.
  */
-const JUST_SEEN_MS = 15 * MIN;
+export const JUST_SEEN_MS = 15 * MIN;
 
 /** True when PrizePicks was seen with a number in the last 15 minutes: taken as the one in the app. */
 export function justSeen(seenAt: string | null | undefined, now: number): boolean {

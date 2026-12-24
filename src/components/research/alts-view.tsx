@@ -311,7 +311,7 @@ export function AltsView() {
                           aria-pressed={sel}
                           className={cn(
                             "flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md border text-[14px] disabled:opacity-40",
-                            sel ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)] text-[var(--fg-muted)] active:bg-[var(--panel-2)]",
+                            sel ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]" : "border-[var(--border)] text-[var(--fg-muted)] active:bg-[var(--panel-2)]",
                           )}
                         >
                           {sel ? <Check size={13} /> : <Plus size={13} />}
@@ -445,7 +445,7 @@ export function AltsView() {
           <Card>
             <CardHeader className="flex items-center justify-between gap-2">
               <div>
-                <div className="text-[16px] font-semibold">Your picks</div>
+                <div className="card-title">Your picks</div>
                 <div className="text-[12px] text-[var(--fg-dim)]">{picks.length === 0 ? "Tap + on up to 6 lines" : `${picks.length} of 6`}</div>
               </div>
               {picks.length ? (

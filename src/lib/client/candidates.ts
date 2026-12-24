@@ -4,17 +4,24 @@ import { useEffect, useMemo, useState } from "react";
 import { withAvailability } from "@/lib/availability";
 import type { BoardLine } from "@/lib/board-games";
 import { useAvailability, type AvailabilityState } from "@/lib/client/availability";
-import { readBoard, type SlipLeg } from "@/lib/client/desk";
+import { readBoard, useLedger, useSlip, type SlipLeg } from "@/lib/client/desk";
 import { useRecent } from "@/lib/client/recent";
 import { gatherLines } from "@/lib/gather";
-import type { PickCandidate } from "@/lib/pick";
+import { slipIds, type PickCandidate } from "@/lib/pick";
 import type { DeskSettings } from "@/lib/settings";
+import { picksOfYours, withSides, type Yours } from "@/lib/shown";
 import type { BoardPayload, CheatSheetPayload, PayoutTable } from "@/lib/types";
+
+/** The picks you're on: your slip, and the entries you saved that are still open. */
+export function useYours(): Yours {
+  const [{ legs }, { bets }] = [useSlip(), useLedger()];
+  return useMemo(() => picksOfYours(legs, bets), [legs, bets]);
+}
 
 /**
  * Every priced PrizePicks line the desk knows about, across sports (see gatherLines), each with what
- * the injury report says about its player and what the player did in their last games. Reading saved
- * boards, the report and box scores spends nothing.
+ * the injury report says about its player, what the player did in their last games, and the side of it
+ * you're on. Reading saved boards, the report and box scores spends nothing.
  */
 export function usePickCandidates({
   cheat,
@@ -67,22 +74,19 @@ export function usePickCandidates({
   );
   const { find } = availability;
   const recent = useRecent(gathered.candidates, now);
+  const yours = useYours();
+  const shown = cheat?.shown;
   const candidates = useMemo(
-    () => withAvailability(gathered.candidates, find).map((c) => ({ ...c, recent: recent(c) })),
-    [gathered, find, recent],
+    () => withAvailability(withSides(gathered.candidates, shown, yours), find).map((c) => ({ ...c, recent: recent(c) })),
+    [gathered, shown, yours, find, recent],
   );
 
   return { candidates, boardsReady, rows: gathered.rows, availability };
 }
 
-/** Slip legs from the cheat sheet have no board row; they're keyed by prop and side instead. */
-export const SHEET_ROW = "sheet:";
-
 export function candidateSlipLeg(c: PickCandidate): SlipLeg {
-  const rowId = c.rowId ?? `${SHEET_ROW}${c.key}`;
   return {
-    id: `${rowId}:${c.side}`,
-    rowId,
+    ...slipIds(c),
     league: c.league,
     side: c.side,
     player: c.player,

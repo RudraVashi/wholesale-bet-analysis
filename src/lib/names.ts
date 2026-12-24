@@ -18,6 +18,9 @@ const words = (s: string) => {
 /** A player's last name, for a search that doesn't know the first name as written: "Oronde Gadsden II" is "Gadsden". */
 export const lastName = (s: string): string => words(s).at(-1) ?? "";
 
+/** The same as it's written, to say who: "Jokić", "Gadsden". */
+export const surname = (s: string): string => s.trim().replace(/ (jr|sr|ii|iii|iv|v)\.?$/i, "").split(" ").at(-1) ?? s;
+
 /**
  * Who a name means among people found by a search: the same name, best on the same team; or failing
  * that the only one on the team with the same last name and first letter ("Alexandre Sarr" is listed

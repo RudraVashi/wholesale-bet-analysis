@@ -93,6 +93,7 @@ interface OpPrice {
   active?: boolean;
   price?: number;
   changedAt?: string;
+  bookmakerChangedAt?: string;
   bookmakerOutcomeId?: string;
 }
 interface OpOdds {
@@ -160,6 +161,7 @@ export function tennisOffers(raw: unknown, catalogue: TennisCatalogue, fixtures:
     const id = /^(\w+)-[ou]$/.exec((at.over ?? at.under)?.bookmakerOutcomeId ?? "")?.[1];
     if (!id) continue;
     const i = market.who === 0 ? (listed.has(playerKey(match.players[1])) ? 1 : 0) : ((market.who - 1) as 0 | 1);
+    const up = Math.max(...[at.over, at.under].map((p) => Date.parse(p?.bookmakerChangedAt ?? p?.changedAt ?? "") || 0));
     out.push({
       id,
       league: TENNIS,
@@ -170,6 +172,7 @@ export function tennisOffers(raw: unknown, catalogue: TennisCatalogue, fixtures:
       line: market.line,
       sides: (["over", "under"] as const).filter((s) => at[s]),
       startsAt: match.startsAt,
+      ...(up ? { since: new Date(up).toISOString() } : {}),
     });
   }
   return out;

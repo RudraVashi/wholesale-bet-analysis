@@ -32,8 +32,6 @@ export interface SlipResultsProps {
   onLog: (entryKey: string, stake: number, results: LegResult[], paid: number | null) => void;
   onClearFinished: () => void;
   onClearAll: () => void;
-  /** The Simple view's words and sizes. */
-  plain?: boolean;
 }
 
 const started = (l: SlipLeg, now: number) => {
@@ -72,17 +70,16 @@ export function SlipResults(p: SlipResultsProps) {
   const typed = Number(paidRaw.trim().replace(/[x×]$/i, ""));
   const paid = paidRaw.trim() !== "" && Number.isFinite(typed) && typed >= 0 && typed !== pay?.multiplier ? typed : null;
   const back = paid ?? pay?.multiplier ?? null;
-  const field = p.plain ? "h-11 text-[16px]" : "h-8";
 
   let headline: string;
-  if (allDone) headline = `${hits} of ${hits + misses} hit${out ? ` (${out} ${p.plain ? "didn't count" : "void or push"}, so it pays as a smaller entry)` : ""}`;
-  else if (finishedLegs === 0) headline = playing ? `${playing} game${playing === 1 ? "" : "s"} under way; nothing ${p.plain ? "finished" : "graded"} yet` : "Waiting on the first results";
+  if (allDone) headline = `${hits} of ${hits + misses} hit${out ? ` (${out} void or push${hits + misses > 1 ? `, so it's scored as a ${hits + misses}-pick` : ""})` : ""}`;
+  else if (finishedLegs === 0) headline = playing ? `${playing} game${playing === 1 ? "" : "s"} under way; nothing graded yet` : "Waiting on the first results";
   else headline = `${hits} hit, ${misses} missed so far · ${open} still to ${playing ? "finish" : "play"}`;
 
   return (
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[16px] font-semibold">Results</span>
+        <span className="card-title">Results</span>
         <span className="flex flex-wrap items-center gap-x-2 text-[13px] text-[var(--fg-dim)]">
           {p.check ? (
             <span>
@@ -96,16 +93,12 @@ export function SlipResults(p: SlipResultsProps) {
         </span>
       </CardHeader>
       <CardBody className="space-y-3 text-[14px]">
-        {p.plain ? (
-          <h1 className="text-[24px] font-semibold leading-tight text-[var(--fg)]">{headline}</h1>
-        ) : (
-          <div className="text-[20px] font-semibold leading-tight text-[var(--fg)]">{headline}</div>
-        )}
+        <div className="text-[20px] font-semibold leading-tight text-[var(--fg)]">{headline}</div>
 
         {key && pay ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {types.length > 1 ? (
-              <Select className={cn("w-auto", p.plain ? "h-11 text-[15px]" : "h-8 text-[13px]")} aria-label="Entry type you played" value={key} onChange={(e) => setEntryKey(e.target.value)}>
+              <Select className="h-8 w-auto text-[13px]" aria-label="Entry type you played" value={key} onChange={(e) => setEntryKey(e.target.value)}>
                 {types.map((t) => {
                   const e = findEntry(p.payouts, `${t}-${n}`)!;
                   return (
@@ -137,12 +130,12 @@ export function SlipResults(p: SlipResultsProps) {
               <>
                 <label className="flex items-center gap-2 text-[var(--fg-muted)]">
                   You entered $
-                  <Input type="number" min={0} step="1" inputMode="decimal" className={cn(field, "w-24")} placeholder="10" value={stakeRaw} onChange={(e) => setStakeRaw(e.target.value)} />
+                  <Input type="number" min={0} step="1" inputMode="decimal" className="h-8 w-24" placeholder="10" value={stakeRaw} onChange={(e) => setStakeRaw(e.target.value)} />
                 </label>
                 {pay.multiplier ? (
                   <label className="flex items-center gap-2 text-[var(--fg-muted)]" title="Odds-adjusted picks, goblins and demons don't pay the standard amount: use what the app showed">
                     App paid
-                    <Input inputMode="decimal" className={cn(field, "w-20")} placeholder={String(pay.multiplier)} value={paidRaw} onChange={(e) => setPaidRaw(e.target.value)} />×
+                    <Input inputMode="decimal" className="h-8 w-20" placeholder={String(pay.multiplier)} value={paidRaw} onChange={(e) => setPaidRaw(e.target.value)} />×
                   </label>
                 ) : null}
               </>
@@ -155,11 +148,11 @@ export function SlipResults(p: SlipResultsProps) {
             ) : null}
             {p.logged ? (
               <span className="text-[var(--fg-dim)]">
-                {p.plain ? "Saved in your" : "Already in your"} <Link className="link" href="/ledger">{p.plain ? "results" : "ledger"}</Link>; it {p.plain ? "scores" : "grades"} itself there.
+                Already in your <Link className="link" href="/ledger">ledger</Link>; it grades itself there.
               </span>
             ) : (
-              <Button size={p.plain ? "default" : "sm"} className={p.plain ? "h-11" : undefined} disabled={!(stake > 0)} onClick={() => p.onLog(key, stake, results, paid)}>
-                {p.plain ? "Save to my results" : "Log result to ledger"}
+              <Button size="sm" disabled={!(stake > 0)} onClick={() => p.onLog(key, stake, results, paid)}>
+                Log result to ledger
               </Button>
             )}
           </div>
@@ -167,22 +160,21 @@ export function SlipResults(p: SlipResultsProps) {
 
         <div className="flex flex-wrap items-center gap-2">
           {finishedLegs > 0 && !allDone ? (
-            <Button size={p.plain ? "default" : "sm"} variant="ghost" onClick={p.onClearFinished}>
-              Clear finished {p.plain ? "picks" : "legs"}
+            <Button size="sm" variant="ghost" onClick={p.onClearFinished}>
+              Clear finished legs
             </Button>
           ) : null}
           {allDone ? (
-            <Button size={p.plain ? "default" : "sm"} className={p.plain ? "h-11" : undefined} variant="secondary" onClick={p.onClearAll}>
+            <Button size="sm" variant="secondary" onClick={p.onClearAll}>
               Clear slip and start a new one
             </Button>
           ) : null}
         </div>
 
         <p className="text-[13px] text-[var(--fg-dim)]">
-          {p.plain ? "Scored" : "Graded"} from ESPN box scores once each game is over (free; NBA, NFL and NHL).{" "}
-          {p.plain ? "A player who doesn't play doesn't count" : "A player who doesn't play is void"}, and the entry pays as a smaller one, the way PrizePicks
-          does it.
-          {anyAlt ? ` Goblin and demon ${p.plain ? "picks" : "legs"} have their own payouts, so check the app for those.` : ""}
+          Graded from ESPN box scores once each game is over (free; NBA, NFL and NHL). A player who doesn&apos;t play is void, and the entry pays as a smaller one, the
+          way PrizePicks does it.
+          {anyAlt ? " Goblin and demon legs have their own payouts, so check the app for those." : ""}
         </p>
       </CardBody>
     </Card>

@@ -6,7 +6,7 @@
  * number was then worth 57.7% or better 36% of the time, and those hit 64%.
  * Pure and client-safe.
  */
-import { ago } from "@/lib/format";
+import { ago, timeOfDay } from "@/lib/format";
 import type { OpenedPrice, Side } from "@/lib/types";
 
 /** A chance this much better than at the open counts as a move, when the number itself stayed. */
@@ -54,6 +54,10 @@ export function behindOf({ side, chance, line, number, opened }: BehindInput): B
   }
   return was != null && now != null && now - was >= PRICE_MOVE ? { side, kind: "price", number, from: null, was, now } : null;
 }
+
+/** The other way round: PrizePicks put its number up after the prices were read, so the books may well have followed since (see pricesSince in lib/extra-books). */
+export const earlyStory = (since: string | null | undefined): string =>
+  `This number was new${since ? ` at ${timeOfDay(since)}` : ""}, after the books' prices were read. When PrizePicks changes one the books have mostly moved too, so half of their lean counts until there are newer prices.`;
 
 const sideWord = (s: Side) => (s === "over" ? "More" : "Less");
 

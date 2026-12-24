@@ -50,7 +50,7 @@ export function SwingsCard() {
 
   return (
     <Card className="lg:col-span-2">
-      <CardHeader className="text-[16px] font-semibold">What the swings look like</CardHeader>
+      <CardHeader className="card-title">What the swings look like</CardHeader>
       <CardBody className="space-y-3">
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           {field(

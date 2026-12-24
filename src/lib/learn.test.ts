@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ExtraPrice, FinishedProp } from "@/lib/extra-books";
-import { closeAt, FIT_THROUGH, learnedSummary, lessonsOf, saneCloses, tuningOf, type Learned, type LearnedDay } from "@/lib/learn";
+import { closeAt, FIT_THROUGH, gamesIn, learnedSummary, lessonsOf, plainAhead, plainLesson, PLAIN_NEEDS, saneCloses, tuningOf, type Learned, type LearnedDay } from "@/lib/learn";
 import { moveChance, overAt, spreadFor } from "@/lib/pricing/move";
 import { fadeAt, fadeShipped, kept, leaning, SHEET_LEAN } from "@/lib/pricing/trust";
 import type { TrackLine, TrackObs } from "@/lib/track";
@@ -89,6 +89,11 @@ function scored(wide: number, count: number): FinishedProp[] {
 }
 
 describe("learning from a day's games", () => {
+  it("counts a game once, whichever team is named first and however many starts it's listed with", () => {
+    const line = (team: string | null, opponent: string | null, startsAt = START) => ({ team, opponent, startsAt });
+    assert.equal(gamesIn([line("CLE", "NYK"), line("NYK", "CLE", "2026-12-17T00:10:00.000Z"), line("CLE", "NYK", "2026-12-17T00:10:00.000Z"), line("BKN", "POR")]), 2);
+  });
+
   it("widens a stat's spread when scores land further out than it said, and narrows it when closer", () => {
     const wide = tuningOf(learnedFrom(lessonsOf("NBA", DAY, 40, scored(1.5, 400), [], START))).spreads["NBA|points"]!;
     const narrow = tuningOf(learnedFrom(lessonsOf("NBA", DAY, 40, scored(0.65, 400), [], START))).spreads["NBA|points"]!;
@@ -149,6 +154,10 @@ describe("learning from a day's games", () => {
     const early = learnedSummary(learnedFrom(asShipped)).early[0]!;
     assert.deepEqual([early.league, early.lines], ["NBA", 600]);
     close(early.lost, fadeShipped * fadeAt(6), 1e-9);
+    // A number newer than its prices lost its lean to news, not to time.
+    const news = tracked(0.5, { fair: 0.62, counted: 0.56, early: true, ...five, extra: 0.62 });
+    assert.equal(lessonsOf("NBA", DAY, 2, [], [news], START).fade!.n, 0);
+    assert.equal(lessonsOf("NBA", DAY, 2, [], [{ ...news, first: { ...news.first, early: undefined }, last: { ...news.last, early: undefined } }], START).fade!.n, 1);
     // Chances only the cheat sheet gave say nothing about it, nor does one book's: that's known to be rough.
     const one = tracked(0.5, { fair: 0.6, counted: 0.6, basis: "books", books: 1, extraBooks: 1, extra: 0.6 });
     assert.equal(lessonsOf("NBA", DAY, 2, [], [fromSheet(0.6, 0.5), one], START).fade!.n, 0);
@@ -170,6 +179,38 @@ describe("learning from a day's games", () => {
     close(leaning(0.6, 1), 0.6);
     assert.ok(leaning(0.6, 0.8) < 0.6 && leaning(0.4, 0.8) > 0.4);
     close(leaning(leaning(0.6, 0.8), 1 / 0.8), 0.6, 1e-9);
+  });
+
+  it("keeps score of whether four or more sportsbooks' own chance beats the trimmed one", () => {
+    const books = ["draftkings", "fanduel", "caesars", "betmgm", "espnbet"];
+    const usual = spreadFor("NBA", "points")!;
+    /** Ten players a game whose points average `mean`, with the sportsbooks giving 58% to More than 24.5 (a mean of about 27). */
+    const night = (mean: number, games: number, count = 5) =>
+      Array.from({ length: games * 10 }, (_, i) => {
+        const u = (i + 0.5) / (games * 10);
+        let score = 0;
+        while (score < 80 && 1 - overAt(mean, score + 0.5, usual) < u) score += 1;
+        return prop(books.slice(0, count).map((b) => at(b, 24.5, 0.58)), score, { player: `P${i}`, game: `g${i % games}` });
+      });
+    const careful = plainLesson(night(29, 40));
+    assert.equal(careful.games, 40);
+    assert.ok(careful.n > 1900 && careful.n < 2000, "five numbers a prop, less the ones players landed on");
+    assert.ok(plainAhead(careful) > 2, `the lean was all there, and more: ${plainAhead(careful)}`);
+    assert.ok(plainAhead(plainLesson(night(25, 40))) < -2, "or it was a coin flip after all");
+    assert.deepEqual(plainLesson(night(29, 4, 3)), { games: 0, n: 0, d: 0, dd: 0, dn: 0, nn: 0 }, "three sportsbooks say too little");
+    assert.equal(plainAhead(plainLesson([])), 0);
+    // A number the player landed on says nothing.
+    assert.equal(plainLesson([prop(books.map((b) => at(b, 20.5)), 21)]).n, 4);
+    // The games behind it so far, and a night's on top. A day read before it was kept adds nothing.
+    const start = learnedSummary({ days: {} }).plain;
+    assert.equal(start.games, 381);
+    assert.ok(start.ahead > 2.5 && start.ahead < PLAIN_NEEDS, `${start.ahead}`);
+    const day = lessonsOf("NBA", DAY, 40, night(29, 40), [], START);
+    const then = learnedSummary(learnedFrom(day)).plain;
+    assert.equal(then.games, 421);
+    assert.ok(then.ahead > start.ahead);
+    assert.deepEqual(learnedSummary(learnedFrom({ ...day, plain: undefined })).plain, start);
+    assert.deepEqual(learnedSummary(learnedFrom({ ...day, day: FIT_THROUGH })).plain, start);
   });
 
   it("checks what a line left at the opening number was worth, and how lopsided markets came in", () => {

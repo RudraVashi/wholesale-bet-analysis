@@ -1,10 +1,11 @@
 import { mayNotPlay, type GoalieCheck } from "@/lib/availability";
 import type { InjuryNote } from "@/lib/context";
+import { isFirstQuarter } from "@/lib/first-quarter";
 import { dayKey } from "@/lib/format";
 import { normName } from "@/lib/names";
 import { ageShare, isCurrent, seenOnList, stillUp } from "@/lib/pricing/fresh";
 import { fairAsOf, type PricedRow } from "@/lib/pricing/price-row";
-import { SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
+import { EARLY_KEEPS, leaning, SHEET_SD, sheetCounted } from "@/lib/pricing/trust";
 import type { Recent } from "@/lib/recent";
 import type { CheatSheet, GameHint, OpenedPrice, Side } from "@/lib/types";
 
@@ -23,6 +24,34 @@ export { normName };
 
 export type PickSource = "board" | "cheatsheet";
 export type PickConfidence = "high" | "medium" | "low";
+
+/** A side of a player's stat the desk has shown (see lib/shown), with the best it said of it. */
+export interface SideShown {
+  side: Side;
+  /** The best chance counted for it, when, and PrizePicks' number then. */
+  p: number;
+  at: string;
+  line: number;
+}
+
+/** One side of another of the player's stats, one that counts some of the same things: rebounds + assists, next to rebounds. */
+export interface RelatedSide {
+  stat: string;
+  line: number;
+  /** The best the desk said of it, and when. */
+  said?: { p: number; at: string };
+  /** You're on it, and whether it's saved as played. */
+  mine?: { played: boolean };
+}
+
+/** A side you're on. */
+export interface SideTaken {
+  side: Side;
+  /** The number you have it at. */
+  line: number;
+  /** Saved as played, not only on your slip. */
+  played: boolean;
+}
 
 export interface PickCandidate {
   key: string;
@@ -57,6 +86,9 @@ export interface PickCandidate {
   /** When PrizePicks was last seen with this number, and the chance counted for this side then. */
   lineAsOf?: string | null;
   was?: number | null;
+  /** When PrizePicks put the number up, as far as the desk knows, and whether the prices behind `fair` are from before that (see pricesSince in lib/extra-books). */
+  since?: string;
+  early?: boolean;
   books: string[];
   /** When the book prices behind `fair` were observed. */
   pricesAsOf: string | null;
@@ -77,6 +109,12 @@ export interface PickCandidate {
   injury?: InjuryNote | null;
   /** A goalie's stats: who ESPN has in goal for the team, when it says. */
   goalie?: GoalieCheck | null;
+  /** The side the desk has been showing, and the other one when it showed that before. */
+  shown?: SideShown & { before?: SideShown };
+  /** The side you have on your slip, or in an entry you saved. */
+  mine?: SideTaken;
+  /** By side, what of the player's related stats was good earlier or is yours: the other side of this pick mostly cancels it out. */
+  related?: Partial<Record<Side, RelatedSide>>;
 }
 
 export type PriceBasis = "books" | "sheet";
@@ -103,8 +141,33 @@ export function otherSide(c: PickCandidate): PickCandidate {
 /** The chance a line is chosen and judged by: its counted chance, or the market's where there's none. */
 export const countedOf = (c: { fair: number; counted?: number | null }): number => c.counted ?? c.fair;
 
-/** A line on its likelier side, unless PrizePicks only offers the other one. */
-export const onLikelierSide = <T extends PickCandidate>(c: T): T => (countedOf(c) < 0.5 && !c.oneWay ? (otherSide(c) as T) : c);
+/**
+ * The side of a line to keep to, if there is one. Prices cross 50-50 all day, and the side a line ends on is no
+ * better than the one it left: of 290 that crossed (Dec 2026), it won 152. So the desk doesn't turn around on a
+ * pick it has shown until the other side is good enough to play, and never on one of yours.
+ */
+function keptSide(c: PickCandidate): Side | null {
+  if (c.oneWay) return null;
+  if (c.mine) return c.mine.side;
+  if (!c.shown) return null;
+  const p = countedOf(c);
+  return (c.side === c.shown.side ? 1 - p : p) >= WORTH ? null : c.shown.side;
+}
+
+/** A line on the side to show: the one to keep to, else the likelier one, unless PrizePicks only offers the other. */
+export function sideToShow<T extends PickCandidate>(c: T): T {
+  const keep = keptSide(c);
+  return (keep ? c.side !== keep : countedOf(c) < 0.5 && !c.oneWay) ? (otherSide(c) as T) : c;
+}
+
+/** Rows from the cheat sheet have no board row; on the slip they go by prop and side instead. */
+export const SHEET_ROW = "sheet:";
+
+/** A pick's row and id on the slip. */
+export function slipIds(c: Pick<PickCandidate, "rowId" | "key" | "side">): { rowId: string; id: string } {
+  const rowId = c.rowId ?? `${SHEET_ROW}${c.key}`;
+  return { rowId, id: `${rowId}:${c.side}` };
+}
 
 export function propKey(player: string, stat: string, line: number): string {
   return `${normName(player)}|${normName(stat)}|${line}`;
@@ -136,6 +199,12 @@ export function cheatIndex(sheets: CheatSheet[]): Map<string, boolean | null> {
   }
   return map;
 }
+
+/** What a row knows about when its number went up, to hand on. */
+const upWhen = (r: { since?: string; early?: boolean }): Pick<PickCandidate, "since" | "early"> => ({
+  ...(r.since ? { since: r.since } : {}),
+  ...(r.early ? { early: true } : {}),
+});
 
 /**
  * Board lines, each dated by the oldest price behind its chance (some come from the paid page,
@@ -174,6 +243,7 @@ export function candidatesFromBoard(
         opened: r.opened ?? null,
         lineAsOf: r.observedAt,
         was: r.was == null ? null : leg.side === "over" ? r.was : 1 - r.was,
+        ...upWhen(r),
         books: p.fair.books,
         pricesAsOf: asOf,
         source: "board",
@@ -215,6 +285,7 @@ export function candidatesFromCheatSheet(sheet: CheatSheet): PickCandidate[] {
       opened: r.extra?.opened ?? null,
       lineAsOf: r.seenAt ?? sheet.generatedAt ?? sheet.fetchedAt,
       was: r.was == null ? null : r.side === "over" ? r.was : 1 - r.was,
+      ...upWhen(r),
       books: r.books,
       // A line the extra books priced is as old as their read, not the sheet's.
       pricesAsOf: r.pricesAsOf ?? sheet.pricesAsOf,
@@ -236,11 +307,18 @@ const time = (iso: string | null) => {
   return Number.isFinite(t) ? t : 0;
 };
 
-/** True when `a` is the better-priced copy: sportsbooks before the cheat sheet alone, then newer prices. */
-const betterPriced = (a: PickCandidate, b: PickCandidate) =>
-  a.basis !== b.basis && (a.basis === "books" || b.basis === "books")
-    ? a.basis === "books"
-    : time(a.pricesAsOf) > time(b.pricesAsOf);
+/**
+ * True when `a` is the better-priced copy: sportsbooks before the cheat sheet alone, then the one that knows its
+ * number was up before the prices were read, then newer prices.
+ */
+const betterPriced = (a: PickCandidate, b: PickCandidate) => {
+  if (a.basis !== b.basis && (a.basis === "books" || b.basis === "books")) return a.basis === "books";
+  if (Boolean(a.early) !== Boolean(b.early) && (a.early ? b : a).since) return !a.early;
+  return time(a.pricesAsOf) > time(b.pricesAsOf);
+};
+
+/** The earlier of two times a number was up by: the closer to when it went up. */
+const upBy = (a: string | undefined, b: string | undefined) => (a && b ? (time(a) <= time(b) ? a : b) : (a ?? b));
 
 /**
  * When PrizePicks was last seen with a number, whichever source saw it. One that can't say what the
@@ -267,11 +345,13 @@ export function mergeCandidates(lists: PickCandidate[][]): PickCandidate[] {
     }
     const [base, other] = betterPriced(c, prev) ? [c, prev] : [prev, c];
     const [latest, earlier] = time(base.lineAsOf ?? null) >= time(other.lineAsOf ?? null) ? [base, other] : [other, base];
+    const since = upBy(base.since, other.since);
     out.set(c.key, {
       ...base,
       rowId: base.rowId ?? other.rowId,
       adjusted: base.adjusted ?? other.adjusted,
       ...lastSeen(latest, earlier),
+      ...(since ? { since } : {}),
       oneWay: latest.oneWay ?? earlier.oneWay,
       // A board price and the cheat sheet's first price come from different methods, so only compare like with like.
       open: base.source === "cheatsheet" ? (base.open ?? null) : null,
@@ -328,6 +408,8 @@ export type MissReason =
   | "no_books"
   | "stale_prices"
   | "price_time_unknown"
+  /** It looks good, but only by prices from before PrizePicks put its number up. */
+  | "moved_since"
   /** PrizePicks' number was last seen too long ago, or before the prices that make the pick good: it has probably changed. */
   | "old_line"
   /** The injury report says the player may miss the game, or another goalie starts. */
@@ -360,8 +442,14 @@ export interface PickOutcome {
  * that looked good (424 games, from Oct 20) hit 51.
  */
 export const BOOKS_NEEDED = 4;
-/** Tennis is priced from two, one of them Pinnacle, whose chances for it moved by less than half a point on average from half a day ahead (838 matches, autumn 2026). */
-export const booksNeeded = (league: string): number => (league.toUpperCase() === "TENNIS" ? 2 : BOOKS_NEEDED);
+/**
+ * Tennis is priced from two, one of them Pinnacle, whose chances for it moved by less than half a point on average from
+ * half a day ahead (838 matches, autumn 2026). So are first-quarter points, from the two they were tested on (see
+ * lib/first-quarter).
+ */
+export const booksNeeded = ({ league, stat }: Pick<PickCandidate, "league" | "stat">): number => (league.toUpperCase() === "TENNIS" || isFirstQuarter(stat) ? 2 : BOOKS_NEEDED);
+/** The rule for the pages: "a pick needs …". */
+export const ENOUGH_BOOKS = `${BOOKS_NEEDED} or more books (2 in tennis and for first-quarter points)`;
 export const PICK_DEFAULTS = { horizonHours: 36 } as const;
 
 /** `age`: how much of its usable time the price has used up (see ageShare in pricing/fresh). */
@@ -382,6 +470,12 @@ export function usableCandidates(candidates: PickCandidate[], opts: PickOptions)
     return r === null || r === "below_threshold";
   });
 }
+
+/** What 55 in 100 by prices from before a number went up counts for (see EARLY_KEEPS in pricing/trust). */
+const WORTH_EARLY = leaning(WORTH, EARLY_KEEPS);
+
+/** It would be good, but its prices are from before PrizePicks put the number up. It takes newer ones to tell, and most like it turn out not to be. */
+export const goodOnOldPrices = (c: { fair: number; counted?: number | null; early?: boolean }): boolean => c.early === true && countedOf(c) >= WORTH_EARLY;
 
 /** Starts after now and inside the window. */
 export function inWindow(c: Pick<PickCandidate, "startsAt">, opts: Pick<PickOptions, "now" | "horizonHours">): boolean {
@@ -412,22 +506,26 @@ export function numberHolds(c: PickCandidate, now: number): boolean {
 
 /** The first check a line fails, or null when it passes them all. */
 export function missReason(c: PickCandidate, opts: Omit<PickOptions, "pairMultiplier">): MissReason | null {
-  if (c.books.length < (opts.minBooks ?? booksNeeded(c.league))) return c.books.length === 0 ? "no_books" : "one_book";
+  if (c.books.length < (opts.minBooks ?? booksNeeded(c))) return c.books.length === 0 ? "no_books" : "one_book";
   if (!Number.isFinite(Date.parse(c.pricesAsOf ?? ""))) return "price_time_unknown";
   const fresh = { now: opts.now, startsAt: c.startsAt };
   if (!isCurrent(c.pricesAsOf, fresh)) return "stale_prices";
+  if (goodOnOldPrices(c)) return "moved_since";
   if (!numberHolds(c, opts.now)) return "old_line";
   if (!opts.anyHealth && mayNotPlay(c)) return "may_not_play";
   if (countedOf(c) < opts.threshold) return "below_threshold";
   return null;
 }
 
-/** The cheat sheet lists one side of a line. When the other is likelier, that's the one to go by. */
+/** The cheat sheet lists one side of a line. When the other is the one to show, that's the one to go by. */
 export function likelierSides(candidates: PickCandidate[]): PickCandidate[] {
   const listed = new Set(candidates.map((c) => c.key));
-  return candidates.map((c) => {
-    const better = onLikelierSide(c);
-    return listed.has(better.key) ? c : better;
+  return candidates.flatMap((c) => {
+    const to = sideToShow(c);
+    if (!listed.has(to.key)) return [to];
+    // With both listed each stands for itself, except the one the desk doesn't turn to.
+    const keep = keptSide(c);
+    return keep && c.side !== keep ? [] : [c];
   });
 }
 
@@ -461,6 +559,7 @@ export function choosePick(candidates: PickCandidate[], opts: PickOptions): Pick
     no_books: 0,
     stale_prices: 0,
     price_time_unknown: 0,
+    moved_since: 0,
     old_line: 0,
     may_not_play: 0,
     below_threshold: 0,
@@ -744,7 +843,7 @@ export function findPartner(
 }
 
 export interface MarketSummary {
-  /** Lines four or more books price with recent prices, starting in the window. */
+  /** Lines enough books price, with recent prices, starting in the window. */
   trusted: number;
   /** Of those, how many PrizePicks marks odds-adjusted. */
   adjusted: number;

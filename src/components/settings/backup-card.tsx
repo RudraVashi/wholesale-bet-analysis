@@ -66,7 +66,7 @@ export function BackupCard() {
 
   return (
     <Card>
-      <CardHeader className="text-[16px] font-semibold">Backup</CardHeader>
+      <CardHeader className="card-title">Backup</CardHeader>
       <CardBody className="space-y-3 text-[13px]">
         <p className="text-[var(--fg-muted)]">
           Your ledger, slip, Pick of the Day record and settings live in this browser and sync through the desk on your PC. A backup file is a

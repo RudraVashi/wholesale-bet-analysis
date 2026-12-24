@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { lastName, whoIs } from "@/lib/names";
+import { lastName, surname, whoIs } from "@/lib/names";
 
 const list = (...who: [string, string][]) => who.map(([name, team]) => ({ name, team }));
 const on = (team: string | null) => (p: { team: string }) => (team == null ? null : p.team === team);
@@ -8,6 +8,7 @@ const on = (team: string | null) => (p: { team: string }) => (team == null ? nul
 describe("finding a player by name", () => {
   it("takes the last name without punctuation or a Jr.", () => {
     assert.deepEqual(["Tre' Harris", "Oronde Gadsden II", "Nikola Jokić", "De'Aaron Fox", "P.J. Washington Jr."].map(lastName), ["harris", "gadsden", "jokic", "fox", "washington"]);
+    assert.deepEqual(["Oronde Gadsden II", "Nikola Jokić", "De'Aaron Fox", "P.J. Washington Jr.", "Shai Gilgeous-Alexander", "Nenê"].map(surname), ["Gadsden", "Jokić", "Fox", "Washington", "Gilgeous-Alexander", "Nenê"]);
   });
 
   it("takes the same name first, on the right team when two share it", () => {

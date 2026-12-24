@@ -1,7 +1,7 @@
 "use client";
 
 import { PlayerHistory } from "@/components/research/player-history";
-import { behindStory } from "@/lib/behind";
+import { behindStory, earlyStory } from "@/lib/behind";
 import { lineBehind, type BoardLine } from "@/lib/board-games";
 import { UNUSED_WHY } from "@/lib/cheat-sheet";
 import { ago, ageSeconds, clock, pct } from "@/lib/format";
@@ -64,6 +64,7 @@ export function SheetLineDetail({ line, now, canLoad }: { line: BoardLine; now: 
                 <span className="num">±{(noisePoints(r.fair!, se) * 100).toFixed(1)} pts</span>).
               </div>
             ) : null}
+            {r.early ? <div className="text-[var(--warn)]">{earlyStory(r.since)}</div> : null}
             {story ? <div className="text-[var(--fg-muted)]">{story.text}</div> : null}
             {story?.check ? <div className="text-[var(--warn)]">{story.check}</div> : null}
             <div className="text-[var(--fg-muted)]">

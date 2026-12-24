@@ -20,8 +20,8 @@ const OPEN: Record<Exclude<PastState, ResultKind>, { word: string; Icon: LucideI
 };
 
 /** What became of a pick that was good: its result, or why there's none. */
-export function PastBadge({ pick: { state, actual }, className }: { pick: Pick<PastPick, "state" | "actual">; className?: string }) {
-  if (state === "hit" || state === "miss" || state === "push" || state === "void") return <ResultBadge result={state} actual={actual} className={className} />;
+export function PastBadge({ pick: { state, actual }, plain, className }: { pick: Pick<PastPick, "state" | "actual">; plain?: boolean; className?: string }) {
+  if (state === "hit" || state === "miss" || state === "push" || state === "void") return <ResultBadge plain={plain} result={state} actual={actual} className={className} />;
   const { word, Icon } = OPEN[state];
   return (
     <span className={cn("inline-flex items-center gap-1 whitespace-nowrap text-[13px] text-[var(--fg-muted)]", className)}>
