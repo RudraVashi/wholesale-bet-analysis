@@ -355,7 +355,8 @@ free cheat sheet. The desk looks for them by itself, with no page open, for as l
 
 - **When.** With a PropLine key, after every read of it: every 2 minutes from an hour and a half before a game, every
   3 minutes earlier in the day and every 20 at night. That needs no credits and nothing below about boards and pages: PrizePicks'
-  numbers and the sportsbooks' prices come together. Without it, or while its spare fills in, every 10 minutes from 90
+  numbers and the sportsbooks' prices come together. It goes on as often while PropLine doesn't answer: it's mostly
+  back within minutes, and its spare goes by the same looks. Without a key, every 10 minutes from 90
   minutes before a game until it starts, for the NBA, NFL, NHL and college football. Between times it only reads the free cheat sheet once an hour,
   to learn when the next games are.
 - **What it reads.** The cheat sheet (free), the extra books when their last prices are running out, the injury

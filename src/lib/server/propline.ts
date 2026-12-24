@@ -193,10 +193,13 @@ async function gapsIn(st: State, starts: Starts, now: number): Promise<Gap[]> {
   return open.map((l) => ({ l, starts: starts.get(l.league)!, before: { feed: feeds.find((f) => f.league === l.league), offers: board[l.league]?.offers ?? [], apps: apps[l.league]?.lines ?? [] } }));
 }
 
-/** How often the soonest game's league is read now, ms. Null when no game is near enough, or PropLine isn't answering. */
+/**
+ * How often the soonest game's league is read now, ms. Null when no game is near enough, or the day's requests are gone.
+ * While PropLine doesn't answer it's tried as often: it's mostly back within minutes, and the spare goes by the same looks.
+ */
 export async function propLineEvery(starts: Starts, now = Date.now()): Promise<number | null> {
   const st = await readState();
-  return keyOf() && answering(st, now) ? (readEvery(planOf(st, starts, now))[0]?.every ?? null) : null;
+  return keyOf() && leftToday(st, now) > RESERVE ? (readEvery(planOf(st, starts, now))[0]?.every ?? null) : null;
 }
 
 let inflight: Promise<boolean> | null = null;
