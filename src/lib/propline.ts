@@ -6,7 +6,7 @@ import { withGameReads, type BoardOffer, type BoardPromo, type BoardRead } from 
 import { withGames } from "@/lib/game-reads";
 import { americanToDecimal } from "@/lib/pricing/odds";
 import { canonStatKey } from "@/lib/research";
-import { isExchange, type BookId, type Side } from "@/lib/types";
+import { isExchange, type BookId, type ExtraSource, type Side } from "@/lib/types";
 
 /**
  * PropLine: one request reads a league's player props from ten US sportsbooks and exchanges, PrizePicks'
@@ -224,6 +224,8 @@ export interface PropLineGame {
   offers: BoardOffer[];
   promos: BoardPromo[];
   apps: AppLine[];
+  /** Who it's from, when that isn't PropLine. */
+  source?: ExtraSource;
 }
 
 const ms = (iso: string | null | undefined) => {
@@ -473,7 +475,7 @@ export interface SavedLeague {
 /** A league with these games, each read by itself at `at`, in place of what it had on them. `id`: what a game is saved under. */
 export function withOwnReads({ feed, board }: SavedLeague, league: string, games: { id: string; game: PropLineGame }[], at: string): SavedLeague {
   const had = feed ?? { source: "propline", league, fetchedAt: at, props: [] };
-  const read = games.map(({ id, game }) => ({ id, startsAt: game.startsAt, readAt: at }));
+  const read = games.map(({ id, game }) => ({ id, startsAt: game.startsAt, readAt: at, ...(game.source ? { source: game.source } : {}) }));
   // An answer without any prices doesn't take away the ones there were: they run out by themselves.
   const answer = games.flatMap(({ id, game }) => (game.props.length ? [{ id, startsAt: game.startsAt, props: game.props }] : []));
   const priced = (board?.offers ?? []).flatMap((o) => (o.unpriced ? [] : [canonStatKey(o.stat)]));

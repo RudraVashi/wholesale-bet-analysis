@@ -57,8 +57,8 @@ const clockAt = (at: string) => {
   };
 };
 
-/** Whether any of a league's prices are the spare's, which can't be kept as long. */
-export const fromSpare = ({ feed }: SavedLeague): boolean => feed?.source === "parlay" || (feed?.props.some((p) => p.source === "parlay") ?? false);
+/** Whether any of this is the spare's, which can't be kept as long: a sportsbook's price, or a game it had only PrizePicks' numbers for. */
+export const fromSpare = ({ feed }: SavedLeague): boolean => [feed, ...(feed?.props ?? []), ...(feed?.games ?? [])].some((x) => x?.source === "parlay");
 
 export function packLines(league: string, { feed, board }: SavedLeague, at: string): PackedLines {
   const { ago } = clockAt(at);
@@ -194,8 +194,11 @@ export function unpackApps({ at, league, read, lines }: PackedApps): { at: strin
 // ---------------------------------------------------------------------------
 // The files
 
-/** `rules`: what else a chance hangs on, saved when it changes: the settings, the payouts, what the desk has learned and who's hurt. */
-export type LogKind = "lines" | "apps" | "rules";
+/**
+ * `rules`: what else a chance hangs on, saved when it changes: the settings, the payouts, what the desk has learned and
+ * who's hurt. `scores`: how each line of a game day turned out, worked out from the rest the morning after.
+ */
+export type LogKind = "lines" | "apps" | "rules" | "scores";
 /** A file of the log, by its name. */
 export interface LogFile {
   at: number;
@@ -209,6 +212,6 @@ export interface LogFile {
 export const logName = ({ at, league, kind, spare }: LogFile): string => `${new Date(at).toISOString().replace(/[:.]/g, "-")}_${league}_${kind}${spare ? "+spare" : ""}.json.br`;
 
 export function readLogName(name: string): LogFile | null {
-  const m = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([A-Z0-9]+)_(lines|apps|rules)(\+spare)?\.json\.br$/.exec(name);
+  const m = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_([A-Z0-9]+)_(lines|apps|rules|scores)(\+spare)?\.json\.br$/.exec(name);
   return m ? { at: Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`), league: m[6]!, kind: m[7] as LogKind, spare: m[8] != null } : null;
 }

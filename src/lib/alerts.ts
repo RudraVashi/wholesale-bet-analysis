@@ -23,7 +23,8 @@ import type { SeenDiscount } from "@/lib/types";
 const MIN = 60_000;
 
 export interface Alert {
-  kind: "discount" | "entry" | "result";
+  /** `prices`: they stopped coming, or are back. `check`: the desk found a fault in itself (see lib/night-check). */
+  kind: "discount" | "entry" | "result" | "prices" | "check";
   /** What it's about: each goes out once. */
   key: string;
   title: string;
@@ -86,7 +87,7 @@ export interface AlertInput {
 
 /** What to send now. */
 export function alertsDue({ candidates, judged, discounts, apps, opts, settled, sent: all, now }: AlertInput): Alert[] {
-  const sent = all.filter((s) => s.kind !== "result");
+  const sent = all.filter((s) => s.kind === "discount" || s.kind === "entry");
   if (!hourIn(now, ALERT_HOURS) || sent.length >= ALERTS_A_DAY) return [];
   const used = new Set(sent.flatMap((s) => s.who));
   const had = new Set(sent.map((s) => s.key));

@@ -4,8 +4,20 @@
     {
       "name": "edge-desk",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 43127
+    },
+    {
+      "name": "try",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "try"
+      ],
+      "port": 43141
     }
   ]
 }

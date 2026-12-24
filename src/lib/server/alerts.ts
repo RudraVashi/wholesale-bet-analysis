@@ -1,8 +1,9 @@
 import "server-only";
 import { randomInt } from "node:crypto";
-import { alertsDue, newTopic, TEST_ALERT, type Alert, type AlertInput, type AlertStatus, type SentAlert } from "@/lib/alerts";
+import { ALERT_HOURS, alertsDue, hourIn, newTopic, TEST_ALERT, type Alert, type AlertInput, type AlertStatus, type SentAlert } from "@/lib/alerts";
 import { APPS } from "@/lib/apps";
 import { gradableLegs, legGradeId, type LedgerBet } from "@/lib/ledger";
+import { alarmDue, checkAlert, type Finding, type Silence } from "@/lib/night-check";
 import { resultAlert, resultsDue } from "@/lib/result-alerts";
 import { readJson, writeJson } from "@/lib/server/cache";
 import { gradePicks } from "@/lib/server/grade";
@@ -14,6 +15,7 @@ import { gameDay } from "@/lib/track";
  * Sends alerts to your phone through ntfy.sh (see lib/alerts). Free: 250 a day, no account. The name they go
  * to is made here and kept with the desk's own files; the check before games calls sendAlerts after each look
  * and sendResults every few minutes, and two desks sharing a folder take turns, so nothing is sent twice.
+ * It also says when prices stop coming (sendAlarm), and when the desk found a fault in itself (sendCheck).
  */
 
 const SERVER = "https://ntfy.sh/";
@@ -50,7 +52,7 @@ async function publish(topic: string, { title, message, url, app, kind }: Pick<A
     res = await fetch(SERVER, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic, title, message, priority: kind === "result" ? 3 : 4, ...(url ? { click: url, actions: [{ action: "view", label: app ? `Open ${APPS[app].name}` : "Open in PrizePicks", url }] } : {}) }),
+      body: JSON.stringify({ topic, title, message, priority: kind === "result" || kind === "check" ? 3 : 4, ...(url ? { click: url, actions: [{ action: "view", label: app ? `Open ${APPS[app].name}` : "Open in PrizePicks", url }] } : {}) }),
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -100,7 +102,7 @@ async function deliver(topic: string, log: Log, alerts: Alert[], now: number): P
     try {
       await publish(topic, a);
       log.sent.push({ kind: a.kind, key: a.key, title: a.title, who: a.who, ...(a.app ? { app: a.app } : {}), ...(a.play ? { play: a.play } : {}), at });
-      if (a.kind === "result") log.told = [...(log.told ?? []), a.key].slice(-KEEP_TOLD);
+      if (a.kind === "result" || a.kind === "check") log.told = [...(log.told ?? []), a.key].slice(-KEEP_TOLD);
       log.failed = null;
     } catch (err) {
       log.failed = { at, why: why(err) };
@@ -116,6 +118,30 @@ export async function sendAlerts(input: Omit<AlertInput, "sent">): Promise<void>
   if (!on || !topic) return;
   const log = await readLog(input.now);
   await deliver(topic, log, alertsDue({ ...input, sent: log.sent }), input.now);
+}
+
+/** Whether there's something to say about prices: that they've stopped with a game near, or that they're back. */
+export async function alarmWaits(silent: Silence[], last: ReadonlyMap<string, number>, now: number): Promise<boolean> {
+  const [{ on, topic }, { sent }] = await Promise.all([readSetting(), readLog(now)]);
+  return on && topic != null && alarmDue(sent, silent, last, now) != null;
+}
+
+/** Says it, once. */
+export async function sendAlarm(silent: Silence[], last: ReadonlyMap<string, number>, now: number): Promise<void> {
+  const { on, topic } = await readSetting();
+  if (!on || !topic) return;
+  const log = await readLog(now);
+  const due = alarmDue(log.sent, silent, last, now);
+  if (due) await deliver(topic, log, [due], now);
+}
+
+/** Says what the desk found wrong with itself on a night, once, at an hour it can be read. */
+export async function sendCheck(day: string, findings: Finding[], now: number): Promise<void> {
+  const { on, topic } = await readSetting();
+  const due = checkAlert(day, findings);
+  if (!on || !topic || !due || !hourIn(now, ALERT_HOURS)) return;
+  const log = await readLog(now);
+  if (!log.told?.includes(due.key)) await deliver(topic, log, [due], now);
 }
 
 /** Says how the entries you've tapped "I played it" on did, once their games are over: from ESPN's box scores, free. */

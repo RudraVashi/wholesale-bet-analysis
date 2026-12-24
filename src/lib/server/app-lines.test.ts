@@ -59,9 +59,9 @@ it("reads the other apps' lines and the best picks' games again for someone who 
   assert.deepEqual([o.over.page, o.over.lines.NBA], [[18.5, 2000, 2000], [2000, dort(15.5)]]);
   assert.equal(o.most, 2, "it takes two requests this big at once, and no more");
 
-  // One file for each read that came through, and one for what else the chances hang on.
+  // One file for each read that came through. What else the chances hang on is kept by the check before games, not by a page.
   const { reads, rules, ...log } = o.log;
-  assert.ok(Number(reads) >= 10 && Number(rules) >= 1, JSON.stringify(o.log));
+  assert.ok(Number(reads) >= 10 && Number(rules) === 0, JSON.stringify(o.log));
   assert.deepEqual(log, { days: ["2026-12-10"], trouble: null, spare: 0, at: true, prices: true, board: true, apps: true });
   assert.deepEqual(o.pruned, [2, [86, 84, 0]]);
 });

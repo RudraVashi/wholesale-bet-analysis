@@ -325,6 +325,9 @@ export function shareBegun(starts: Iterable<number>, now: number): number {
  */
 export const RULES = 4;
 
+/** What the nights are saved as. */
+export const NIGHTS = "pregame";
+
 /** A pick that was good enough when a look first saw it, or was in the entry. */
 export interface NightPick {
   id: string;
