@@ -184,7 +184,7 @@ the AI analyst's) follow the same rules.
 
 ```bash
 npm run phone                  # builds, then serves on your Wi-Fi at port 43128
-npm run phone -- --skip-build  # (it clears stale dev type files before building)
+npm run phone -- --skip-build  # starts the last build again
 ```
 
 It prints the address to open on your phone (same Wi-Fi) and a passcode. The first run creates a
@@ -195,6 +195,9 @@ stays unlocked.
 
 On iPhone, Share → Add to Home Screen opens it full screen; on Android, ⋮ → Add to Home screen. Pages switch
 to a tab bar and card lists on narrow screens.
+
+It stays with the desk while it runs: when the desk stops by itself it's started again, and when `npm run ship` has a newer
+build ready it changes over within seconds, or back again if that one doesn't start.
 
 The slip, ledger, Pick of the Day record, combo and settings sync through the desk (`/api/sync`, stored in
 `.cache/sync-*.json`, which clearing the API cache leaves alone, like the track record's `.cache/track-*.json`). Each item has a version number; edits go
@@ -751,6 +754,52 @@ so a good pick lasts minutes, and most lines are rightly a skip.
 To be careful the desk counts a little less than four books say. Over 487 games that was about a point too careful on
 good-looking numbers, but by 2.7 standard errors where 3 was asked for beforehand. So it stays, and each night's games
 are added to the count (`plainLesson` in `src/lib/learn.ts`, shown on Track record).
+
+## Every price, kept
+
+A chance can only be checked later if everything behind it was kept. So each time the desk reads a league it saves what it
+got (`src/lib/price-log.ts`, `src/lib/server/price-log.ts`): every sportsbook's prices, PrizePicks' board, the other apps'
+lines, and what else the chances hang on, like the weights in Settings and what finished games have taught it. One read of the
+NBA on a busy evening is 190 KB, and a day about 30 MB. They're in `.cache/prices`, a folder a day, for 400 days. The spare's
+go after 85, as its terms ask, and what SportsGameOdds and OddsPapi say isn't kept.
+
+`src/lib/moment.ts` turns one of those reads into what the desk made of it, and the live pages go through the same code. So
+going over a night again gives what was on the page, not what a study thinks would have been.
+
+## The morning after
+
+Once a night's games are over the desk goes over all of it from the log (`npm run replay` does it by hand), and for every line
+in every app it has: what it said when it first saw the line, five minutes later, and by the last prices before the start,
+with what the player did, from ESPN's box scores (`src/lib/scorebook.ts`). That's a few thousand lines a night where the picks
+are a handful, so it takes weeks, not seasons, to see whether 55 in 100 means 55. Track record shows it by app and by chance.
+
+**The rules are locked** until 200 of their picks have been scored (`LOCK` in `src/lib/ideas.ts`). They used to change every
+few days, so no version ever got a record of its own. A test holds them, and so do a few real evenings kept on the PC, which
+every test run goes over again.
+
+**Ideas run beside them.** Each has a name, a reason and a rule for which lines it would play, and every morning the night is
+gone over as if it had been in charge. None of them touches a pick you see. To take over, an idea has to pass a bar set before
+its first night: 200 picks, and 2.4 errors clear by the closing prices. Five are running since December 24, 2026: wait until a
+pick has been good twice in a row, only picks the sportsbooks agree on closely, only ones Pinnacle or the exchanges like too,
+only ones where the sportsbooks have another number than PrizePicks, and taking the sportsbooks' chance as it is.
+
+**It checks itself** (`src/lib/night-check.ts`). Going over the night has to give the picks it noted at the time. PrizePicks'
+numbers have to be the ones its free list had. Two sources have to agree on how each pick ended. And the chances have to have
+come true within what luck does. It also mentions a gap in the prices before games, a pick that turned around and a night full
+of one player. What it finds is on Track record, and on Results in Simple. A fault goes to your phone if alerts are on, and so
+does it when prices stop coming for 15 minutes with a game near. With the PC off or asleep nothing can say so.
+
+## Changing it
+
+```bash
+npm run check      # types, lint, every test and a look for private things, all at once: about a minute
+npm run try        # the desk with your changes, on a copy of what it has saved, without keys (-- --live, -- --empty)
+npm run replay     # goes over saved nights with the rules as they are now (-- --day 2026-12-25, -- --evenings)
+npm run ship       # puts what's committed on the phone app (-- --back for the build before, -- --push for GitHub)
+```
+
+`docs/` has what was decided and why: how the pages talk (`PRODUCT.md`), how ideas are tested (`RESEARCH.md`), what each source
+allows (`DATA-SOURCES.md`) and how it's run (`OPERATIONS.md`). `CLAUDE.md` is the short version, which Claude reads first.
 
 ## Scripts
 
