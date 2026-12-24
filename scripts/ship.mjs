@@ -18,7 +18,7 @@ const outer = path.resolve(root, "..");
 const [WANTED, LIVE] = ["phone-build.json", "phone-live.json"].map((f) => path.join(outer, ".cache", f));
 const next = path.join("node_modules", "next", "dist", "bin", "next");
 /** Pages that have to answer before a build is used. None of them asks any source for anything. */
-const PAGES = ["/", "/good", "/slip", "/ledger", "/track", "/settings", "/guide", "/api/scorebook"];
+const PAGES = ["/", "/good-picks", "/slip", "/ledger", "/track", "/settings", "/guide", "/api/scorebook"];
 
 const from = Date.now();
 const say = (what) => console.log(`${String(Math.round((Date.now() - from) / 1000)).padStart(4)}s  ${what}`);
