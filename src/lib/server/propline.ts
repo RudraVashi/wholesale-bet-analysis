@@ -28,6 +28,7 @@ import {
 } from "@/lib/propline";
 import { readBig, readJson, withLock, writeJson } from "@/lib/server/cache";
 import { parlayDue, parlayHealth, parlayOn, readParlay, type Gap } from "@/lib/server/parlay";
+import { keepApps, keepLines } from "@/lib/server/price-log";
 import { askSource, lost, SourceError } from "@/lib/server/source-error";
 import type { ApiErrorInfo, ExtraSourceHealth } from "@/lib/types";
 
@@ -37,7 +38,8 @@ import type { ApiErrorInfo, ExtraSourceHealth } from "@/lib/types";
  * it's where the desk's prices come from, and the two monthly sources only do what it can't. When it
  * doesn't, for five minutes or because a day's requests are gone, ParlayAPI fills in a game at a time (see
  * lib/server/parlay): what it says of one is saved here, in place of what PropLine last had. The monthly
- * sources take over from both. The key stays on the server and out of logs.
+ * sources take over from both. Whatever is saved here also goes in the price log (see lib/price-log). The key stays on
+ * the server and out of logs.
  */
 
 const BASE = "https://api.prop-line.com/v1";
@@ -279,7 +281,7 @@ async function fillIn(st: State, starts: Starts): Promise<boolean> {
       { at, lines: [...(apps[league]?.lines ?? []).filter((a) => !own.some(({ g, game }) => inAnswer(a, g, game))), ...own.flatMap(({ game }) => game.apps)] },
     ]);
     const read = got.map(({ g, game }) => ({ league: g.league, id: g.mine, game: { ...game, props: game.props.map((p) => ({ ...p, source: "parlay" as const })) } }));
-    await Promise.all([putGames(read, at), putApps(Object.fromEntries(lines) as SavedApps)]);
+    await Promise.all([putGames(read, at), putApps(Object.fromEntries(lines) as SavedApps, true)]);
   });
   await writeJson(STATE, st);
   return true;
@@ -373,10 +375,12 @@ async function inTurn(save: () => Promise<void>): Promise<void> {
   throw new Error("Couldn't save what PropLine said: another save never ended");
 }
 
-/** The apps' lines, a league at a time. A whole read that began before the last one of these doesn't put older lines back. In turn (see inTurn), like the next two. */
-async function putApps(read: SavedApps): Promise<void> {
+/** The apps' lines, a league at a time. A whole read that began before the last one of these doesn't put older lines back. In turn (see inTurn), like the next two. `spare`: some of them are the spare's. */
+async function putApps(read: SavedApps, spare = false): Promise<void> {
   const had = await propLineApps();
-  await writeJson(APPS, { ...had, ...Object.fromEntries(Object.entries(read).filter(([league, { at }]) => !((had[league]?.at ?? "") > at))) });
+  const fresh = Object.entries(read).filter(([league, { at }]) => !((had[league]?.at ?? "") > at));
+  await writeJson(APPS, { ...had, ...Object.fromEntries(fresh) });
+  for (const [league, lines] of fresh) keepApps(league, lines, spare);
 }
 
 /** Games read by themselves, each in place of what was known of it. */
@@ -392,6 +396,7 @@ async function putLeagues(leagues: string[], next: (league: string, had: SavedLe
     writeJson(FEEDS, [...feeds.filter((f) => !leagues.includes(f.league)), ...now.flatMap((l) => l.feed ?? [])]),
     writeJson(BOARD, { ...board, ...Object.fromEntries(now.flatMap((l) => (l.board ? [[l.league, l.board]] : []))) }),
   ]);
+  for (const l of now) keepLines(l.league, l);
 }
 
 /** It didn't get everything together in time, or not all of it across: less at once may make it. */

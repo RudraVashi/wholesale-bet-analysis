@@ -170,6 +170,33 @@ async function main() {
   slow = false;
   await page("over", 2000, () => refreshPropLine(starts, { manual: true }));
   out.most = most;
+
+  // Every read is in the price log: what the last file of each kind says is what's saved.
+  const { logDays, logOf, logSaved, logTrouble, pruneLog, readLog } = await import("@/lib/server/price-log");
+  const { packApps, unpackApps, unpackLines } = await import("@/lib/price-log");
+  await logSaved();
+  const [day] = await logDays();
+  const files = await logOf(day!);
+  const last = (kind: string) => files.findLast((f) => f.kind === kind && f.league === "NBA")!;
+  const [prices, theirLines] = [unpackLines(await readLog(last("lines").path)), unpackApps(await readLog(last("apps").path))];
+  const apps = load("books-propline-apps").NBA;
+  out.log = {
+    days: await logDays(),
+    trouble: logTrouble(),
+    reads: files.filter((f) => f.kind === "lines" && f.league === "NBA").length,
+    rules: files.filter((f) => f.kind === "rules").length,
+    spare: files.filter((f) => f.spare).length,
+    at: files.every((f, i) => i === 0 || files[i - 1]!.at <= f.at),
+    prices: JSON.stringify(prices.feed!.props) === JSON.stringify(load("books-propline-feeds").find((f: { league: string }) => f.league === "NBA").props),
+    board: JSON.stringify(prices.board!.offers.map((o) => [o.player, o.line, o.at])) === JSON.stringify(load("books-propline-board").NBA.offers.map((o: { player: string; line: number; at?: string }) => [o.player, o.line, o.at])),
+    apps: JSON.stringify(theirLines) === JSON.stringify(unpackApps(packApps("NBA", apps, iso(clock)))),
+  };
+  // The spare's prices go after 85 days, PropLine's after 400.
+  const { keepApps } = await import("@/lib/server/price-log");
+  const old = (days: number) => clock - days * 86_400_000;
+  for (const [days, spare] of [[84, true], [86, true], [86, false], [401, false]] as const) keepApps("NBA", apps, spare, old(days));
+  await logSaved();
+  out.pruned = [await pruneLog(), (await logDays()).map((d) => Math.round((Date.parse(day!) - Date.parse(d)) / 86_400_000))];
   console.log(JSON.stringify(out));
 }
 

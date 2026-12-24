@@ -90,6 +90,21 @@ export function gamesOf(picks: Pick<CheatRow, "league" | "player" | "stat" | "st
 export const newestOf = (read: BoardRead): string => read.offers.reduce((t, o) => (o.at && o.at > t ? o.at : t), read.at);
 export const oldestOf = (read: BoardRead): string => read.offers.reduce((t, o) => ((o.at ?? read.at) < t ? (o.at ?? read.at) : t), newestOf(read));
 
+/** Lines are kept this long after a read; a game's go when it starts. */
+const BOARD_KEEP_MS = 12 * 3600_000;
+
+/** What's still to be played of some saved boards: each league by whichever saw it last. */
+export function boardAhead(saved: FullBoard[], now: number): FullBoard {
+  const out: FullBoard = {};
+  for (const [league, read] of saved.flatMap((b) => Object.entries(b))) {
+    const newest = newestOf(read);
+    if (now - Date.parse(newest) > BOARD_KEEP_MS || (out[league] && newestOf(out[league]) >= newest)) continue;
+    const ahead = <T extends { startsAt: string; at?: string }>(xs: T[]) => xs.filter((x) => Date.parse(x.startsAt) > now && now - Date.parse(x.at ?? read.at) <= BOARD_KEEP_MS);
+    out[league] = { ...read, offers: ahead(read.offers), ...(read.promos ? { promos: ahead(read.promos) } : {}) };
+  }
+  return out;
+}
+
 /**
  * A league's board with some of its games read again by themselves: each one's lines, with the time they were seen, in
  * place of what it had. Lines on a stat such a read has none of stay as they were, since not every source has all of them.

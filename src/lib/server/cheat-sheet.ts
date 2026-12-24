@@ -1,11 +1,10 @@
 import "server-only";
-import { CHEAT_ATTRIBUTION, CHEAT_SOURCE_URL, CHEAT_SPORTS, dated, normalizeCheatRow, settleSheet, type FirstSeen } from "@/lib/cheat-sheet";
+import { CHEAT_ATTRIBUTION, CHEAT_SOURCE_URL, CHEAT_SPORTS, dated, normalizeCheatRow, type FirstSeen } from "@/lib/cheat-sheet";
 import { discountsOn } from "@/lib/discount";
-import { findPrices, priceSheetRow } from "@/lib/extra-books";
-import { sheetWithReadings, worthKey, worthWhenSeen } from "@/lib/readings";
+import { pricedSheets, withWas } from "@/lib/moment";
 import { appsSeen } from "@/lib/server/apps";
 import { readJson, writeJson } from "@/lib/server/cache";
-import { namesIn, onlyOnBoard, teamIndex, withBoard } from "@/lib/full-board";
+import { onlyOnBoard } from "@/lib/full-board";
 import { allFeeds, extraBooksHealth, extraIndex, readFullBoard, wantedLeagues } from "@/lib/server/extra-books";
 import { priceOptions } from "@/lib/server/learn";
 import { PrizePicksApiError, TASK, ppGet } from "@/lib/server/prizepicks-api";
@@ -87,36 +86,27 @@ export async function getCheatSheets(fresh = false): Promise<CheatSheetPayload> 
     allFeeds().catch(() => []),
     readReadings(now).catch(() => ({})),
   ]);
-  const [teams, named] = [teamIndex(feeds), namesIn(read.flatMap((r) => r.sheet.rows))];
-  const priced = read.map(({ sheet }) => {
-    const all = withBoard(sheet, board, teams, named, now);
-    return {
-      ...all,
-      rows: settleSheet(
-        sheetWithReadings(all.rows, readings, all.generatedAt ?? all.fetchedAt).map((r) => priceSheetRow(r, index ? findPrices(index, r) : [], opts)),
-        opts.spreads,
-      ),
-    };
-  });
+  const priced = pricedSheets(read.map((r) => r.sheet), { board, feeds, index, readings, opts, now });
   // Fresh readings are saved for the Track record; a failed save never costs the board its prices. The
   // list's own lines only: the rest of the board would make each day's file several times the size.
   const justRead = priced.filter((_, i) => read[i]!.fresh).map((s) => ({ ...s, rows: s.rows.filter((r) => !onlyOnBoard(r)) }));
   if (justRead.length) await recordSheets(justRead).catch(() => undefined);
   // Each priced line carries the first price saved for it, so pages can show how the market moved.
-  // And what it was worth when the list saw PrizePicks' number, to tell one left behind from one changed since.
   const [open, worths, shown] = await Promise.all([
     openPrices(priced.flatMap((s) => s.rows)).catch(() => new Map<string, { fair: number; at: string; to: number }>()),
     readWorths(),
     readShown(now),
   ]);
-  const sheets = priced.map((s) => ({
-    ...s,
-    rows: s.rows.map((r) => {
-      const o = open.get(trackKey(r));
-      const was = r.tier === "standard" ? worthWhenSeen(worths, worthKey(r), r.seenAt ?? s.generatedAt ?? s.fetchedAt) : null;
-      return { ...r, ...(o ? { open: o } : {}), ...(was != null ? { was } : {}) };
-    }),
-  }));
+  const sheets = priced.map((sheet) => {
+    const s = withWas(sheet, worths);
+    return {
+      ...s,
+      rows: s.rows.map((r) => {
+        const o = open.get(trackKey(r));
+        return o ? { ...r, open: o } : r;
+      }),
+    };
+  });
   const rows = sheets.flatMap((s) => s.rows);
   const books = await extraBooksHealth(wantedLeagues(rows, now), now).catch(() => undefined);
   const discounts = discountsOn({ board, rows, index, opts, now });

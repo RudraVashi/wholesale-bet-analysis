@@ -59,6 +59,7 @@ import { gradePicks } from "@/lib/server/grade";
 import { judgeFresh, type Judgement } from "@/lib/server/judge";
 import { learnFromFinished, priceOptions } from "@/lib/server/learn";
 import { buyPage } from "@/lib/server/pages";
+import { pruneLog } from "@/lib/server/price-log";
 import { apiConfigured, PrizePicksApiError, readUsage } from "@/lib/server/prizepicks-api";
 import { propLineEvery, type PropLineAsk } from "@/lib/server/propline";
 import { noteReadings, readAgain } from "@/lib/server/readings";
@@ -481,6 +482,7 @@ async function tick(): Promise<void> {
       listedAt = starts.length ? now : now - IDLE_EVERY_MS + LOOK_EVERY_MS;
       // Last night's games first: the picks' closing prices come out of the same read.
       await learnFromFinished(now);
+      await pruneLog(now);
       await withLock(LOCK, STALE_MS, () => scoreNights(now));
     }
     const every = await lookEvery(games, starts, now);

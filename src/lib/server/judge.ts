@@ -1,22 +1,23 @@
 import "server-only";
 import { playable } from "@/lib/apps";
-import { availabilityFinder, withAvailability } from "@/lib/availability";
 import { foundDiscounts } from "@/lib/discount";
 import { gatherLines } from "@/lib/gather";
+import { judgedLines } from "@/lib/moment";
 import type { PickCandidate } from "@/lib/pick";
-import { barsFrom, byVerdict, isGood, judgeAll, tonightCall } from "@/lib/plain";
+import { barsFrom, byVerdict, isGood, tonightCall } from "@/lib/plain";
 import { newReadings, withWorths } from "@/lib/readings";
 import { repricePlan } from "@/lib/reread";
 import { getCheatSheets } from "@/lib/server/cheat-sheet";
 import { getAvailability } from "@/lib/server/context";
 import { againDue, rereadGames } from "@/lib/server/extra-books";
+import { priceOptions } from "@/lib/server/learn";
+import { keepRules } from "@/lib/server/price-log";
 import { propLineFeeds } from "@/lib/server/propline";
 import { noteReadings, readReadings, readWorths, saveWorths } from "@/lib/server/readings";
 import { getPayouts } from "@/lib/server/reference";
 import { savedBoard, savedLeagues, withBooks } from "@/lib/server/saved-board";
 import { saveShown, syncedPicks } from "@/lib/server/shown";
 import { syncedApps, syncedSettings } from "@/lib/server/sync-store";
-import { withSides } from "@/lib/shown";
 import type { CheatSheetPayload } from "@/lib/types";
 
 /** The last time the lines were judged, and the read it went by. */
@@ -40,12 +41,11 @@ async function judgeLines(now: number, cheat?: CheatSheetPayload) {
   ]);
   const boards = await Promise.all(leagues.map(async (l) => withBooks(await savedBoard(l.league))));
   const all = gatherLines({ sheets, boards, settings, payouts, now }).candidates;
-  const know = availabilityFinder(health.reports);
-  const candidates = withAvailability(withSides(all, shown, yours), know);
   const { minEdge, minEv } = settings;
   const bars = barsFrom(payouts, minEdge, minEv);
-  const judged = judgeAll(candidates, bars, now);
+  const { know, candidates, judged } = judgedLines(all, { shown, yours, reports: health.reports, bars, now });
   await saveShown(judged, now);
+  keepRules({ price: await priceOptions(), payouts, minEdge, minEv, reports: health.reports }, now);
   const opts = { payouts, minEdge, minEv };
   last = { at: now, read, candidates, judged, opts };
   return {

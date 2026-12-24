@@ -24,7 +24,7 @@ import {
   type OddsPapiCatalogue,
   type PriceOptions,
 } from "@/lib/extra-books";
-import { boardDue, boardOffers, newestOf, nextBoardAt, type FullBoard } from "@/lib/full-board";
+import { boardAhead, boardDue, boardOffers, newestOf, nextBoardAt, type FullBoard } from "@/lib/full-board";
 import { BUSY_DAY, gamesIn, gamesToFind, gamesToRead, HORIZON_MS, leftToday, nextGameRead, wholeLeague, withGames, type GameClock, type MonthLeft, type Stretch } from "@/lib/game-reads";
 import { justSeen } from "@/lib/pricing/fresh";
 import { isFullGame } from "@/lib/pricing/price-row";
@@ -83,8 +83,6 @@ const TENNIS_GAP_MS = 3.5 * 3600_000;
 const TENNIS_AHEAD_MS = 14 * 3600_000;
 /** The board isn't read twice within this. */
 const BOARD_GAP_MS = 4 * 60_000;
-/** Lines are kept this long after a read; a game's go when it starts. */
-const BOARD_KEEP_MS = 12 * 3600_000;
 /** "Read now" waits this long after the last read: SportsGameOdds' free plan updates every 10 minutes. */
 const MANUAL_MIN_MS = 10 * 60_000;
 /** Pinnacle isn't read again within this of its last try, whatever came of it: a failed one may count too. */
@@ -662,18 +660,7 @@ async function readOddsPapi(st: SourceState, wanted: Wanted, now: number, manual
 // PrizePicks' whole board (see lib/full-board).
 
 /** The board as last read, without games under way. Each league by whichever source saw it last. */
-export async function readFullBoard(now = Date.now()): Promise<FullBoard> {
-  const out: FullBoard = {};
-  for (const saved of [await propLineBoard(), (await readBig<FullBoard>(BOARD_KEY)) ?? {}]) {
-    for (const [league, read] of Object.entries(saved)) {
-      const newest = newestOf(read);
-      if (now - Date.parse(newest) > BOARD_KEEP_MS || (out[league] && newestOf(out[league]) >= newest)) continue;
-      const ahead = <T extends { startsAt: string; at?: string }>(xs: T[]) => xs.filter((x) => Date.parse(x.startsAt) > now && now - Date.parse(x.at ?? read.at) <= BOARD_KEEP_MS);
-      out[league] = { ...read, offers: ahead(read.offers), ...(read.promos ? { promos: ahead(read.promos) } : {}) };
-    }
-  }
-  return out;
-}
+export const readFullBoard = async (now = Date.now()): Promise<FullBoard> => boardAhead([await propLineBoard(), (await readBig<FullBoard>(BOARD_KEY)) ?? {}], now);
 
 /**
  * Times the board may still be read today, and when it last was. `live`: PropLine or its spare has it for these
